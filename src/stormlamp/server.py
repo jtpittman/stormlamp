@@ -7,11 +7,14 @@ and `internal: true` bridge networking (`OFFLINE_MODE=true`, `HF_HUB_OFFLINE=1`)
 
 from __future__ import annotations
 
+import base64
 import contextlib
 import errno
+import hashlib
 import hmac
 import html
 import json
+import logging
 import os
 import re
 import time
@@ -35,6 +38,8 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from stormlamp import __version__
 from stormlamp.binder import render_interactive_binder_html
+from stormlamp.calc_ui import render_calculators_page
+from stormlamp.calculators import CALCULATOR_TOOL_SCHEMA, run_calculator
 from stormlamp.config import OffgridSettings, load_settings
 from stormlamp.fetcher import VerificationError
 from stormlamp.ingest import ingest_corpus
@@ -205,6 +210,24 @@ class LookupOfflineMapRequest(BaseModel):
         description="Optional origin longitude for straight-line distance & antenna/travel bearing",
     )
     limit: int = Field(default=10, ge=1, le=30)
+
+
+class EmergencyCalculatorRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    calculator: str = Field(
+        ...,
+        min_length=1,
+        max_length=64,
+        description=(
+            "Deterministic emergency calculator name: 'water_chlorination', 'ors_recipe', "
+            "'weight_dosing', 'unit_conversion', 'canning_altitude', or 'battery_autonomy'"
+        ),
+    )
+    params: dict[str, Any] = Field(
+        default_factory=dict,
+        description="Named input parameters for the selected calculator",
+    )
 
 
 class ChatCompletionsRequest(BaseModel):
@@ -497,6 +520,7 @@ MCP_TOOLS_SPEC: list[dict[str, Any]] = [
             },
         },
     },
+    CALCULATOR_TOOL_SCHEMA,
 ]
 
 AGENT_OPENAI_TOOLS: list[dict[str, Any]] = [
@@ -830,6 +854,7 @@ def _render_emergency_portal_html(
       <a href="/"><strong>Off-Grid AI Assistant (Grounded Chat)</strong></a>
       <a href="/emergency/maps"><strong>Offline Maps (/maps)</strong></a>
       <a href="/emergency/binder"><strong>Printable Prep Cards ({len(cards)} Modular)</strong></a>
+      <a href="/emergency/calc"><strong>Emergency Calculators</strong></a>
       <a href="/emergency/manuals">All Indexed Manuals ({stats["documents"]})</a>
       <a href="/emergency/upload">Add / Upload Manuals</a>
       <a href="/kiwix/">Kiwix ZIM Encyclopedia (/kiwix/)</a>
@@ -1140,6 +1165,12 @@ def create_app(
             public_base_url=cfg.public_base_url,
             limit=req.limit,
         )
+
+    def _run_emergency_calculator(req: EmergencyCalculatorRequest) -> dict[str, Any]:
+        try:
+            return run_calculator(req.calculator, req.params)
+        except (ValueError, OverflowError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     def _offline_search_model_entry(created_now: int) -> dict[str, Any]:
         return {
@@ -1721,6 +1752,67 @@ def create_app(
                 summary = (
                     f"[Tool: lookup_offline_map({m_req.query!r}) -> "
                     f"{len(out['landmarks'])} landmarks, {len(out['available_pmtiles'])} basemaps]"
+                )
+                return (_json_str(out), summary)
+
+            if tool_name == "run_emergency_calculator":
+                c_req = EmergencyCalculatorRequest(**parsed_args)
+                out = _run_emergency_calculator(c_req)
+                if source_refs is not None:
+                    try:
+                        indexed_docs = {
+                            str(d["doc_id"]): d for d in searcher.list_documents() if d.get("doc_id")
+                        }
+                    except Exception as exc:
+                        logging.getLogger(__name__).warning(
+                            "Skipping calculator manual enrichment (catalog unavailable): %s", exc
+                        )
+                        indexed_docs = {}
+                    for ref in out.get("source_refs", []):
+                        if not isinstance(ref, dict):
+                            continue
+                        did = str(ref.get("doc_id") or "").strip()
+                        raw_page = ref.get("page")
+                        label = str(ref.get("label") or did)
+                        if did == "golden-minute-binder":
+                            source_refs.append(
+                                SourcePageRef(
+                                    kind="prep_card",
+                                    title=label,
+                                    citation="[golden-minute-binder]",
+                                    doc_id=did,
+                                    reader_url=f"{base_prefix}/emergency/binder",
+                                )
+                            )
+                        elif (
+                            did in indexed_docs
+                            and isinstance(raw_page, int)
+                            and not isinstance(raw_page, bool)
+                            and raw_page >= 1
+                        ):
+                            doc_meta = indexed_docs[did]
+                            raw_pc = doc_meta.get("page_count")
+                            page_count = raw_pc if isinstance(raw_pc, int) and raw_pc >= 1 else 0
+                            if raw_page <= page_count:
+                                cite = f"[{did}, p. {raw_page}]"
+                                if cite not in citations:
+                                    citations.append(cite)
+                                source_refs.append(
+                                    SourcePageRef(
+                                        kind="manual_page",
+                                        title=str(doc_meta.get("title") or label),
+                                        citation=cite,
+                                        doc_id=did,
+                                        page_num=raw_page,
+                                        reader_url=(
+                                            f"{base_prefix}/emergency/reader/"
+                                            f"{urllib.parse.quote(did)}/{raw_page}"
+                                        ),
+                                    )
+                                )
+                summary = (
+                    f"[Tool: run_emergency_calculator({c_req.calculator!r}) -> "
+                    f"{out.get('summary', 'computed')}]"
                 )
                 return (_json_str(out), summary)
 
@@ -2821,6 +2913,10 @@ def create_app(
     def lookup_offline_map_endpoint(req: LookupOfflineMapRequest) -> dict[str, Any]:
         return _run_lookup_offline_map(req)
 
+    @app.post("/tools/emergency_calculator", operation_id="run_emergency_calculator")
+    def emergency_calculator_endpoint(req: EmergencyCalculatorRequest) -> dict[str, Any]:
+        return _run_emergency_calculator(req)
+
     @app.post("/mcp")
     async def streamable_http_mcp(request: Request) -> Response:
         """Minimal zero-Node JSON-RPC 2.0 Streamable HTTP MCP server endpoint."""
@@ -2893,6 +2989,9 @@ def create_app(
                     text_out = _json_str(out)
                 elif tool_name == "lookup_offline_map":
                     out = _run_lookup_offline_map(LookupOfflineMapRequest(**tool_args))
+                    text_out = _json_str(out)
+                elif tool_name == "run_emergency_calculator":
+                    out = _run_emergency_calculator(EmergencyCalculatorRequest(**tool_args))
                     text_out = _json_str(out)
                 else:
                     return Response(
@@ -3019,6 +3118,7 @@ def create_app(
       <a href="/"><strong>Off-Grid AI Assistant</strong></a>
       <a href="/emergency/maps"><strong>Offline Maps (/maps)</strong></a>
       <a href="/emergency/binder"><strong>Printable Prep Cards</strong></a>
+      <a href="/emergency/calc"><strong>Emergency Calculators</strong></a>
       <a href="/emergency">Emergency Search</a>
       <a href="/emergency/upload"><strong>Upload PDF / Markdown</strong></a>
       <a href="/kiwix/">Kiwix ZIMs (/kiwix/)</a>
@@ -3053,6 +3153,30 @@ def create_app(
             layout=layout,
         )
         return HTMLResponse(content=html_doc)
+
+    @app.get("/emergency/calc", response_class=HTMLResponse, include_in_schema=False)
+    def emergency_calculators_portal() -> HTMLResponse:
+        try:
+            indexed_ids = {
+                str(d["doc_id"]) for d in searcher.list_documents() if d.get("doc_id")
+            }
+        except Exception as exc:
+            logging.getLogger(__name__).warning(
+                "Rendering /emergency/calc with fallback search links (catalog unavailable): %s",
+                exc,
+            )
+            indexed_ids = set()
+        html_doc = render_calculators_page(indexed_doc_ids=indexed_ids)
+        script_hashes = [
+            f"'sha256-{base64.b64encode(hashlib.sha256(m.group(1).encode('utf-8')).digest()).decode('ascii')}'"
+            for m in re.finditer(r"<script[^>]*>(.*?)</script>", html_doc, re.DOTALL)
+        ]
+        script_src = " ".join(script_hashes) if script_hashes else "'none'"
+        csp = (
+            f"default-src 'none'; style-src 'unsafe-inline'; script-src {script_src}; "
+            "img-src 'self' data: blob:; base-uri 'none'; form-action 'self'; frame-ancestors 'self'"
+        )
+        return HTMLResponse(content=html_doc, headers={"Content-Security-Policy": csp})
 
     @app.get(
         "/emergency/reader/{doc_id}/{page_num}",
@@ -3229,6 +3353,7 @@ def create_app(
       <a href="/emergency">Emergency Search</a>
       <a href="/emergency/manuals">All Indexed Manuals</a>
       <a href="/emergency/binder">Printable Prep Cards</a>
+      <a href="/emergency/calc">Emergency Calculators</a>
       {ai_nav}
     </nav>
   </header>
@@ -3293,6 +3418,7 @@ def create_app(
       <a href="/emergency">Emergency Search</a>
       <a href="/emergency/manuals">All Indexed Manuals</a>
       <a href="/emergency/binder">Printable Prep Cards</a>
+      <a href="/emergency/calc">Emergency Calculators</a>
       {ai_nav}
     </nav>
   </header>
@@ -3571,7 +3697,7 @@ def create_app(
 
 
 def _json_str(obj: Any) -> str:
-    return json.dumps(obj, ensure_ascii=False)
+    return json.dumps(obj, ensure_ascii=False, allow_nan=False)
 
 
 def _json_bytes(obj: Any) -> bytes:

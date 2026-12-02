@@ -1584,3 +1584,186 @@ def test_final_step_synthesis_nudge_and_stray_tool_call_stripping(
     }
     assert "<tool_call>" not in ans.answer
     assert "Use 12 PSI at 3000 ft." in ans.answer
+
+
+def test_emergency_calculators_portal_rest_mcp_and_agent_tool(
+    sample_clinical_corpus: Path,
+) -> None:
+    embedder = HashedClinicalEmbedder()
+    manifest = load_manifest(repo_root() / "manifest.toml")
+    ingest_corpus(
+        manifest, sample_clinical_corpus, embedder=embedder, parser_backend="poppler-xml", dpi=150
+    )
+    cfg = load_settings(
+        overrides={
+            "CORPUS_ROOT": str(sample_clinical_corpus),
+            "OPENAI_BASE_URL": "http://127.0.0.1:11434/v1",
+            "OPENAI_MODEL": "Qwen3.8-27B",
+            "TOOL_SERVER_API_KEY": "",
+        }
+    )
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        if req.url.path.endswith("/models"):
+            return httpx.Response(200, json={"data": [{"id": "Qwen3.8-27B"}]})
+        body = json.loads(req.content.decode("utf-8"))
+        has_tool_result = any(m.get("role") == "tool" for m in body.get("messages", []))
+        if not has_tool_result:
+            return httpx.Response(
+                200,
+                json={
+                    "model": "Qwen3.8-27B",
+                    "choices": [
+                        {
+                            "message": {
+                                "role": "assistant",
+                                "content": None,
+                                "tool_calls": [
+                                    {
+                                        "id": "call_calc_1",
+                                        "type": "function",
+                                        "function": {
+                                            "name": "run_emergency_calculator",
+                                            "arguments": json.dumps(
+                                                {
+                                                    "calculator": "water_chlorination",
+                                                    "params": {
+                                                        "volume": 1,
+                                                        "volume_unit": "gal",
+                                                        "bleach_percent": 8.25,
+                                                    },
+                                                }
+                                            ),
+                                        },
+                                    }
+                                ],
+                            },
+                            "finish_reason": "tool_calls",
+                        }
+                    ],
+                },
+            )
+        return httpx.Response(
+            200,
+            json={
+                "model": "Qwen3.8-27B",
+                "choices": [
+                    {
+                        "message": {
+                            "role": "assistant",
+                            "content": (
+                                "Add 6 drops of plain unscented 8.25% bleach per US gallon "
+                                "and wait 30 minutes."
+                            ),
+                        },
+                        "finish_reason": "stop",
+                    }
+                ],
+            },
+        )
+
+    from stormlamp.llm_client import ClinicalLLMClient
+
+    client_llm = ClinicalLLMClient(
+        cfg, http_client=httpx.Client(transport=httpx.MockTransport(handler))
+    )
+    app = create_app(cfg, embedder=embedder, llm_client=client_llm)
+    with TestClient(app) as tc:
+        # 1. Plain-HTTP /emergency portal links to /emergency/calc
+        home = tc.get("/emergency")
+        assert home.status_code == 200
+        assert "/emergency/calc" in home.text
+
+        # 2. /emergency/calc serves zero-CDN offline calculators page with SHA-256 CSP
+        calc_page = tc.get("/emergency/calc")
+        assert calc_page.status_code == 200
+        assert "StormlampCalc" in calc_page.text
+        assert "https://" not in calc_page.text
+        csp = calc_page.headers.get("content-security-policy", "")
+        assert "sha256-" in csp
+        assert "default-src 'none'" in csp
+
+        # 3. Direct REST tool endpoint: valid, invalid, overflow, and extra-field rejection
+        ok_resp = tc.post(
+            "/tools/emergency_calculator",
+            json={
+                "calculator": "canning_altitude",
+                "params": {"altitude": 3500, "altitude_unit": "ft", "canning_method": "pressure_dial"},
+            },
+        )
+        assert ok_resp.status_code == 200
+        assert ok_resp.json()["results"]["pressure_psi"] == 12
+        json.dumps(ok_resp.json(), allow_nan=False)
+
+        bad_resp = tc.post(
+            "/tools/emergency_calculator",
+            json={"calculator": "water_chlorination", "params": {"volume": -1, "volume_unit": "gal"}},
+        )
+        assert bad_resp.status_code == 400
+
+        overflow_resp = tc.post(
+            "/tools/emergency_calculator",
+            json={"calculator": "water_chlorination", "params": {"volume": 1e308, "volume_unit": "gal"}},
+        )
+        assert overflow_resp.status_code == 400
+
+        flat_extra_resp = tc.post(
+            "/tools/emergency_calculator",
+            json={"calculator": "ors_recipe", "volume": 2, "volume_unit": "L"},
+        )
+        assert flat_extra_resp.status_code == 422
+
+        # 4. MCP tools/list & tools/call
+        mcp_list = tc.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
+        assert mcp_list.status_code == 200
+        tool_names = [t["name"] for t in mcp_list.json()["result"]["tools"]]
+        assert "run_emergency_calculator" in tool_names
+
+        mcp_call = tc.post(
+            "/mcp",
+            json={
+                "jsonrpc": "2.0",
+                "id": 2,
+                "method": "tools/call",
+                "params": {
+                    "name": "run_emergency_calculator",
+                    "arguments": {
+                        "calculator": "ors_recipe",
+                        "params": {"volume": 1, "volume_unit": "L"},
+                    },
+                },
+            },
+        )
+        assert mcp_call.status_code == 200
+        mcp_result = mcp_call.json()["result"]
+        assert mcp_result["isError"] is False
+        assert mcp_result["structuredContent"]["results"]["sugar_tsp"] == 6.0
+        assert mcp_result["structuredContent"]["results"]["sugar_grams"] == 30.0
+        assert mcp_result["structuredContent"]["results"]["salt_tsp"] == 0.5
+        assert mcp_result["structuredContent"]["results"]["salt_grams"] == 2.5
+
+        # 5. Agent loop /v1/chat/completions invokes run_emergency_calculator
+        chat_resp = tc.post(
+            "/v1/chat/completions",
+            json={
+                "model": "Qwen3.8-27B",
+                "messages": [{"role": "user", "content": "Bleach drops for 1 gal at 8.25%?"}],
+                "stream": False,
+            },
+        )
+        assert chat_resp.status_code == 200
+        content = chat_resp.json()["choices"][0]["message"]["content"]
+        assert "6 drops" in content
+
+        # 6. /emergency/calc still renders 200 OK even if the SQLite catalog is unavailable
+        from unittest.mock import patch
+
+        from stormlamp.search import HybridCorpusSearcher
+
+        with patch.object(
+            HybridCorpusSearcher, "list_documents", side_effect=RuntimeError("db locked")
+        ):
+            degraded_calc = tc.get("/emergency/calc")
+            assert degraded_calc.status_code == 200
+            assert "StormlampCalc" in degraded_calc.text
+

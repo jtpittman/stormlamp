@@ -1,0 +1,2886 @@
+"""Zero-CDN, mobile-first offline emergency calculators web UI (/emergency/calc).
+
+Renders a self-contained HTML5 page with 100% inline CSS and pure client-side JS
+so all five life-safety calculators plus a quick unit converter continue working
+over plain HTTP (:8081) even when WAN, LLM, and LAN connectivity drop after load.
+"""
+
+from __future__ import annotations
+
+import html
+
+_CSS = """
+  :root {
+    --red: #991b1b;
+    --red-dark: #7f1d1d;
+    --red-bg: #fef2f2;
+    --amber: #92400e;
+    --amber-border: #d97706;
+    --amber-bg: #fffbeb;
+    --green: #065f46;
+    --green-border: #059669;
+    --green-bg: #ecfdf5;
+    --blue: #1e3a8a;
+    --ink: #111827;
+    --muted: #4b5563;
+    --border: #d1d5db;
+    --slate-bg: #f8fafc;
+    --card-bg: #ffffff;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    margin: 0 auto;
+    max-width: 980px;
+    padding: 0.9rem;
+    color: var(--ink);
+    background: var(--slate-bg);
+    line-height: 1.45;
+  }
+  header.site-hdr {
+    border-bottom: 4px solid var(--red);
+    padding-bottom: 0.8rem;
+    margin-bottom: 1rem;
+    background: var(--card-bg);
+    padding: 0.95rem;
+    border-radius: 8px 8px 0 0;
+  }
+  h1 {
+    margin: 0 0 0.25rem 0;
+    color: var(--red);
+    font-size: 1.45rem;
+    line-height: 1.2;
+  }
+  .subtitle {
+    color: var(--muted);
+    font-size: 0.92rem;
+    margin-bottom: 0.7rem;
+  }
+  .navlinks {
+    display: flex;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+    font-size: 0.92rem;
+  }
+  .navlinks a {
+    color: var(--blue);
+    text-decoration: underline;
+    font-weight: 600;
+  }
+  .safety-banner {
+    background: var(--red-bg);
+    border: 2px solid var(--red);
+    border-left: 6px solid var(--red);
+    border-radius: 8px;
+    padding: 0.85rem 1rem;
+    margin-bottom: 1rem;
+    font-size: 0.95rem;
+  }
+  .safety-banner strong {
+    color: var(--red);
+  }
+  .jump-bar {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    display: flex;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+    background: var(--card-bg);
+    border: 2px solid var(--border);
+    border-radius: 8px;
+    padding: 0.55rem;
+    margin-bottom: 1rem;
+  }
+  .jump-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 40px;
+    padding: 0.35rem 0.7rem;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--slate-bg);
+    color: var(--ink);
+    text-decoration: none;
+    font-weight: 700;
+    font-size: 0.9rem;
+  }
+  .jump-link:hover, .jump-link:focus {
+    border-color: var(--red);
+    color: var(--red);
+  }
+  .jump-link.active {
+    background: var(--red);
+    border-color: var(--red);
+    color: #ffffff;
+  }
+  section.calc-card {
+    background: var(--card-bg);
+    border: 2px solid var(--border);
+    border-radius: 8px;
+    padding: 1rem;
+    margin-bottom: 1.15rem;
+    scroll-margin-top: 4.5rem;
+  }
+  section.calc-card:target,
+  section.calc-card.calc-active {
+    border-color: var(--red);
+    box-shadow: 0 0 0 2px rgba(153, 27, 27, 0.16);
+  }
+  .calc-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+    border-bottom: 2px solid #e5e7eb;
+    padding-bottom: 0.5rem;
+    margin-bottom: 0.8rem;
+  }
+  .calc-head h2 {
+    margin: 0;
+    font-size: 1.2rem;
+    color: var(--ink);
+  }
+  .calc-tag {
+    font-size: 0.78rem;
+    font-weight: 700;
+    color: var(--red);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+  .form-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+    gap: 0.75rem;
+    margin-bottom: 0.8rem;
+  }
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+  }
+  .field label {
+    font-weight: 700;
+    font-size: 0.9rem;
+    color: var(--ink);
+  }
+  .field .hint {
+    font-size: 0.8rem;
+    color: var(--muted);
+  }
+  .input-row {
+    display: flex;
+    gap: 0.45rem;
+    align-items: stretch;
+  }
+  .input-row > input {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .input-row > select {
+    flex: 0 0 auto;
+    min-width: 84px;
+  }
+  input[type="number"],
+  input[type="text"],
+  select {
+    width: 100%;
+    min-height: 44px;
+    padding: 0.55rem 0.65rem;
+    font-size: 16px;
+    color: var(--ink);
+    background: #ffffff;
+    border: 2px solid #6b7280;
+    border-radius: 6px;
+  }
+  input:focus, select:focus {
+    outline: none;
+    border-color: var(--blue);
+    box-shadow: 0 0 0 2px rgba(30, 58, 138, 0.18);
+  }
+  .check-group {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    margin-bottom: 0.8rem;
+  }
+  .check-label {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.55rem;
+    font-size: 0.95rem;
+    font-weight: 600;
+    cursor: pointer;
+    min-height: 36px;
+    padding: 0.2rem 0;
+  }
+  .check-label input[type="checkbox"] {
+    width: 22px;
+    height: 22px;
+    margin-top: 0.05rem;
+    flex: 0 0 auto;
+    accent-color: var(--red);
+  }
+  .chip-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    margin: 0.35rem 0 0.7rem 0;
+  }
+  .chip-btn {
+    min-height: 38px;
+    padding: 0.35rem 0.7rem;
+    font-size: 16px;
+    font-weight: 600;
+    background: #f3f4f6;
+    color: var(--ink);
+    border: 2px solid #9ca3af;
+    border-radius: 6px;
+    cursor: pointer;
+  }
+  .chip-btn.active {
+    background: var(--blue);
+    border-color: var(--blue);
+    color: #ffffff;
+  }
+  .mode-tabs {
+    display: flex;
+    gap: 0.4rem;
+    flex-wrap: wrap;
+    margin-bottom: 0.65rem;
+  }
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 42px;
+    padding: 0.45rem 0.85rem;
+    background: var(--blue);
+    color: #ffffff;
+    text-decoration: none;
+    border: 0;
+    border-radius: 6px;
+    font-size: 16px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .btn.secondary { background: #374151; }
+  .btn.danger { background: var(--red); }
+  .btn.small {
+    min-height: 38px;
+    font-size: 0.9rem;
+    padding: 0.35rem 0.75rem;
+  }
+  .result-box {
+    background: var(--slate-bg);
+    border: 2px solid #94a3b8;
+    border-radius: 8px;
+    padding: 0.9rem;
+    margin-top: 0.75rem;
+  }
+  .stat-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+    gap: 0.65rem;
+    margin-bottom: 0.65rem;
+  }
+  .stat {
+    background: #ffffff;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 0.65rem 0.75rem;
+  }
+  .stat-label {
+    font-size: 0.78rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--muted);
+  }
+  .stat-value {
+    font-size: 1.35rem;
+    font-weight: 800;
+    color: var(--ink);
+    margin-top: 0.15rem;
+  }
+  .stat-sub {
+    font-size: 0.84rem;
+    color: var(--muted);
+    margin-top: 0.15rem;
+  }
+  .stat.ok {
+    border-color: var(--green-border);
+    background: var(--green-bg);
+  }
+  .stat.ok .stat-value { color: var(--green); }
+  .stat.danger {
+    border-color: var(--red);
+    background: var(--red-bg);
+  }
+  .stat.danger .stat-value { color: var(--red); }
+  .badge-row {
+    display: flex;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+    margin-bottom: 0.6rem;
+  }
+  .flag-badge {
+    display: inline-block;
+    padding: 0.25rem 0.6rem;
+    border-radius: 4px;
+    font-size: 0.82rem;
+    font-weight: 800;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+  }
+  .flag-badge.danger {
+    background: var(--red);
+    color: #ffffff;
+  }
+  .flag-badge.warn {
+    background: var(--amber-border);
+    color: #ffffff;
+  }
+  .flag-badge.ok {
+    background: var(--green);
+    color: #ffffff;
+  }
+  .callout-danger {
+    background: var(--red-bg);
+    border: 2px solid var(--red);
+    border-left: 5px solid var(--red);
+    border-radius: 6px;
+    padding: 0.65rem 0.85rem;
+    margin: 0.6rem 0;
+  }
+  .callout-danger strong { color: var(--red); }
+  .callout-warn {
+    background: var(--amber-bg);
+    border: 2px solid var(--amber-border);
+    border-left: 5px solid var(--amber-border);
+    border-radius: 6px;
+    padding: 0.65rem 0.85rem;
+    margin: 0.6rem 0;
+  }
+  .callout-warn strong { color: var(--amber); }
+  .callout-info {
+    background: #eff6ff;
+    border: 1px solid #93c5fd;
+    border-left: 5px solid var(--blue);
+    border-radius: 6px;
+    padding: 0.6rem 0.85rem;
+    margin: 0.6rem 0;
+    font-size: 0.92rem;
+  }
+  .callout-list {
+    margin: 0.35rem 0 0 0;
+    padding-left: 1.2rem;
+  }
+  .callout-list li { margin: 0.25rem 0; }
+  .timer-box {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+    background: #ffffff;
+    border: 2px solid #374151;
+    border-radius: 8px;
+    padding: 0.75rem 0.9rem;
+    margin-top: 0.75rem;
+  }
+  .timer-display {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 2rem;
+    font-weight: 800;
+    color: var(--ink);
+    letter-spacing: 0.04em;
+  }
+  .timer-status {
+    font-size: 0.88rem;
+    font-weight: 700;
+    color: var(--muted);
+  }
+  .timer-status.done { color: var(--green); }
+  .timer-status.warn { color: var(--amber); }
+  .btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+  .unit-msg-err {
+    color: var(--red);
+    font-weight: 700;
+    font-size: 0.88rem;
+    margin-bottom: 0.55rem;
+  }
+  .unit-msg-info {
+    color: var(--blue);
+    font-weight: 600;
+    font-size: 0.88rem;
+    margin-bottom: 0.55rem;
+  }
+  .timer-controls {
+    display: flex;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+  }
+  .ref-bar {
+    display: flex;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+    align-items: center;
+    margin-top: 0.8rem;
+    padding-top: 0.65rem;
+    border-top: 1px solid #e5e7eb;
+  }
+  .ref-label {
+    font-size: 0.84rem;
+    font-weight: 700;
+    color: var(--muted);
+  }
+  .hidden { display: none !important; }
+  .unit-pair {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    gap: 0.5rem;
+    align-items: end;
+    margin-bottom: 0.75rem;
+  }
+  .unit-arrow {
+    font-size: 1.3rem;
+    font-weight: 800;
+    color: var(--muted);
+    padding-bottom: 0.55rem;
+    text-align: center;
+  }
+  .ref-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.88rem;
+    margin-top: 0.5rem;
+  }
+  .ref-table th, .ref-table td {
+    border: 1px solid #9ca3af;
+    padding: 0.35rem 0.5rem;
+    text-align: left;
+  }
+  .ref-table th { background: #f3f4f6; }
+  footer.site-ftr {
+    margin-top: 1.2rem;
+    padding: 0.8rem 0;
+    border-top: 2px solid var(--border);
+    font-size: 0.85rem;
+    color: var(--muted);
+  }
+  @media (max-width: 640px) {
+    .jump-bar { position: static; }
+  }
+  @media (max-width: 560px) {
+    body { padding: 0.55rem; }
+    section.calc-card { padding: 0.8rem; }
+    .unit-pair { grid-template-columns: 1fr; }
+    .unit-arrow { display: none; }
+  }
+  @media print {
+    body { background: #ffffff; max-width: 100%; padding: 0; color: #000000; }
+    .navlinks, .jump-bar, .timer-controls, .chip-row, .ref-bar { display: none !important; }
+    section.calc-card {
+      break-inside: avoid;
+      border: 2px solid #000000;
+      box-shadow: none;
+    }
+    .safety-banner, .callout-danger {
+      border: 2px solid #000000;
+      background: #ffffff;
+    }
+  }
+"""
+
+
+_ENGINE_JS = """(function (root) {
+  "use strict";
+
+  var VOLUME_TO_L = {
+    L: 1.0,
+    mL: 0.001,
+    qt: 0.946352946,
+    gal: 3.785411784,
+    cup: 0.2365882365
+  };
+
+  var LB_TO_KG = 0.45359237;
+  var M_TO_FT = 1.0 / 0.3048;
+  var TSP_TO_ML = 4.92892159375;
+  var EPS = 1e-9;
+
+  var KITCHEN_TSP_STEPS = [
+    { val: 0, label: "" },
+    { val: 1 / 8, label: "1/8" },
+    { val: 1 / 4, label: "1/4" },
+    { val: 1 / 3, label: "1/3" },
+    { val: 1 / 2, label: "1/2" },
+    { val: 2 / 3, label: "2/3" },
+    { val: 3 / 4, label: "3/4" },
+    { val: 1, label: "1" }
+  ];
+
+  function isValidNumber(v) {
+    return typeof v === "number" && Number.isFinite(v);
+  }
+
+  function parseRequiredNum(raw) {
+    if (raw === null || raw === undefined) {
+      return NaN;
+    }
+    if (typeof raw === "string") {
+      var trimmed = raw.trim();
+      if (trimmed === "") {
+        return NaN;
+      }
+      var parsed = Number(trimmed);
+      return isValidNumber(parsed) ? parsed : NaN;
+    }
+    if (typeof raw === "number") {
+      return isValidNumber(raw) ? raw : NaN;
+    }
+    return NaN;
+  }
+
+  function parseOptionalNum(raw) {
+    if (raw === null || raw === undefined) {
+      return null;
+    }
+    if (typeof raw === "string") {
+      var trimmed = raw.trim();
+      if (trimmed === "") {
+        return null;
+      }
+      var parsed = Number(trimmed);
+      return isValidNumber(parsed) ? parsed : NaN;
+    }
+    if (typeof raw === "number") {
+      return isValidNumber(raw) ? raw : NaN;
+    }
+    return NaN;
+  }
+
+  function gcd(a, b) {
+    var x = Math.abs(a);
+    var y = Math.abs(b);
+    while (y !== 0) {
+      var t = y;
+      y = x % y;
+      x = t;
+    }
+    return x || 1;
+  }
+
+  function formatTspFraction(tsp) {
+    if (!isValidNumber(tsp) || tsp < 0.10) {
+      return null;
+    }
+    var whole = Math.floor(tsp + EPS);
+    var frac = tsp - whole;
+    if (frac < EPS) {
+      frac = 0;
+    }
+    var chosen = KITCHEN_TSP_STEPS[KITCHEN_TSP_STEPS.length - 1];
+    for (var i = 0; i < KITCHEN_TSP_STEPS.length; i++) {
+      if (KITCHEN_TSP_STEPS[i].val + EPS >= frac) {
+        chosen = KITCHEN_TSP_STEPS[i];
+        break;
+      }
+    }
+    if (chosen.val === 1) {
+      whole += 1;
+      return "~" + whole + " tsp";
+    }
+    if (chosen.val === 0) {
+      return "~" + whole + " tsp";
+    }
+    return whole > 0
+      ? "~" + whole + " " + chosen.label + " tsp"
+      : "~" + chosen.label + " tsp";
+  }
+
+  function formatSaltTspDown(tsp) {
+    if (!isValidNumber(tsp) || tsp < 0.125 - EPS) {
+      return null;
+    }
+    var eighths = Math.floor(tsp * 8 + EPS);
+    if (eighths <= 0) {
+      return null;
+    }
+    var whole = Math.floor(eighths / 8);
+    var rem = eighths % 8;
+    if (rem === 0) {
+      return whole + " level tsp";
+    }
+    var d = gcd(rem, 8);
+    var frac = (rem / d) + "/" + (8 / d);
+    return whole > 0
+      ? whole + " " + frac + " level tsp"
+      : frac + " level tsp";
+  }
+
+  function formatDoseSigFigs(val, roundDown) {
+    if (!isValidNumber(val)) {
+      return "--";
+    }
+    if (val === 0) {
+      return "0";
+    }
+    var sign = val < 0 ? "-" : "";
+    var abs = Math.abs(val);
+    var exp = Math.floor(Math.log10(abs));
+    var decimals;
+    if (abs >= 10) {
+      decimals = 1;
+    } else if (abs >= 1) {
+      decimals = 2;
+    } else {
+      decimals = Math.min(8, Math.max(3, 2 - exp));
+    }
+    var scale = Math.pow(10, decimals);
+    var scaled = roundDown
+      ? Math.floor(abs * scale + EPS) / scale
+      : Math.round(abs * scale) / scale;
+    var text = scaled.toFixed(decimals)
+      .replace(/(\\.\\d*?[1-9])0+$/, "$1")
+      .replace(/\\.0+$/, "");
+    if (text === "0" || text === "-0") {
+      return "0";
+    }
+    return sign + text;
+  }
+
+  function calcTimerRemainingSeconds(deadlineMs, nowMs) {
+    if (!isValidNumber(deadlineMs) || !isValidNumber(nowMs)) {
+      return 0;
+    }
+    var remainingMs = deadlineMs - nowMs;
+    if (remainingMs <= 0) {
+      return 0;
+    }
+    return Math.ceil(remainingMs / 1000);
+  }
+
+  function calcWaterChlorination(opts) {
+    var volume = parseRequiredNum(opts && opts.volume);
+    var unit = String((opts && opts.unit) || "gal");
+    var bleachPct = parseRequiredNum(opts && opts.bleachPct);
+    var cloudy = Boolean(opts && opts.cloudy);
+    var coldWater = Boolean(opts && opts.coldWater);
+
+    if (!isValidNumber(volume) || volume <= 0) {
+      return { ok: false, error: "Enter a positive water volume." };
+    }
+    var factor = VOLUME_TO_L[unit];
+    if (!isValidNumber(factor) || unit === "cup") {
+      return { ok: false, error: "Unsupported volume unit: " + unit };
+    }
+    if (!isValidNumber(bleachPct) || bleachPct < 1.0 || bleachPct > 12.5) {
+      return {
+        ok: false,
+        error: "Bleach concentration must be between 1.0% and 12.5% NaOCl."
+      };
+    }
+
+    var liters = volume * factor;
+    if (liters < 0.25 - EPS) {
+      return {
+        ok: false,
+        error: "Batch volume is too small (< 0.25 L / ~1 cup) for safe whole-drop " +
+          "bleach dosing. Disinfect at least 1 quart / 1 liter at a time to avoid " +
+          "dangerous over-chlorination."
+      };
+    }
+    if (liters > 1000.0 + EPS) {
+      return {
+        ok: false,
+        error: "Batch volume exceeds 1,000 L (~264 gal). Split into batches of " +
+          "1,000 L or less or use bulk disinfection tables."
+      };
+    }
+
+    var multiplier = (cloudy || coldWater) ? 2 : 1;
+    var baseDropsPerL = 2.0 * (6.0 / bleachPct);
+    var clearExact = liters * baseDropsPerL;
+    var clearDrops = Math.max(1, Math.ceil(clearExact - EPS));
+    var drops = clearDrops * multiplier;
+    var rawDrops = clearExact * multiplier;
+    var ml = drops * 0.05;
+    var tsp = ml / TSP_TO_ML;
+    var tspFraction = formatTspFraction(tsp);
+    var estPpm = (ml * bleachPct * 10.0) / liters;
+    var waitMinutes = coldWater ? 60 : 30;
+
+    var warnings = [
+      "Cloth / coffee-filter prefiltration removes sediment ONLY and does NOT remove " +
+        "Cryptosporidium cysts — boil water or use a certified <= 1 micron absolute " +
+        "(NSF 53 / NSF 58) filter. Chlorine does NOT remove chemical, fuel, or " +
+        "heavy-metal contamination.",
+      "Use PLAIN UNSCENTED household sodium hypochlorite (NaOCl) bleach ONLY " +
+        "(no scents, splashless, gel, color-safe, or added cleaners). NEVER mix bleach " +
+        "with ammonia, vinegar, or any acid (releases lethal toxic gas).",
+      "Smell check after waiting: water must have a slight chlorine odor. If absent, " +
+        "repeat the dose ONCE and wait another 15 minutes — if STILL no chlorine odor, " +
+        "DO NOT DRINK (discard or treat by boiling).",
+      "Bleach degrades over time (heat/light; ~1 year shelf life) — check bottle date " +
+        "and verify % NaOCl on the label.",
+      "Rolling boil alternative (EPA): bring clear water to a rolling boil for 1 minute " +
+        "(3 minutes above 5,000 ft / 1,524 m; note CDC uses 6,500 ft)."
+    ];
+    if (coldWater) {
+      warnings.unshift(
+        "Very cold water (< 10\u00b0C / 50\u00b0F): EPA doubles the bleach dose for " +
+          "very cold water. Wait 60 minutes (conservative cold-water margin; EPA " +
+          "baseline is 30 min)."
+      );
+    }
+    if (cloudy) {
+      warnings.unshift(
+        "Cloudy / colored / turbid water: pre-filter through a clean cloth, paper towel, " +
+          "or coffee filter (or let settle and draw off clear water) first, then add " +
+          "this DOUBLED bleach dose."
+      );
+    }
+    if (bleachPct < 5.0 || bleachPct > 8.5) {
+      warnings.push(
+        "Non-standard strength entered: standard household bleach is typically 5.25% " +
+          "to 8.25% NaOCl. Double-check the bottle label before dosing."
+      );
+    }
+
+    return {
+      ok: true,
+      liters: liters,
+      bleachPct: bleachPct,
+      cloudy: cloudy,
+      coldWater: coldWater,
+      multiplier: multiplier,
+      baseDropsPerL: baseDropsPerL,
+      clearExact: clearExact,
+      clearDrops: clearDrops,
+      rawDrops: rawDrops,
+      drops: drops,
+      ml: ml,
+      tsp: tsp,
+      tspFraction: tspFraction,
+      estPpm: estPpm,
+      waitMinutes: waitMinutes,
+      warnings: warnings
+    };
+  }
+
+  function calcOrs(opts) {
+    var volume = parseRequiredNum(opts && opts.volume);
+    var unit = String((opts && opts.unit) || "L");
+    if (!isValidNumber(volume) || volume <= 0) {
+      return { ok: false, error: "Enter a positive safe-water volume." };
+    }
+    var factor = VOLUME_TO_L[unit];
+    if (!isValidNumber(factor)) {
+      return { ok: false, error: "Unsupported volume unit: " + unit };
+    }
+
+    var liters = volume * factor;
+    if (liters < 0.25 - EPS) {
+      return {
+        ok: false,
+        error: "Batch too small (< 0.25 L) to measure salt safely without risking " +
+          "dangerous hypernatremia. Mix a full 1 Liter batch and discard unused " +
+          "solution after 24 hours."
+      };
+    }
+    if (liters > 100.0 + EPS) {
+      return {
+        ok: false,
+        error: "Batch volume exceeds 100 L. Mix smaller batches and discard unused " +
+          "solution after 24 hours."
+      };
+    }
+
+    var sugarTsp = 6.0 * liters;
+    var sugarGrams = 30.0 * liters;
+    var saltTsp = 0.5 * liters;
+    var saltGrams = 2.5 * liters;
+    var saltTspPractical = formatSaltTspDown(saltTsp);
+
+    var smallBatchWarning = liters < 0.5 - EPS;
+    var largeBatchWarning = liters > 10.0 + EPS;
+    var alerts = [];
+    if (smallBatchWarning) {
+      alerts.push(
+        "SMALL BATCH RISK (< 0.5 L): Measuring less than 1/4 tsp salt by eye risks " +
+          "dangerous hypernatremia (salt toxicity). Mix a full 1 L batch instead and " +
+          "discard unused solution after 24 hours."
+      );
+    }
+    if (largeBatchWarning) {
+      alerts.push(
+        "LARGE BATCH WARNING (> 10 L): Homemade ORS spoils quickly and MUST be " +
+          "discarded after 24 hours."
+      );
+    }
+
+    var mandatoryWarnings = [
+      "Use exact LEVEL teaspoons only (scrape flat with a knife; never heaped spoons). " +
+        "WHO Annex 12 equivalents: 6 level tsp sugar (30 g) + 0.5 level tsp salt (2.5 g) " +
+        "per 1 Liter safe water.",
+      "Secondary taste check (AFTER exact level-spoon measurement): solution must taste " +
+        "NO saltier than tears. If it tastes saltier than tears, discard and remake.",
+      "DO NOT use honey for infants under 12 months (infant botulism risk).",
+      "Mix with safe (boiled & cooled or disinfected) water only. Discard after 24 hours."
+    ];
+
+    return {
+      ok: true,
+      liters: liters,
+      sugarTsp: sugarTsp,
+      sugarGrams: sugarGrams,
+      saltTsp: saltTsp,
+      saltGrams: saltGrams,
+      saltTspPractical: saltTspPractical,
+      smallBatchWarning: smallBatchWarning,
+      largeBatchWarning: largeBatchWarning,
+      alerts: alerts,
+      mandatoryWarnings: mandatoryWarnings
+    };
+  }
+
+  function calcWeightBasedDose(opts) {
+    var weight = parseRequiredNum(opts && opts.weight);
+    var weightUnit = String((opts && opts.weightUnit) || "kg");
+    var mgPerKg = parseRequiredNum(opts && opts.mgPerKg);
+
+    if (!isValidNumber(weight) || weight <= 0) {
+      return { ok: false, error: "Enter a positive patient weight." };
+    }
+    if (weightUnit !== "kg" && weightUnit !== "lb") {
+      return { ok: false, error: "Weight unit must be kg or lb." };
+    }
+    var weightKg = weightUnit === "lb" ? weight * LB_TO_KG : weight;
+    if (weightKg < 0.5 - EPS || weightKg > 500.0 + EPS) {
+      return {
+        ok: false,
+        error: "Patient weight must be between 0.5 kg and 500 kg (double-check kg vs lb)."
+      };
+    }
+    if (!isValidNumber(mgPerKg) || mgPerKg <= 0 || mgPerKg > 10000.0) {
+      return {
+        ok: false,
+        error: "Dose (mg/kg) must be greater than 0 and at most 10,000 mg/kg."
+      };
+    }
+
+    var maxSingleMg = parseOptionalNum(opts && opts.maxSingleMg);
+    if (maxSingleMg !== null &&
+        (!isValidNumber(maxSingleMg) || maxSingleMg <= 0 || maxSingleMg > 1e7)) {
+      return {
+        ok: false,
+        error: "Max single dose (mg) must be greater than 0 and at most 10,000,000 mg."
+      };
+    }
+
+    var suspMg = parseOptionalNum(opts && opts.suspMg);
+    var suspMl = parseOptionalNum(opts && opts.suspMl);
+    if ((suspMg !== null) !== (suspMl !== null)) {
+      return {
+        ok: false,
+        error: "Enter both suspension mg and mL (or leave both blank)."
+      };
+    }
+    if (suspMg !== null && (
+      !isValidNumber(suspMg) || suspMg <= 0 || suspMg > 1e6 ||
+      !isValidNumber(suspMl) || suspMl <= 0 || suspMl > 1e4
+    )) {
+      return {
+        ok: false,
+        error: "Suspension strength must satisfy 0 < mg <= 1,000,000 and 0 < mL <= 10,000."
+      };
+    }
+
+    var dosesPerDay = parseOptionalNum(opts && opts.dosesPerDay);
+    if (dosesPerDay !== null && (
+      !isValidNumber(dosesPerDay) || !Number.isInteger(dosesPerDay) ||
+      dosesPerDay < 1 || dosesPerDay > 24
+    )) {
+      return {
+        ok: false,
+        error: "Doses per day must be a whole integer between 1 and 24."
+      };
+    }
+
+    var maxDailyMg = parseOptionalNum(opts && opts.maxDailyMg);
+    if (maxDailyMg !== null &&
+        (!isValidNumber(maxDailyMg) || maxDailyMg <= 0 || maxDailyMg > 1e7)) {
+      return {
+        ok: false,
+        error: "Max daily dose (mg) must be greater than 0 and at most 10,000,000 mg."
+      };
+    }
+
+    var rawSingleMg = weightKg * mgPerKg;
+    var singleDoseCapApplied = maxSingleMg !== null && rawSingleMg > maxSingleMg + EPS;
+    var singleMg = singleDoseCapApplied ? maxSingleMg : rawSingleMg;
+
+    var concentrationMgPerMl = null;
+    var singleMl = null;
+    if (suspMg !== null && suspMl !== null) {
+      concentrationMgPerMl = suspMg / suspMl;
+      singleMl = singleMg / concentrationMgPerMl;
+    }
+
+    var dailyMg = dosesPerDay !== null ? singleMg * dosesPerDay : null;
+    var dailyMl = (dosesPerDay !== null && singleMl !== null)
+      ? singleMl * dosesPerDay
+      : null;
+    var maxPerDoseForDailyCap = (maxDailyMg !== null && dosesPerDay !== null)
+      ? (maxDailyMg / dosesPerDay)
+      : null;
+
+    var exceedsMaxDaily = false;
+    if (maxDailyMg !== null) {
+      if (dailyMg !== null) {
+        exceedsMaxDaily = dailyMg > maxDailyMg + EPS;
+      } else {
+        exceedsMaxDaily = singleMg > maxDailyMg + EPS;
+      }
+    }
+    var scheduleValid = !exceedsMaxDaily;
+
+    var weightOutOfRange = weightKg < 1.5 || weightKg > 200.0;
+    var volumeHighWarning = singleMl !== null && singleMl > 30.0;
+    var unmeasurableVolumeWarning = singleMl !== null && singleMl < 0.1;
+    var volumeLowWarning = singleMl !== null && singleMl < 0.2;
+
+    var warnings = [];
+    if (weightOutOfRange) {
+      warnings.push(
+        "WEIGHT SANITY CHECK: " + weightKg.toFixed(2) +
+          " kg is outside 1.5-200 kg. Double-check kg vs lb selection!"
+      );
+    }
+    if (singleDoseCapApplied) {
+      warnings.push(
+        "SINGLE-DOSE CAP APPLIED: Calculated " + formatDoseSigFigs(rawSingleMg, false) +
+          " mg exceeded max single dose and was capped to " +
+          formatDoseSigFigs(maxSingleMg, true) + " mg."
+      );
+    }
+    if (exceedsMaxDaily) {
+      if (dailyMg !== null && maxPerDoseForDailyCap !== null) {
+        warnings.push(
+          "EXCEEDS MAX DAILY DOSE: Total " + formatDoseSigFigs(dailyMg, false) +
+            " mg/day exceeds max daily limit of " + formatDoseSigFigs(maxDailyMg, true) +
+            " mg/day (max <= " + formatDoseSigFigs(maxPerDoseForDailyCap, true) +
+            " mg/dose at " + dosesPerDay + "x/day). Reduce dose or frequency per manual."
+        );
+      } else {
+        warnings.push(
+          "EXCEEDS MAX DAILY DOSE: Even a SINGLE dose of " +
+            formatDoseSigFigs(singleMg, false) + " mg exceeds the max daily limit of " +
+            formatDoseSigFigs(maxDailyMg, true) + " mg/day. Do NOT give without " +
+            "re-verifying the manual dose."
+        );
+      }
+    }
+    if (volumeHighWarning) {
+      warnings.push(
+        "HIGH LIQUID VOLUME (> 30 mL): Calculated single dose is " +
+          formatDoseSigFigs(singleMl, false) + " mL. Re-check bottle mg/mL and patient weight."
+      );
+    }
+    if (unmeasurableVolumeWarning) {
+      warnings.push(
+        "UNMEASURABLE LIQUID VOLUME (< 0.1 mL): Calculated single dose is " +
+          formatDoseSigFigs(singleMl, true) + " mL, which CANNOT be measured reliably " +
+          "with a standard oral syringe. Re-check concentration, weight, and consider " +
+          "a lower-concentration formulation."
+      );
+    } else if (volumeLowWarning) {
+      warnings.push(
+        "VERY SMALL LIQUID VOLUME (< 0.2 mL): Calculated single dose is " +
+          formatDoseSigFigs(singleMl, true) + " mL. Requires a precision 1 mL oral " +
+          "syringe; re-check concentration and weight."
+      );
+    }
+
+    return {
+      ok: true,
+      weightKg: weightKg,
+      mgPerKg: mgPerKg,
+      rawSingleMg: rawSingleMg,
+      singleMg: singleMg,
+      singleDoseCapApplied: singleDoseCapApplied,
+      concentrationMgPerMl: concentrationMgPerMl,
+      singleMl: singleMl,
+      dosesPerDay: dosesPerDay,
+      dailyMg: dailyMg,
+      dailyMl: dailyMl,
+      maxSingleMg: maxSingleMg,
+      maxDailyMg: maxDailyMg,
+      maxPerDoseForDailyCap: maxPerDoseForDailyCap,
+      exceedsMaxDaily: exceedsMaxDaily,
+      scheduleValid: scheduleValid,
+      weightOutOfRange: weightOutOfRange,
+      volumeHighWarning: volumeHighWarning,
+      volumeLowWarning: volumeLowWarning,
+      unmeasurableVolumeWarning: unmeasurableVolumeWarning,
+      warnings: warnings
+    };
+  }
+
+  function calcCanningAltitude(opts) {
+    var rawElev = opts ? opts.elevation : undefined;
+    if (rawElev === null || rawElev === undefined ||
+        (typeof rawElev === "string" && rawElev.trim() === "")) {
+      return { ok: false, error: "Enter your elevation (0 for sea level)." };
+    }
+    var elevation = parseRequiredNum(rawElev);
+    if (!isValidNumber(elevation)) {
+      return { ok: false, error: "Enter a numeric elevation (0 for sea level)." };
+    }
+    var elevationUnit = String((opts && opts.elevationUnit) || "ft");
+    var method = String((opts && opts.method) || "dial");
+
+    if (elevationUnit !== "ft" && elevationUnit !== "m") {
+      return { ok: false, error: "Elevation unit must be ft or m." };
+    }
+    if (method !== "dial" && method !== "weighted" && method !== "water_bath") {
+      return { ok: false, error: "Unsupported canning method: " + method };
+    }
+
+    var altFt = elevationUnit === "m" ? elevation * M_TO_FT : elevation;
+    var altM = elevationUnit === "m" ? elevation : elevation / M_TO_FT;
+    if (altFt < -300 - EPS || altFt > 20000 + EPS) {
+      return {
+        ok: false,
+        error: "Elevation must be between -300 ft and 20,000 ft (-91 m to 6,096 m)."
+      };
+    }
+
+    var baseMinutes = null;
+    if (method === "water_bath") {
+      baseMinutes = parseRequiredNum(opts && opts.baseMinutes);
+      if (!isValidNumber(baseMinutes) || !Number.isInteger(baseMinutes) ||
+          baseMinutes < 1 || baseMinutes > 600) {
+        return {
+          ok: false,
+          error: "Enter your recipe sea-level water-bath processing time " +
+            "(whole integer 1 to 600 minutes)."
+        };
+      }
+    }
+
+    var exceedsUsdaTable = altFt > 10000 + EPS;
+    var psi = null;
+    var addMinutes = null;
+    var totalWaterBathMinutes = null;
+    var warnings = [];
+
+    if (altFt < 0) {
+      warnings.push("Below sea level elevation treated using sea-level table row.");
+    }
+
+    if (method === "dial") {
+      if (altFt <= 2000 + EPS) {
+        psi = 11;
+      } else if (altFt <= 4000 + EPS) {
+        psi = 12;
+      } else if (altFt <= 6000 + EPS) {
+        psi = 13;
+      } else if (altFt <= 8000 + EPS) {
+        psi = 14;
+      } else if (altFt <= 10000 + EPS) {
+        psi = 15;
+      } else {
+        warnings.push(
+          "EXCEEDS CALCULATOR SUPPORT LIMIT (> 10,000 ft): 10,000 ft is this " +
+            "calculator's support limit; standard USDA AIB 539 dial-gauge pressure " +
+            "tables stop at 10,000 ft."
+        );
+      }
+      warnings.push(
+        "PRESSURE DROP RULE: If pressure drops below target PSI at ANY time during " +
+          "processing, bring the canner back up to pressure and RESTART the full " +
+          "processing time from zero."
+      );
+    } else if (method === "weighted") {
+      if (altFt <= 1000 + EPS) {
+        psi = 10;
+      } else if (altFt <= 10000 + EPS) {
+        psi = 15;
+      } else {
+        warnings.push(
+          "EXCEEDS CALCULATOR SUPPORT LIMIT (> 10,000 ft): 10,000 ft is this " +
+            "calculator's support limit; standard USDA AIB 539 weighted-gauge " +
+            "pressure tables stop at 10,000 ft."
+        );
+      }
+      warnings.push(
+        "PRESSURE DROP RULE: If pressure drops below target PSI at ANY time during " +
+          "processing, bring the canner back up to pressure and RESTART the full " +
+          "processing time from zero."
+      );
+    } else {
+      if (altFt <= 1000 + EPS) {
+        addMinutes = 0;
+      } else if (altFt <= 3000 + EPS) {
+        addMinutes = 5;
+      } else if (altFt <= 6000 + EPS) {
+        addMinutes = 10;
+      } else if (altFt <= 8000 + EPS) {
+        addMinutes = 15;
+      } else if (altFt <= 10000 + EPS) {
+        addMinutes = 20;
+      } else {
+        warnings.push(
+          "EXCEEDS CALCULATOR SUPPORT LIMIT (> 10,000 ft): 10,000 ft is this " +
+            "calculator's support limit; standard USDA AIB 539 boiling-water bath " +
+            "tables stop at 10,000 ft."
+        );
+      }
+      if (addMinutes !== null && baseMinutes !== null) {
+        totalWaterBathMinutes = baseMinutes + addMinutes;
+      }
+      warnings.push(
+        "HIGH-ACID FOODS ONLY (pH <= 4.6): NEVER boiling-water can meats, poultry, " +
+          "seafood, vegetables, or low-acid soups (lethal botulism hazard)."
+      );
+    }
+
+    warnings.push(
+      "Verify exact food, jar size, pack style, and headspace tables directly in " +
+        "USDA Complete Guide to Home Canning (usda-home-canning-539). 10,000 ft is " +
+        "this calculator's support limit."
+    );
+
+    var drinkingWaterBoilMinutes = altFt > 5000 + EPS ? 3 : 1;
+    var suspectFoodBoilMinutes = altFt < 1000 - EPS
+      ? 10
+      : 10 + Math.floor((altFt + EPS) / 1000);
+
+    return {
+      ok: true,
+      altFt: altFt,
+      altM: altM,
+      method: method,
+      psi: psi,
+      addMinutes: addMinutes,
+      baseMinutes: baseMinutes,
+      totalWaterBathMinutes: totalWaterBathMinutes,
+      exceedsUsdaTable: exceedsUsdaTable,
+      drinkingWaterBoilMinutes: drinkingWaterBoilMinutes,
+      suspectFoodBoilMinutes: suspectFoodBoilMinutes,
+      warnings: warnings
+    };
+  }
+
+  function calcBatteryAutonomy(opts) {
+    var capacityMode = String((opts && opts.capacityMode) || "wh");
+    var totalWh;
+    if (capacityMode === "volts_ah") {
+      var volts = parseRequiredNum(opts && opts.volts);
+      var ah = parseRequiredNum(opts && opts.ah);
+      if (!isValidNumber(volts) || volts <= 0 || !isValidNumber(ah) || ah <= 0) {
+        return { ok: false, error: "Enter positive battery Volts and Amp-hours (Ah)." };
+      }
+      totalWh = volts * ah;
+    } else {
+      totalWh = parseRequiredNum(opts && opts.totalWh);
+      if (!isValidNumber(totalWh)) {
+        return { ok: false, error: "Enter a battery capacity between 1 and 10,000,000 Wh." };
+      }
+    }
+    if (!isValidNumber(totalWh) || totalWh < 1 || totalWh > 1e7) {
+      return {
+        ok: false,
+        error: "Total battery capacity must be between 1 and 10,000,000 Wh."
+      };
+    }
+
+    var usableDodPct = parseRequiredNum(opts && opts.usableDodPct);
+    var startSocPct = parseRequiredNum(opts && opts.startSocPct);
+    var inverterEffPct = parseRequiredNum(opts && opts.inverterEffPct);
+    if (!isValidNumber(usableDodPct) || usableDodPct < 10 || usableDodPct > 100) {
+      return { ok: false, error: "Usable DoD % must be between 10 and 100." };
+    }
+    if (!isValidNumber(startSocPct) || startSocPct < 0 || startSocPct > 100) {
+      return { ok: false, error: "Starting SoC % must be between 0 and 100." };
+    }
+    if (!isValidNumber(inverterEffPct) || inverterEffPct < 50 || inverterEffPct > 100) {
+      return { ok: false, error: "Inverter efficiency % must be between 50 and 100." };
+    }
+
+    var loadMode = String((opts && opts.loadMode) || "wh_day");
+    var rawLoadWh;
+    if (loadMode === "watts_hours") {
+      var loadWatts = parseRequiredNum(opts && opts.loadWatts);
+      var loadHours = parseRequiredNum(opts && opts.loadHoursPerDay);
+      if (!isValidNumber(loadWatts) || loadWatts <= 0 ||
+          !isValidNumber(loadHours) || loadHours <= 0 || loadHours > 24) {
+        return {
+          ok: false,
+          error: "Enter positive load Watts and Hours/day (0 < hours <= 24)."
+        };
+      }
+      rawLoadWh = loadWatts * loadHours;
+    } else {
+      rawLoadWh = parseRequiredNum(opts && opts.dailyLoadWh);
+      if (!isValidNumber(rawLoadWh)) {
+        return { ok: false, error: "Enter a daily load between 1 and 10,000,000 Wh/day." };
+      }
+    }
+    if (!isValidNumber(rawLoadWh) || rawLoadWh < 1 || rawLoadWh > 1e7) {
+      return {
+        ok: false,
+        error: "Daily load must be between 1 and 10,000,000 Wh/day."
+      };
+    }
+
+    var optSolarW = parseOptionalNum(opts && opts.solarPanelWatts);
+    var optSunH = parseOptionalNum(opts && opts.peakSunHours);
+    var optDerate = parseOptionalNum(opts && opts.solarDeratePct);
+    var solarPanelWatts = optSolarW === null ? 0 : optSolarW;
+    var peakSunHours = optSunH === null ? 0 : optSunH;
+    var solarDeratePct = optDerate === null ? 75 : optDerate;
+
+    if (!isValidNumber(solarPanelWatts) || solarPanelWatts < 0 || solarPanelWatts > 1e6) {
+      return {
+        ok: false,
+        error: "Solar panel watts must be between 0 and 1,000,000 W."
+      };
+    }
+    if (!isValidNumber(peakSunHours) || peakSunHours < 0 || peakSunHours > 16) {
+      return { ok: false, error: "Peak sun hours must be between 0 and 16." };
+    }
+    if (!isValidNumber(solarDeratePct) || solarDeratePct < 10 || solarDeratePct > 100) {
+      return { ok: false, error: "Solar derate % must be between 10 and 100." };
+    }
+
+    var tempC = null;
+    var optTemp = parseOptionalNum(opts && opts.tempValue);
+    if (optTemp !== null) {
+      if (!isValidNumber(optTemp)) {
+        return { ok: false, error: "Ambient temperature must be numeric or blank." };
+      }
+      var tu = String((opts && opts.tempUnit) || "C");
+      if (tu !== "C" && tu !== "F") {
+        return { ok: false, error: "Temperature unit must be C or F." };
+      }
+      tempC = tu === "F" ? (optTemp - 32.0) * (5.0 / 9.0) : optTemp;
+      if (tempC < -50.0 - EPS || tempC > 80.0 + EPS) {
+        return {
+          ok: false,
+          error: "Ambient battery temperature must be between -50\u00b0C and 80\u00b0C " +
+            "(-58\u00b0F to 176\u00b0F)."
+        };
+      }
+    }
+
+    var availableSocPct = Math.max(0, startSocPct - (100 - usableDodPct));
+    var usableWh = (totalWh * availableSocPct) / 100.0;
+    var effectiveDrawWh = rawLoadWh / (inverterEffPct / 100.0);
+    var rawSolarWh = solarPanelWatts * peakSunHours * (solarDeratePct / 100.0);
+    var freezeLockout = tempC !== null && tempC <= 0 + EPS;
+    var solarTemperatureUnconfirmed = tempC === null && solarPanelWatts > 0;
+    var effectiveSolarWh = freezeLockout ? 0.0 : rawSolarWh;
+
+    var runtimeNoSolarDays = usableWh / effectiveDrawWh;
+    var runtimeNoSolarHours = runtimeNoSolarDays * 24.0;
+    var netDailyBalanceWh = effectiveSolarWh - effectiveDrawWh;
+
+    var selfSustaining;
+    var energyBalanceStatus;
+    var runtimeWithSolarDays;
+    var runtimeWithSolarHours;
+
+    if (usableWh <= 0) {
+      selfSustaining = false;
+      energyBalanceStatus = "depleted_reserve";
+      runtimeWithSolarDays = 0;
+      runtimeWithSolarHours = 0;
+    } else if (netDailyBalanceWh > 1e-6) {
+      selfSustaining = true;
+      energyBalanceStatus = "surplus";
+      runtimeWithSolarDays = null;
+      runtimeWithSolarHours = null;
+    } else if (Math.abs(netDailyBalanceWh) <= 1e-6) {
+      selfSustaining = true;
+      energyBalanceStatus = "break_even";
+      runtimeWithSolarDays = null;
+      runtimeWithSolarHours = null;
+    } else {
+      selfSustaining = false;
+      energyBalanceStatus = "deficit";
+      runtimeWithSolarDays = usableWh / (-netDailyBalanceWh);
+      runtimeWithSolarHours = runtimeWithSolarDays * 24.0;
+    }
+
+    var warnings = [];
+    if (freezeLockout) {
+      warnings.push(
+        "DO NOT CHARGE LiFePO4 AT OR BELOW 0\u00b0C (32\u00b0F): Charging cold " +
+          "LiFePO4 cells causes permanent lithium plating and fire risk. Effective " +
+          "solar input has been forced to 0 Wh/day until cells warm above 5\u00b0C."
+      );
+    } else if (tempC !== null && tempC <= 5.0 + EPS) {
+      warnings.push(
+        "NEAR-FREEZING CAUTION (<= 5\u00b0C / 41\u00b0F): Confirm internal cell core " +
+          "temperature is above your BMS/manufacturer charge cutoff before charging."
+      );
+    } else if (solarTemperatureUnconfirmed) {
+      warnings.push(
+        "BATTERY TEMPERATURE UNCONFIRMED: Solar charging estimate assumes cells are " +
+          "safely above 0\u00b0C (32\u00b0F). Never charge LiFePO4 at or below freezing."
+      );
+    }
+    if (usableWh <= 0) {
+      warnings.push(
+        "DEPLETED USABLE RESERVE: Starting SoC (" + startSocPct + "%) is at or below " +
+          "the DoD reserve floor (" + (100 - usableDodPct) + "%). Recharge before " +
+          "relying on this battery bank."
+      );
+    }
+    if (usableDodPct < 100) {
+      warnings.push(
+        "DoD reserve floor: " + usableDodPct + "% usable DoD reserves the bottom " +
+          (100 - usableDodPct) + "% of capacity to protect cycle life and BMS cutoff."
+      );
+    }
+    if (inverterEffPct < 100) {
+      warnings.push(
+        "Inverter idle/tare draw: AC inverters also consume continuous standby power " +
+          "(typically 10-40 W) in addition to the " + inverterEffPct + "% conversion efficiency."
+      );
+    }
+    warnings.push(
+      "GENERATOR CO SAFETY: If recharging with a fuel generator, run outdoors at least " +
+        "20 ft (6 m) from doors, windows, and vents — NEVER indoors or in a garage."
+    );
+
+    return {
+      ok: true,
+      totalWh: totalWh,
+      availableSocPct: availableSocPct,
+      usableWh: usableWh,
+      rawLoadWh: rawLoadWh,
+      effectiveDrawWh: effectiveDrawWh,
+      rawSolarWh: rawSolarWh,
+      effectiveSolarWh: effectiveSolarWh,
+      tempC: tempC,
+      freezeLockout: freezeLockout,
+      solarTemperatureUnconfirmed: solarTemperatureUnconfirmed,
+      energyBalanceStatus: energyBalanceStatus,
+      runtimeNoSolarDays: runtimeNoSolarDays,
+      runtimeNoSolarHours: runtimeNoSolarHours,
+      netDailyBalanceWh: netDailyBalanceWh,
+      selfSustaining: selfSustaining,
+      runtimeWithSolarDays: runtimeWithSolarDays,
+      runtimeWithSolarHours: runtimeWithSolarHours,
+      warnings: warnings
+    };
+  }
+
+  function lbToKg(lb) {
+    return Number(lb) * LB_TO_KG;
+  }
+
+  function kgToLb(kg) {
+    return Number(kg) / LB_TO_KG;
+  }
+
+  function fToC(f) {
+    return (Number(f) - 32.0) * (5.0 / 9.0);
+  }
+
+  function cToF(c) {
+    return Number(c) * (9.0 / 5.0) + 32.0;
+  }
+
+  function convertUnitWeight(raw, fromUnit) {
+    var val = parseRequiredNum(raw);
+    if (!isValidNumber(val)) {
+      return { ok: false, error: "Enter a numeric weight." };
+    }
+    if (val < 0 || val > 1e6) {
+      return { ok: false, error: "Weight must be between 0 and 1,000,000." };
+    }
+    if (fromUnit === "lb") {
+      return { ok: true, converted: lbToKg(val), toUnit: "kg" };
+    }
+    if (fromUnit === "kg") {
+      return { ok: true, converted: kgToLb(val), toUnit: "lb" };
+    }
+    return { ok: false, error: "Weight unit must be lb or kg." };
+  }
+
+  function convertUnitTemp(raw, fromUnit) {
+    var val = parseRequiredNum(raw);
+    if (!isValidNumber(val)) {
+      return { ok: false, error: "Enter a numeric temperature." };
+    }
+    var tempC;
+    var converted;
+    var toUnit;
+    if (fromUnit === "C") {
+      if (val < -273.15 - EPS || val > 1000.0 + EPS) {
+        return {
+          ok: false,
+          error: "Celsius temperature must be between -273.15\u00b0C and 1,000\u00b0C."
+        };
+      }
+      tempC = val;
+      converted = cToF(val);
+      toUnit = "F";
+    } else if (fromUnit === "F") {
+      if (val < -459.67 - EPS || val > 1832.0 + EPS) {
+        return {
+          ok: false,
+          error: "Fahrenheit temperature must be between -459.67\u00b0F and 1,832\u00b0F."
+        };
+      }
+      tempC = fToC(val);
+      converted = tempC;
+      toUnit = "C";
+    } else {
+      return { ok: false, error: "Temperature unit must be C or F." };
+    }
+
+    var clinicalNote = null;
+    if (tempC <= 0.0 + EPS) {
+      clinicalNote = "<= 0.0\u00b0C (32.0\u00b0F): Freezing / LiFePO4 DO NOT CHARGE cutoff.";
+    } else if (tempC < 10.0 - EPS) {
+      clinicalNote = "< 10.0\u00b0C (50.0\u00b0F): Very cold water (EPA double bleach dose, 60 min wait).";
+    } else if (tempC >= 25.0 && tempC < 35.0 - EPS) {
+      clinicalNote = "< 35.0\u00b0C (95.0\u00b0F): Hypothermia threshold if measuring body temperature.";
+    } else if (tempC >= 35.0 - EPS && tempC < 38.0 - EPS) {
+      clinicalNote = "35.0\u201337.9\u00b0C (95.0\u2013100.3\u00b0F): Normal human body temperature range.";
+    } else if (tempC >= 38.0 - EPS && tempC <= 45.0 + EPS) {
+      clinicalNote = ">= 38.0\u00b0C (100.4\u00b0F): Fever threshold if measuring body temperature.";
+    } else if (tempC >= 100.0 - EPS) {
+      clinicalNote = ">= 100.0\u00b0C (212.0\u00b0F): Water boiling point at sea level.";
+    }
+
+    return {
+      ok: true,
+      tempC: tempC,
+      converted: converted,
+      toUnit: toUnit,
+      clinicalNote: clinicalNote
+    };
+  }
+
+  var api = {
+    VOLUME_TO_L: VOLUME_TO_L,
+    LB_TO_KG: LB_TO_KG,
+    M_TO_FT: M_TO_FT,
+    TSP_TO_ML: TSP_TO_ML,
+    parseRequiredNum: parseRequiredNum,
+    parseOptionalNum: parseOptionalNum,
+    formatTspFraction: formatTspFraction,
+    formatSaltTspDown: formatSaltTspDown,
+    formatDoseSigFigs: formatDoseSigFigs,
+    calcTimerRemainingSeconds: calcTimerRemainingSeconds,
+    calcWaterChlorination: calcWaterChlorination,
+    calcOrs: calcOrs,
+    calcWeightBasedDose: calcWeightBasedDose,
+    calcCanningAltitude: calcCanningAltitude,
+    calcBatteryAutonomy: calcBatteryAutonomy,
+    lbToKg: lbToKg,
+    kgToLb: kgToLb,
+    fToC: fToC,
+    cToF: cToF,
+    convertUnitWeight: convertUnitWeight,
+    convertUnitTemp: convertUnitTemp
+  };
+
+  if (root) {
+    root.StormlampCalc = api;
+  }
+  if (typeof module !== "undefined" && module.exports) {
+    module.exports = api;
+  }
+})(typeof window !== "undefined" ? window : globalThis);
+"""
+
+
+_UI_JS = """(function () {
+  "use strict";
+
+  var C = window.StormlampCalc;
+  if (!C) {
+    return;
+  }
+
+  function byId(id) {
+    return document.getElementById(id);
+  }
+
+  function clearEl(node) {
+    while (node.firstChild) {
+      node.removeChild(node.firstChild);
+    }
+  }
+
+  function el(tag, attrs, children) {
+    var node = document.createElement(tag);
+    if (attrs) {
+      var keys = Object.keys(attrs);
+      for (var i = 0; i < keys.length; i++) {
+        var k = keys[i];
+        var v = attrs[k];
+        if (v !== null && v !== undefined) {
+          node.setAttribute(k, String(v));
+        }
+      }
+    }
+    if (children !== undefined && children !== null) {
+      var list = Array.isArray(children) ? children : [children];
+      for (var j = 0; j < list.length; j++) {
+        var child = list[j];
+        if (child === null || child === undefined) {
+          continue;
+        }
+        if (typeof child === "string" || typeof child === "number") {
+          node.appendChild(document.createTextNode(String(child)));
+        } else {
+          node.appendChild(child);
+        }
+      }
+    }
+    return node;
+  }
+
+  function statTile(label, value, sub, variant) {
+    var cls = "stat" + (variant ? " " + variant : "");
+    var kids = [
+      el("div", { "class": "stat-label" }, label),
+      el("div", { "class": "stat-value" }, value)
+    ];
+    if (sub) {
+      kids.push(el("div", { "class": "stat-sub" }, sub));
+    }
+    return el("div", { "class": cls }, kids);
+  }
+
+  function renderError(container, msg) {
+    clearEl(container);
+    container.appendChild(
+      el("div", { "class": "callout-warn", role: "alert" }, [
+        el("strong", null, "Check input: "),
+        msg
+      ])
+    );
+  }
+
+  function renderCalloutList(cls, title, items) {
+    var ul = el("ul", { "class": "callout-list" });
+    for (var i = 0; i < items.length; i++) {
+      ul.appendChild(el("li", null, items[i]));
+    }
+    return el("div", { "class": cls }, [
+      el("strong", null, title),
+      ul
+    ]);
+  }
+
+  function fmt(num, digits) {
+    if (!Number.isFinite(num)) {
+      return "--";
+    }
+    return num.toFixed(digits);
+  }
+
+  function formatDoseMg(mg, roundDown) {
+    var primary = C.formatDoseSigFigs(mg, roundDown) + " mg";
+    if (Number.isFinite(mg) && Math.abs(mg) > 0 && Math.abs(mg) < 1.0) {
+      return primary + " (" + C.formatDoseSigFigs(mg * 1000, roundDown) + " mcg)";
+    }
+    return primary;
+  }
+
+  /* ---- 1. Water Chlorination + Wall-Clock Contact Timer ---- */
+  var timerInterval = null;
+  var timerTargetSec = 30 * 60;
+  var timerRemainingSec = 30 * 60;
+  var timerDeadlineMs = null;
+  var timerState = "idle";
+  var timerBatchKey = null;
+  var timerBatchValid = true;
+
+  function formatMMSS(sec) {
+    var s = Math.max(0, Math.floor(sec));
+    var mm = Math.floor(s / 60);
+    var ss = s % 60;
+    return (mm < 10 ? "0" : "") + mm + ":" + (ss < 10 ? "0" : "") + ss;
+  }
+
+  function updateTimerDisplay(statusText, statusClass) {
+    var disp = byId("water-timer-display");
+    var stat = byId("water-timer-status");
+    if (disp) {
+      disp.textContent = formatMMSS(timerRemainingSec);
+    }
+    if (stat && statusText !== undefined) {
+      stat.textContent = statusText;
+      stat.className = statusClass ? "timer-status " + statusClass : "timer-status";
+    }
+  }
+
+  function stopTimerInterval() {
+    if (timerInterval !== null) {
+      clearInterval(timerInterval);
+      timerInterval = null;
+    }
+  }
+
+  function resetWaterTimer(minutes, noticeText, noticeClass) {
+    stopTimerInterval();
+    timerDeadlineMs = null;
+    timerState = "idle";
+    timerTargetSec = minutes * 60;
+    timerRemainingSec = timerTargetSec;
+    updateTimerDisplay(
+      noticeText || ("Ready (" + minutes + " min contact wait)"),
+      noticeClass || ""
+    );
+  }
+
+  function tickWaterTimer() {
+    if (timerState !== "running" || timerDeadlineMs === null) {
+      return;
+    }
+    var rem = C.calcTimerRemainingSeconds(timerDeadlineMs, Date.now());
+    timerRemainingSec = rem;
+    if (rem <= 0) {
+      stopTimerInterval();
+      timerDeadlineMs = null;
+      timerState = "done";
+      updateTimerDisplay("CONTACT TIME COMPLETE - CHECK FOR FAINT CHLORINE ODOR", "done");
+    } else {
+      updateTimerDisplay("Counting down...", "");
+    }
+  }
+
+  function syncChipActive(selector, attr, currentVal) {
+    var chips = document.querySelectorAll(selector);
+    var cur = C.parseRequiredNum(currentVal);
+    for (var i = 0; i < chips.length; i++) {
+      var target = Number(chips[i].getAttribute(attr));
+      if (Number.isFinite(cur) && Math.abs(cur - target) < 1e-6) {
+        chips[i].classList.add("active");
+      } else {
+        chips[i].classList.remove("active");
+      }
+    }
+  }
+
+  function updateWater() {
+    var volRaw = byId("water-vol").value;
+    var unitRaw = byId("water-unit").value;
+    var bleachRaw = byId("water-bleach").value;
+    var cloudyRaw = byId("water-cloudy").checked;
+    var coldRaw = byId("water-cold").checked;
+    var currentKey = JSON.stringify([volRaw, unitRaw, bleachRaw, cloudyRaw, coldRaw]);
+
+    syncChipActive("[data-bleach-pct]", "data-bleach-pct", bleachRaw);
+    var res = C.calcWaterChlorination({
+      volume: volRaw,
+      unit: unitRaw,
+      bleachPct: bleachRaw,
+      cloudy: cloudyRaw,
+      coldWater: coldRaw
+    });
+    var out = byId("water-result");
+    var startBtn = byId("water-timer-start");
+    if (!res.ok) {
+      timerBatchValid = false;
+      if (startBtn) {
+        startBtn.disabled = true;
+      }
+      var fallbackMins = coldRaw ? 60 : 30;
+      resetWaterTimer(
+        fallbackMins,
+        "Enter a valid water batch before starting the timer",
+        "warn"
+      );
+      timerBatchKey = currentKey;
+      renderError(out, res.error);
+      return;
+    }
+
+    var wasValid = timerBatchValid;
+    timerBatchValid = true;
+    if (startBtn) {
+      startBtn.disabled = false;
+    }
+
+    var inputsChanged = timerBatchKey !== null && currentKey !== timerBatchKey;
+    var waitChanged = timerTargetSec !== res.waitMinutes * 60;
+    if ((timerState === "running" || timerState === "paused") &&
+        (inputsChanged || waitChanged)) {
+      resetWaterTimer(
+        res.waitMinutes,
+        "Batch inputs changed \u2014 timer reset; press Start after adding bleach",
+        "warn"
+      );
+    } else if (!wasValid || waitChanged || (inputsChanged && timerState === "done")) {
+      resetWaterTimer(res.waitMinutes);
+    }
+    timerBatchKey = currentKey;
+
+    clearEl(out);
+    var tspText = fmt(res.tsp, 2) + " tsp";
+    var tspSub = res.tspFraction
+      ? res.tspFraction + " (rounded UP \u2014 practical measure)"
+      : "< 1/8 tsp (use dropper)";
+    var waitSub = res.coldWater
+      ? "Conservative cold-water margin; EPA baseline is 30 min"
+      : "EPA standard minimum contact wait";
+
+    var grid = el("div", { "class": "stat-grid" }, [
+      statTile("Bleach Dose (Drops)", res.drops + (res.drops === 1 ? " drop" : " drops"),
+        "Clear: " + res.clearDrops + " x " + res.multiplier + " (" +
+          fmt(res.liters, 2) + " L)", "ok"),
+      statTile("Bleach Dose (mL)", fmt(res.ml, 2) + " mL",
+        "1 drop = 0.05 mL (standard dropper)"),
+      statTile("Teaspoons", tspText, tspSub),
+      statTile("Nominal Applied Cl2 Dose", fmt(res.estPpm, 1) + " ppm",
+        "Before water chlorine demand; not a measured residual"),
+      statTile("Contact Wait Time", res.waitMinutes + " min", waitSub)
+    ]);
+    out.appendChild(grid);
+    out.appendChild(renderCalloutList("callout-danger", "DO NOT / SAFETY WARNINGS:", res.warnings));
+  }
+
+  /* ---- 2. Oral Rehydration Solution (ORS) ---- */
+  function updateOrs() {
+    var res = C.calcOrs({
+      volume: byId("ors-vol").value,
+      unit: byId("ors-unit").value
+    });
+    var out = byId("ors-result");
+    if (!res.ok) {
+      renderError(out, res.error);
+      return;
+    }
+    clearEl(out);
+
+    var saltSub = fmt(res.saltGrams, 1) + " g (0.5 level tsp = 2.5 g / L)";
+    if (res.saltTspPractical) {
+      saltSub = res.saltTspPractical + " (rounded down) \u00b7 " + saltSub;
+    }
+
+    var grid = el("div", { "class": "stat-grid" }, [
+      statTile("Safe Water", fmt(res.liters, 2) + " L", "Boiled & cooled or disinfected"),
+      statTile("Sugar (Level tsp)", fmt(res.sugarTsp, 2) + " tsp",
+        fmt(res.sugarGrams, 1) + " g (6 level tsp = 30 g / L)", "ok"),
+      statTile("Table Salt (Level tsp)", fmt(res.saltTsp, 2) + " tsp",
+        saltSub,
+        res.smallBatchWarning ? "danger" : "ok")
+    ]);
+    out.appendChild(grid);
+
+    if (res.alerts.length > 0) {
+      out.appendChild(renderCalloutList("callout-danger", "BATCH SAFETY ALERT:", res.alerts));
+    }
+    out.appendChild(renderCalloutList("callout-warn", "MANDATORY WHO ORS SAFETY:", res.mandatoryWarnings));
+  }
+
+  /* ---- 3. Weight-Based Dosing ---- */
+  function hasBadNumInput(ids) {
+    for (var i = 0; i < ids.length; i++) {
+      var node = byId(ids[i]);
+      if (node && node.validity && node.validity.badInput) {
+        return ids[i];
+      }
+    }
+    return null;
+  }
+
+  function updateDosing() {
+    var out = byId("dose-result");
+    var badId = hasBadNumInput([
+      "dose-weight", "dose-mgkg", "dose-max-single",
+      "dose-susp-mg", "dose-susp-ml", "dose-per-day", "dose-max-daily"
+    ]);
+    if (badId !== null) {
+      renderError(
+        out,
+        "Invalid number entered (remove commas or unit text such as 'mg' — enter digits only)."
+      );
+      return;
+    }
+    var wVal = byId("dose-weight").value.trim();
+    var mVal = byId("dose-mgkg").value.trim();
+    if (wVal === "" || mVal === "") {
+      clearEl(out);
+      out.appendChild(
+        el("div", { "class": "callout-info" },
+          "Enter patient weight and the verified mg/kg dose from your manual page to calculate.")
+      );
+      return;
+    }
+
+    var res = C.calcWeightBasedDose({
+      weight: wVal,
+      weightUnit: byId("dose-weight-unit").value,
+      mgPerKg: mVal,
+      maxSingleMg: byId("dose-max-single").value.trim(),
+      suspMg: byId("dose-susp-mg").value.trim(),
+      suspMl: byId("dose-susp-ml").value.trim(),
+      dosesPerDay: byId("dose-per-day").value.trim(),
+      maxDailyMg: byId("dose-max-daily").value.trim()
+    });
+    if (!res.ok) {
+      renderError(out, res.error);
+      return;
+    }
+
+    clearEl(out);
+    var badges = [];
+    if (res.singleDoseCapApplied) {
+      badges.push(el("span", { "class": "flag-badge warn" }, "SINGLE-DOSE CAP APPLIED"));
+    }
+    if (res.exceedsMaxDaily) {
+      badges.push(el("span", { "class": "flag-badge danger" }, "EXCEEDS MAX DAILY DOSE"));
+    }
+    if (res.weightOutOfRange) {
+      badges.push(el("span", { "class": "flag-badge danger" }, "CHECK WEIGHT UNIT (kg vs lb)"));
+    }
+    if (res.unmeasurableVolumeWarning) {
+      badges.push(el("span", { "class": "flag-badge danger" }, "UNMEASURABLE VOLUME (< 0.1 mL)"));
+    } else if (res.volumeHighWarning || res.volumeLowWarning) {
+      badges.push(el("span", { "class": "flag-badge danger" }, "CHECK LIQUID VOLUME"));
+    }
+    if (badges.length > 0) {
+      out.appendChild(el("div", { "class": "badge-row" }, badges));
+    }
+
+    var floorSingle = res.singleDoseCapApplied;
+    var singleVariant = res.exceedsMaxDaily ? "danger" : "ok";
+    var tiles = [
+      statTile("Patient Weight", fmt(res.weightKg, 2) + " kg",
+        fmt(C.kgToLb(res.weightKg), 1) + " lb",
+        res.weightOutOfRange ? "danger" : ""),
+      statTile("Single Dose (mg)", formatDoseMg(res.singleMg, floorSingle),
+        res.singleDoseCapApplied
+          ? "Capped from " + formatDoseMg(res.rawSingleMg, false)
+          : fmt(res.weightKg, 2) + " kg x " + C.formatDoseSigFigs(res.mgPerKg, false) + " mg/kg",
+        singleVariant)
+    ];
+
+    if (res.singleMl !== null) {
+      var floorMl = floorSingle || res.unmeasurableVolumeWarning || res.volumeLowWarning;
+      tiles.push(
+        statTile("Liquid Suspension (mL ONLY)",
+          C.formatDoseSigFigs(res.singleMl, floorMl) + " mL",
+          "At " + C.formatDoseSigFigs(res.concentrationMgPerMl, false) +
+            " mg/mL (oral mL syringe ONLY)",
+          (res.exceedsMaxDaily || res.volumeHighWarning || res.volumeLowWarning ||
+            res.unmeasurableVolumeWarning)
+            ? "danger"
+            : "ok")
+      );
+    }
+
+    if (res.dailyMg !== null) {
+      var dailySub = res.dailyMl !== null
+        ? C.formatDoseSigFigs(res.dailyMl, false) + " mL/day (" + res.dosesPerDay + " doses/day)"
+        : res.dosesPerDay + " doses/day";
+      if (res.exceedsMaxDaily && res.maxPerDoseForDailyCap !== null) {
+        dailySub += " \u00b7 Cap <= " + formatDoseMg(res.maxPerDoseForDailyCap, true) + "/dose";
+      }
+      tiles.push(
+        statTile("Total Daily Dose", formatDoseMg(res.dailyMg, false) + "/day",
+          dailySub, res.exceedsMaxDaily ? "danger" : "")
+      );
+    }
+
+    out.appendChild(el("div", { "class": "stat-grid" }, tiles));
+
+    if (res.warnings.length > 0) {
+      out.appendChild(renderCalloutList("callout-danger", "DOSE SAFETY ALERTS:", res.warnings));
+    }
+    out.appendChild(
+      el("div", { "class": "callout-warn" }, [
+        el("strong", null, "VERIFY BEFORE GIVING: "),
+        "Measure oral liquid medicines strictly in mL with an oral dosing syringe " +
+          "(NEVER kitchen spoons or teaspoons). Confirm drug name, age/weight " +
+          "contraindications, and bottle label concentration."
+      ])
+    );
+  }
+
+  /* ---- 4. USDA Pressure Canning & High-Altitude Boil ---- */
+  function updateCanning() {
+    var method = byId("can-method").value;
+    var baseWrap = byId("can-base-wrap");
+    if (baseWrap) {
+      baseWrap.className = method === "water_bath" ? "field" : "field hidden";
+    }
+
+    var res = C.calcCanningAltitude({
+      elevation: byId("can-elev").value,
+      elevationUnit: byId("can-elev-unit").value,
+      method: method,
+      baseMinutes: method === "water_bath" ? byId("can-base-min").value.trim() : null
+    });
+    var out = byId("can-result");
+    if (!res.ok) {
+      renderError(out, res.error);
+      return;
+    }
+
+    clearEl(out);
+    var primaryLabel;
+    var primaryVal;
+    var primarySub;
+    var primaryVariant = res.exceedsUsdaTable ? "danger" : "ok";
+
+    if (res.method === "dial") {
+      primaryLabel = "Dial-Gauge Pressure";
+      primaryVal = res.psi !== null ? res.psi + " PSI" : "Exceeds Table";
+      primarySub = "USDA AIB 539 low-acid dial-gauge (<= 10,000 ft)";
+    } else if (res.method === "weighted") {
+      primaryLabel = "Weighted-Gauge Pressure";
+      primaryVal = res.psi !== null ? res.psi + " PSI" : "Exceeds Table";
+      primarySub = "USDA AIB 539 low-acid weighted-gauge (<= 10,000 ft)";
+    } else {
+      primaryLabel = "Water-Bath Adjustment";
+      primaryVal = res.addMinutes !== null ? "+" + res.addMinutes + " min" : "Exceeds Table";
+      primarySub = res.totalWaterBathMinutes !== null
+        ? "Total time: " + fmt(res.totalWaterBathMinutes, 0) + " min (High-acid ONLY)"
+        : "High-acid foods ONLY (pH <= 4.6)";
+    }
+
+    var epaRange = res.altFt > 5000 + 1e-9
+      ? "> 5,000 ft / 1,524 m"
+      : "<= 5,000 ft / 1,524 m";
+
+    var grid = el("div", { "class": "stat-grid" }, [
+      statTile("Elevation", Math.round(res.altFt) + " ft",
+        Math.round(res.altM) + " m above sea level"),
+      statTile(primaryLabel, primaryVal, primarySub, primaryVariant),
+      statTile("EPA Drinking Water Boil", res.drinkingWaterBoilMinutes + " min",
+        "Rolling boil (" + epaRange + "; note CDC uses 6,500 ft)"),
+      statTile("USDA Precautionary Boil", res.suspectFoodBoilMinutes + " min",
+        "USDA Precautionary Boil (NO spoilage signs ONLY \u2014 discard any " +
+          "bulging/foaming/off-odor jar)")
+    ]);
+    out.appendChild(grid);
+
+    if (res.warnings.length > 0) {
+      out.appendChild(renderCalloutList("callout-danger", "CANNING ALERTS:", res.warnings));
+    }
+    out.appendChild(
+      el("div", { "class": "callout-danger" }, [
+        el("strong", null, "DISCARD ANY SPOILED JARS \u2014 DO NOT TASTE: "),
+        "Never taste or try to boil-salvage jars with bulging/unsealed lids, foaming, " +
+          "spurting liquid, mold, or off-odors. Discard and detoxify safely per USDA AIB 539 p. 5."
+      ])
+    );
+  }
+
+  /* ---- 5. LiFePO4 Battery & Solar Autonomy ---- */
+  function updatePower() {
+    syncChipActive("[data-inv-eff]", "data-inv-eff", byId("pwr-eff").value);
+    var capMode = byId("pwr-cap-mode").value;
+    var loadMode = byId("pwr-load-mode").value;
+
+    byId("pwr-cap-wh-wrap").className = capMode === "wh" ? "field" : "field hidden";
+    byId("pwr-cap-v-wrap").className = capMode === "volts_ah" ? "field" : "field hidden";
+    byId("pwr-cap-ah-wrap").className = capMode === "volts_ah" ? "field" : "field hidden";
+
+    byId("pwr-load-wh-wrap").className = loadMode === "wh_day" ? "field" : "field hidden";
+    byId("pwr-load-w-wrap").className = loadMode === "watts_hours" ? "field" : "field hidden";
+    byId("pwr-load-h-wrap").className = loadMode === "watts_hours" ? "field" : "field hidden";
+
+    var res = C.calcBatteryAutonomy({
+      capacityMode: capMode,
+      totalWh: byId("pwr-total-wh").value,
+      volts: byId("pwr-volts").value,
+      ah: byId("pwr-ah").value,
+      usableDodPct: byId("pwr-dod").value,
+      startSocPct: byId("pwr-soc").value,
+      inverterEffPct: byId("pwr-eff").value,
+      loadMode: loadMode,
+      dailyLoadWh: byId("pwr-load-wh").value,
+      loadWatts: byId("pwr-load-w").value,
+      loadHoursPerDay: byId("pwr-load-h").value,
+      solarPanelWatts: byId("pwr-solar-w").value.trim(),
+      peakSunHours: byId("pwr-sun-h").value.trim(),
+      solarDeratePct: byId("pwr-derate").value.trim(),
+      tempValue: byId("pwr-temp").value.trim(),
+      tempUnit: byId("pwr-temp-unit").value
+    });
+    var out = byId("pwr-result");
+    if (!res.ok) {
+      renderError(out, res.error);
+      return;
+    }
+
+    clearEl(out);
+    if (res.freezeLockout) {
+      out.appendChild(
+        el("div", { "class": "callout-danger", role: "alert" }, [
+          el("strong", null, "DO NOT CHARGE LiFePO4 AT OR BELOW 0\u00b0C (32\u00b0F)! "),
+          "Solar charging has been set to 0 Wh/day in this autonomy estimate. " +
+            "Disconnect solar/AC chargers until battery cells warm above 5\u00b0C (41\u00b0F)."
+        ])
+      );
+    } else if (res.solarTemperatureUnconfirmed) {
+      out.appendChild(
+        el("div", { "class": "callout-warn", role: "alert" }, [
+          el("strong", null, "SOLAR TEMPERATURE UNCONFIRMED: "),
+          "Enter ambient battery temperature to verify freeze lockout. Solar harvest " +
+            "assumes LiFePO4 cells are safely above 0\u00b0C (32\u00b0F)."
+        ])
+      );
+    }
+
+    var netSign = res.netDailyBalanceWh >= 0 ? "+" : "";
+    var solarRuntimeVal;
+    var solarRuntimeSub;
+    var solarRuntimeVariant = "";
+    if (res.energyBalanceStatus === "depleted_reserve") {
+      solarRuntimeVal = "0 days (Depleted)";
+      solarRuntimeSub = "Starting SoC is at or below DoD reserve floor";
+      solarRuntimeVariant = "danger";
+    } else if (res.energyBalanceStatus === "surplus") {
+      solarRuntimeVal = "Self-sustaining (Surplus)";
+      solarRuntimeSub = "Average-day energy balance; requires usable reserve for " +
+        "overnight / no-sun windows";
+      solarRuntimeVariant = "ok";
+    } else if (res.energyBalanceStatus === "break_even") {
+      solarRuntimeVal = "Break-even (Average Day)";
+      solarRuntimeSub = "Average-day energy balance; requires usable reserve for " +
+        "overnight / no-sun windows";
+      solarRuntimeVariant = "ok";
+    } else {
+      solarRuntimeVal = fmt(res.runtimeWithSolarDays, 2) + " days";
+      solarRuntimeSub = fmt(res.runtimeWithSolarHours, 1) +
+        " hours (average-day deficit; bridge overnight windows)";
+    }
+
+    var grid = el("div", { "class": "stat-grid" }, [
+      statTile("Usable Reserve", fmt(res.usableWh, 0) + " Wh",
+        fmt(res.availableSocPct, 0) + "% usable of " + fmt(res.totalWh, 0) + " Wh",
+        res.usableWh <= 0 ? "danger" : ""),
+      statTile("No-Solar Runtime", fmt(res.runtimeNoSolarDays, 2) + " days",
+        fmt(res.runtimeNoSolarHours, 1) + " hours (draw " +
+          fmt(res.effectiveDrawWh, 0) + " Wh/day)"),
+      statTile("Avg-Day Net Balance", netSign + fmt(res.netDailyBalanceWh, 0) + " Wh/day",
+        "Effective solar: " + fmt(res.effectiveSolarWh, 0) + " Wh/day" +
+          (res.freezeLockout ? " (LOCKED OUT)" : ""),
+        res.selfSustaining ? "ok" : (res.freezeLockout ? "danger" : "")),
+      statTile("Avg-Day Autonomy With Solar", solarRuntimeVal, solarRuntimeSub,
+        solarRuntimeVariant)
+    ]);
+    out.appendChild(grid);
+
+    if (res.warnings.length > 0) {
+      out.appendChild(renderCalloutList("callout-warn", "POWER & SAFETY NOTES:", res.warnings));
+    }
+  }
+
+  /* ---- 6. Bidirectional Quick Unit Converter ---- */
+  function setUnitMsg(node, text, isErr) {
+    if (!node) { return; }
+    node.textContent = text || "";
+    node.className = text ? (isErr ? "unit-msg-err" : "unit-msg-info") : "hint";
+  }
+
+  function bindUnitConverters() {
+    var lbIn = byId("unit-lb");
+    var kgIn = byId("unit-kg");
+    var fIn = byId("unit-f");
+    var cIn = byId("unit-c");
+    var wMsg = byId("unit-weight-msg");
+    var tMsg = byId("unit-temp-msg");
+
+    lbIn.addEventListener("input", function () {
+      var v = lbIn.value.trim();
+      if (v === "") { kgIn.value = ""; setUnitMsg(wMsg, "", false); return; }
+      var res = C.convertUnitWeight(v, "lb");
+      if (!res.ok) {
+        kgIn.value = "";
+        setUnitMsg(wMsg, res.error, true);
+        return;
+      }
+      kgIn.value = res.converted.toFixed(2);
+      setUnitMsg(wMsg, "", false);
+    });
+    kgIn.addEventListener("input", function () {
+      var v = kgIn.value.trim();
+      if (v === "") { lbIn.value = ""; setUnitMsg(wMsg, "", false); return; }
+      var res = C.convertUnitWeight(v, "kg");
+      if (!res.ok) {
+        lbIn.value = "";
+        setUnitMsg(wMsg, res.error, true);
+        return;
+      }
+      lbIn.value = res.converted.toFixed(2);
+      setUnitMsg(wMsg, "", false);
+    });
+    fIn.addEventListener("input", function () {
+      var v = fIn.value.trim();
+      if (v === "") { cIn.value = ""; setUnitMsg(tMsg, "", false); return; }
+      var res = C.convertUnitTemp(v, "F");
+      if (!res.ok) {
+        cIn.value = "";
+        setUnitMsg(tMsg, res.error, true);
+        return;
+      }
+      cIn.value = res.converted.toFixed(1);
+      setUnitMsg(tMsg, res.clinicalNote || "", false);
+    });
+    cIn.addEventListener("input", function () {
+      var v = cIn.value.trim();
+      if (v === "") { fIn.value = ""; setUnitMsg(tMsg, "", false); return; }
+      var res = C.convertUnitTemp(v, "C");
+      if (!res.ok) {
+        fIn.value = "";
+        setUnitMsg(tMsg, res.error, true);
+        return;
+      }
+      fIn.value = res.converted.toFixed(1);
+      setUnitMsg(tMsg, res.clinicalNote || "", false);
+    });
+  }
+
+  /* ---- Hash / Jump Bar Highlighting ---- */
+  function highlightHash() {
+    var hash = (window.location.hash || "").replace(/^#/, "");
+    var links = document.querySelectorAll(".jump-link");
+    var cards = document.querySelectorAll("section.calc-card");
+    for (var i = 0; i < links.length; i++) {
+      var target = (links[i].getAttribute("href") || "").replace(/^#/, "");
+      if (hash && target === hash) {
+        links[i].classList.add("active");
+      } else {
+        links[i].classList.remove("active");
+      }
+    }
+    for (var j = 0; j < cards.length; j++) {
+      if (hash && cards[j].id === hash) {
+        cards[j].classList.add("calc-active");
+      } else {
+        cards[j].classList.remove("calc-active");
+      }
+    }
+  }
+
+  /* ---- Bind All Events ---- */
+  function bindEvents() {
+    var waterIds = ["water-vol", "water-unit", "water-bleach", "water-cloudy", "water-cold"];
+    for (var i = 0; i < waterIds.length; i++) {
+      byId(waterIds[i]).addEventListener("input", updateWater);
+      byId(waterIds[i]).addEventListener("change", updateWater);
+    }
+
+    var bleachChips = document.querySelectorAll("[data-bleach-pct]");
+    for (var b = 0; b < bleachChips.length; b++) {
+      bleachChips[b].addEventListener("click", function (ev) {
+        var btn = ev.currentTarget;
+        byId("water-bleach").value = btn.getAttribute("data-bleach-pct");
+        for (var k = 0; k < bleachChips.length; k++) {
+          bleachChips[k].classList.remove("active");
+        }
+        btn.classList.add("active");
+        updateWater();
+      });
+    }
+
+    byId("water-timer-start").addEventListener("click", function () {
+      if (!timerBatchValid || timerState === "running") { return; }
+      if (timerRemainingSec <= 0 || timerState === "done") {
+        var mins = byId("water-cold").checked ? 60 : 30;
+        timerTargetSec = mins * 60;
+        timerRemainingSec = timerTargetSec;
+      }
+      timerDeadlineMs = Date.now() + timerRemainingSec * 1000;
+      timerState = "running";
+      updateTimerDisplay("Counting down...", "");
+      stopTimerInterval();
+      timerInterval = setInterval(tickWaterTimer, 500);
+    });
+
+    byId("water-timer-pause").addEventListener("click", function () {
+      if (timerState !== "running") { return; }
+      if (timerDeadlineMs !== null) {
+        timerRemainingSec = C.calcTimerRemainingSeconds(timerDeadlineMs, Date.now());
+      }
+      stopTimerInterval();
+      timerDeadlineMs = null;
+      timerState = "paused";
+      updateTimerDisplay("Paused", "");
+    });
+
+    byId("water-timer-reset").addEventListener("click", function () {
+      resetWaterTimer(byId("water-cold").checked ? 60 : 30);
+    });
+
+    document.addEventListener("visibilitychange", function () {
+      if (!document.hidden && timerState === "running") {
+        tickWaterTimer();
+      }
+    });
+
+    byId("ors-vol").addEventListener("input", updateOrs);
+    byId("ors-unit").addEventListener("change", updateOrs);
+
+    var doseIds = [
+      "dose-weight", "dose-weight-unit", "dose-mgkg", "dose-max-single",
+      "dose-susp-mg", "dose-susp-ml", "dose-per-day", "dose-max-daily"
+    ];
+    for (var d = 0; d < doseIds.length; d++) {
+      byId(doseIds[d]).addEventListener("input", updateDosing);
+      byId(doseIds[d]).addEventListener("change", updateDosing);
+    }
+
+    var suspChips = document.querySelectorAll("[data-susp-mg]");
+    for (var s = 0; s < suspChips.length; s++) {
+      suspChips[s].addEventListener("click", function (ev) {
+        var btn = ev.currentTarget;
+        byId("dose-susp-mg").value = btn.getAttribute("data-susp-mg");
+        byId("dose-susp-ml").value = btn.getAttribute("data-susp-ml");
+        updateDosing();
+      });
+    }
+    byId("dose-susp-clear").addEventListener("click", function () {
+      byId("dose-susp-mg").value = "";
+      byId("dose-susp-ml").value = "";
+      updateDosing();
+    });
+
+    var canIds = ["can-elev", "can-elev-unit", "can-method", "can-base-min"];
+    for (var c = 0; c < canIds.length; c++) {
+      byId(canIds[c]).addEventListener("input", updateCanning);
+      byId(canIds[c]).addEventListener("change", updateCanning);
+    }
+
+    var pwrIds = [
+      "pwr-cap-mode", "pwr-total-wh", "pwr-volts", "pwr-ah",
+      "pwr-dod", "pwr-soc", "pwr-eff",
+      "pwr-load-mode", "pwr-load-wh", "pwr-load-w", "pwr-load-h",
+      "pwr-solar-w", "pwr-sun-h", "pwr-derate",
+      "pwr-temp", "pwr-temp-unit"
+    ];
+    for (var p = 0; p < pwrIds.length; p++) {
+      byId(pwrIds[p]).addEventListener("input", updatePower);
+      byId(pwrIds[p]).addEventListener("change", updatePower);
+    }
+
+    var effChips = document.querySelectorAll("[data-inv-eff]");
+    for (var e = 0; e < effChips.length; e++) {
+      effChips[e].addEventListener("click", function (ev) {
+        var btn = ev.currentTarget;
+        byId("pwr-eff").value = btn.getAttribute("data-inv-eff");
+        for (var k = 0; k < effChips.length; k++) {
+          effChips[k].classList.remove("active");
+        }
+        btn.classList.add("active");
+        updatePower();
+      });
+    }
+
+    bindUnitConverters();
+    window.addEventListener("hashchange", highlightHash);
+  }
+
+  bindEvents();
+  resetWaterTimer(30);
+  updateWater();
+  updateOrs();
+  updateDosing();
+  updateCanning();
+  updatePower();
+  highlightHash();
+})();
+"""
+
+
+def _ref_link(href: str, label: str, *, secondary: bool = False) -> str:
+    cls = "btn small secondary" if secondary else "btn small"
+    return f'<a class="{cls}" href="{html.escape(href, quote=True)}">{html.escape(label)}</a>'
+
+
+def _build_reference_bars(indexed_doc_ids: set[str]) -> dict[str, str]:
+    water_links: list[str] = []
+    if "epa-emergency-water" in indexed_doc_ids:
+        water_links.append(
+            _ref_link(
+                "/emergency/reader/epa-emergency-water/2",
+                "Open EPA Water Disinfection Table (p. 2)",
+            )
+        )
+    else:
+        water_links.append(
+            _ref_link(
+                "/emergency/search?q=bleach+water+disinfection",
+                "Search Manuals: Bleach Water Disinfection",
+            )
+        )
+
+    ors_links: list[str] = []
+    if "who-pocket-pediatrics" in indexed_doc_ids:
+        ors_links.append(
+            _ref_link(
+                "/emergency/reader/who-pocket-pediatrics/1",
+                "Open WHO Pocket Book of Pediatrics",
+            )
+        )
+        ors_links.append(
+            _ref_link(
+                "/emergency/search?q=WHO+homemade+ORS+sugar+salt",
+                "Search ORS Pages",
+                secondary=True,
+            )
+        )
+    else:
+        ors_links.append(
+            _ref_link(
+                "/emergency/search?q=WHO+homemade+ORS+sugar+salt",
+                "Search Manuals: WHO Homemade ORS",
+            )
+        )
+
+    dosing_links: list[str] = []
+    if "msf-essential-drugs" in indexed_doc_ids:
+        dosing_links.append(
+            _ref_link(
+                "/emergency/reader/msf-essential-drugs/1",
+                "Open MSF Essential Drugs",
+            )
+        )
+    if "who-pocket-pediatrics" in indexed_doc_ids:
+        dosing_links.append(
+            _ref_link(
+                "/emergency/reader/who-pocket-pediatrics/1",
+                "Open WHO Pocket Pediatrics",
+            )
+        )
+    dosing_links.append(
+        _ref_link(
+            "/emergency/search?q=pediatric+dosing+mg%2Fkg",
+            "Search Manuals: Pediatric mg/kg Dosing",
+            secondary=bool(dosing_links),
+        )
+    )
+
+    canning_links: list[str] = []
+    if "usda-home-canning-539" in indexed_doc_ids:
+        canning_links.append(
+            _ref_link(
+                "/emergency/reader/usda-home-canning-539/35",
+                "Open USDA Canning Altitude Table (p. 35)",
+            )
+        )
+        canning_links.append(
+            _ref_link(
+                "/emergency/reader/usda-home-canning-539/5",
+                "Open USDA Botulism Safety Boil (p. 5)",
+                secondary=True,
+            )
+        )
+    else:
+        canning_links.append(
+            _ref_link(
+                "/emergency/search?q=USDA+pressure+canning+altitude+PSI",
+                "Search Manuals: USDA Pressure Canning PSI",
+            )
+        )
+
+    power_links = [
+        _ref_link(
+            "/emergency/binder",
+            "Open Printable Prep Cards (Card O1: Power & LiFePO4)",
+        )
+    ]
+
+    return {
+        "water": "".join(water_links),
+        "ors": "".join(ors_links),
+        "dosing": "".join(dosing_links),
+        "canning": "".join(canning_links),
+        "power": "".join(power_links),
+    }
+
+
+def render_calculators_page(indexed_doc_ids: set[str] | None = None) -> str:
+    """Render the standalone, zero-CDN offline emergency calculators page."""
+    docs = set(indexed_doc_ids) if indexed_doc_ids is not None else set()
+    refs = _build_reference_bars(docs)
+
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Stormlamp Offline Emergency Calculators (:8081 Zero-CDN)</title>
+  <style>{_CSS}</style>
+</head>
+<body>
+  <header class="site-hdr">
+    <h1>OFF-GRID EMERGENCY CALCULATORS</h1>
+    <div class="subtitle">
+      100% client-side, zero-CDN arithmetic helpers. Keeps working on your phone
+      even if LAN, WAN, and AI servers go offline after load.
+    </div>
+    <nav class="navlinks" aria-label="Emergency portal navigation">
+      <a href="/emergency">Emergency Search</a>
+      <a href="/emergency/maps">Offline Maps</a>
+      <a href="/emergency/binder">Printable Prep Cards</a>
+      <a href="/emergency/manuals">All Manuals</a>
+      <a href="/kiwix/">Kiwix</a>
+    </nav>
+  </header>
+
+  <main>
+  <noscript>
+    <div class="callout-danger" role="alert">
+      <strong>JAVASCRIPT REQUIRED FOR INTERACTIVE CALCULATORS:</strong>
+      These interactive emergency calculators require JavaScript to run in your browser.
+      Static zero-JS reference tables remain available in
+      <a href="/emergency/binder">Printable Prep Cards</a> and
+      <a href="/emergency/manuals">All Emergency Manuals</a>.
+    </div>
+  </noscript>
+
+  <div class="safety-banner" role="alert">
+    <strong>LIFE-SAFETY VERIFICATION REQUIRED:</strong>
+    These calculators handle arithmetic deterministically, NOT clinical diagnosis.
+    Always verify drug names, indications, contraindications, and bottle concentrations
+    directly on the original scanned manual page before administering any medication or
+    preserving low-acid food.
+  </div>
+
+  <nav class="jump-bar" aria-label="Calculator jump links">
+    <a class="jump-link" href="#water">1. Water Bleach</a>
+    <a class="jump-link" href="#ors">2. WHO ORS</a>
+    <a class="jump-link" href="#dosing">3. mg/kg Dosing</a>
+    <a class="jump-link" href="#canning">4. Canning &amp; Boil</a>
+    <a class="jump-link" href="#power">5. LiFePO4 Power</a>
+    <a class="jump-link" href="#units">6. Unit Converter</a>
+  </nav>
+
+  <!-- 1. Water Chlorination -->
+  <section class="calc-card" id="water">
+    <div class="calc-head">
+      <h2>1. Emergency Water Chlorination (EPA Table)</h2>
+      <span class="calc-tag">Water Safety</span>
+    </div>
+    <div class="form-grid">
+      <div class="field">
+        <label for="water-vol">Water Volume</label>
+        <div class="input-row">
+          <input id="water-vol" type="number" min="0.01" step="any" value="1"
+            inputmode="decimal">
+          <select id="water-unit" aria-label="Water volume unit">
+            <option value="gal" selected>gal</option>
+            <option value="L">L</option>
+            <option value="qt">qt</option>
+            <option value="mL">mL</option>
+          </select>
+        </div>
+      </div>
+      <div class="field">
+        <label for="water-bleach">Unscented Bleach % NaOCl (1.0&ndash;12.5%)</label>
+        <input id="water-bleach" type="number" min="1.0" max="12.5" step="0.05"
+          value="6.0" inputmode="decimal">
+        <div class="chip-row" aria-label="Common bleach strength presets">
+          <button type="button" class="chip-btn active" data-bleach-pct="6.0">6.0%</button>
+          <button type="button" class="chip-btn" data-bleach-pct="8.25">8.25%</button>
+          <button type="button" class="chip-btn" data-bleach-pct="7.5">7.5%</button>
+          <button type="button" class="chip-btn" data-bleach-pct="5.25">5.25%</button>
+        </div>
+      </div>
+    </div>
+    <div class="check-group">
+      <label class="check-label">
+        <input id="water-cloudy" type="checkbox">
+        <span>Cloudy / colored / turbid water (pre-filter first; double dose)</span>
+      </label>
+      <label class="check-label">
+        <input id="water-cold" type="checkbox">
+        <span>Very cold water &lt;10&deg;C / 50&deg;F (EPA doubles dose; 60 min conservative wait)</span>
+      </label>
+    </div>
+
+    <div id="water-result" class="result-box" aria-live="polite"></div>
+
+    <div class="timer-box">
+      <div>
+        <div class="stat-label">Disinfection Contact Timer</div>
+        <div id="water-timer-display" class="timer-display">30:00</div>
+        <div id="water-timer-status" class="timer-status">Ready (30 min contact wait)</div>
+      </div>
+      <div class="timer-controls">
+        <button id="water-timer-start" type="button" class="btn danger">Start</button>
+        <button id="water-timer-pause" type="button" class="btn secondary">Pause</button>
+        <button id="water-timer-reset" type="button" class="btn secondary">Reset</button>
+      </div>
+    </div>
+
+    <div class="ref-bar">
+      <span class="ref-label">Original Manual Reference:</span>
+      {refs["water"]}
+    </div>
+  </section>
+
+  <!-- 2. Oral Rehydration Solution -->
+  <section class="calc-card" id="ors">
+    <div class="calc-head">
+      <h2>2. Homemade Oral Rehydration Solution (WHO ORS)</h2>
+      <span class="calc-tag">Hydration</span>
+    </div>
+    <div class="form-grid">
+      <div class="field">
+        <label for="ors-vol">Safe Drinking Water Volume</label>
+        <div class="input-row">
+          <input id="ors-vol" type="number" min="0.05" step="any" value="1"
+            inputmode="decimal">
+          <select id="ors-unit" aria-label="ORS water unit">
+            <option value="L" selected>L</option>
+            <option value="mL">mL</option>
+            <option value="qt">qt</option>
+            <option value="gal">gal</option>
+            <option value="cup">cup</option>
+          </select>
+        </div>
+        <span class="hint">
+          Exact WHO Annex 12 ratio: 6 level tsp sugar (30 g) + 0.5 level tsp salt (2.5 g) per 1 L.
+        </span>
+      </div>
+    </div>
+
+    <div id="ors-result" class="result-box" aria-live="polite"></div>
+
+    <div class="ref-bar">
+      <span class="ref-label">Original Manual Reference:</span>
+      {refs["ors"]}
+    </div>
+  </section>
+
+  <!-- 3. Weight-Based Dose & Liquid Suspension -->
+  <section class="calc-card" id="dosing">
+    <div class="calc-head">
+      <h2>3. Weight-Based Dose &amp; Liquid Suspension Math</h2>
+      <span class="calc-tag">Pediatric / Adult Arithmetic</span>
+    </div>
+    <div class="callout-danger">
+      <strong>ARITHMETIC HELPER ONLY:</strong>
+      Enter the exact <code>mg/kg</code> dose and maximum limits from your verified
+      manual page. This tool never selects drugs or diagnoses conditions.
+    </div>
+    <div class="form-grid">
+      <div class="field">
+        <label for="dose-weight">Patient Weight</label>
+        <div class="input-row">
+          <input id="dose-weight" type="number" min="0.1" step="any"
+            placeholder="e.g. 15" inputmode="decimal">
+          <select id="dose-weight-unit" aria-label="Patient weight unit">
+            <option value="kg" selected>kg</option>
+            <option value="lb">lb</option>
+          </select>
+        </div>
+      </div>
+      <div class="field">
+        <label for="dose-mgkg">Dose (mg/kg per single dose)</label>
+        <input id="dose-mgkg" type="number" min="0.001" step="any"
+          placeholder="from manual page" inputmode="decimal">
+      </div>
+      <div class="field">
+        <label for="dose-max-single">Max Single Dose (mg, optional)</label>
+        <input id="dose-max-single" type="number" min="0.1" step="any"
+          placeholder="e.g. 500" inputmode="decimal">
+      </div>
+      <div class="field">
+        <label for="dose-per-day">Doses Per Day (1&ndash;24, optional)</label>
+        <input id="dose-per-day" type="number" min="1" max="24" step="1"
+          placeholder="e.g. 3" inputmode="numeric">
+      </div>
+      <div class="field">
+        <label for="dose-max-daily">Max Daily Dose (mg/day, optional)</label>
+        <input id="dose-max-daily" type="number" min="0.1" step="any"
+          placeholder="e.g. 1500" inputmode="decimal">
+      </div>
+    </div>
+
+    <div class="form-grid">
+      <div class="field">
+        <label for="dose-susp-mg">Liquid Suspension Strength: mg</label>
+        <input id="dose-susp-mg" type="number" min="0.1" step="any"
+          placeholder="e.g. 160" inputmode="decimal">
+      </div>
+      <div class="field">
+        <label for="dose-susp-ml">Per Volume: mL</label>
+        <input id="dose-susp-ml" type="number" min="0.1" step="any"
+          placeholder="e.g. 5" inputmode="decimal">
+      </div>
+    </div>
+    <div class="chip-row" aria-label="Common liquid bottle concentrations">
+      <button type="button" class="chip-btn" data-susp-mg="160" data-susp-ml="5">
+        Bottle: 160 mg / 5 mL (verify label)
+      </button>
+      <button type="button" class="chip-btn" data-susp-mg="100" data-susp-ml="5">
+        Bottle: 100 mg / 5 mL
+      </button>
+      <button type="button" class="chip-btn" data-susp-mg="250" data-susp-ml="5">
+        Bottle: 250 mg / 5 mL
+      </button>
+      <button type="button" class="chip-btn" data-susp-mg="125" data-susp-ml="5">
+        Bottle: 125 mg / 5 mL
+      </button>
+      <button type="button" class="chip-btn" id="dose-susp-clear">Clear Liquid</button>
+    </div>
+
+    <div id="dose-result" class="result-box" aria-live="polite"></div>
+
+    <div class="ref-bar">
+      <span class="ref-label">Original Manual References:</span>
+      {refs["dosing"]}
+    </div>
+  </section>
+
+  <!-- 4. USDA Pressure Canning & High-Altitude Boil -->
+  <section class="calc-card" id="canning">
+    <div class="calc-head">
+      <h2>4. USDA Pressure Canning &amp; High-Altitude Boil</h2>
+      <span class="calc-tag">Food &amp; Water Safety</span>
+    </div>
+    <div class="form-grid">
+      <div class="field">
+        <label for="can-elev">Elevation (required; enter 0 for sea level)</label>
+        <div class="input-row">
+          <input id="can-elev" type="number" step="any"
+            placeholder="Enter your elevation (e.g. 0, 2500)">
+          <select id="can-elev-unit" aria-label="Elevation unit">
+            <option value="ft" selected>ft</option>
+            <option value="m">m</option>
+          </select>
+        </div>
+      </div>
+      <div class="field">
+        <label for="can-method">Canning Method (USDA AIB 539)</label>
+        <select id="can-method">
+          <option value="dial" selected>Dial-Gauge Pressure Canner (Low-Acid)</option>
+          <option value="weighted">Weighted-Gauge Pressure Canner (Low-Acid)</option>
+          <option value="water_bath">
+            Boiling-Water Bath (High-Acid ONLY, pH &le; 4.6)
+          </option>
+        </select>
+      </div>
+      <div id="can-base-wrap" class="field hidden">
+        <label for="can-base-min">Recipe Sea-Level Water-Bath Minutes (1&ndash;600)</label>
+        <input id="can-base-min" type="number" min="1" max="600" step="1"
+          placeholder="Recipe sea-level minutes (1-600)" inputmode="numeric">
+      </div>
+    </div>
+
+    <div id="can-result" class="result-box" aria-live="polite"></div>
+
+    <div class="ref-bar">
+      <span class="ref-label">Original Manual Reference:</span>
+      {refs["canning"]}
+    </div>
+  </section>
+
+  <!-- 5. LiFePO4 Battery & Solar Autonomy -->
+  <section class="calc-card" id="power">
+    <div class="calc-head">
+      <h2>5. LiFePO4 Battery &amp; Solar Autonomy</h2>
+      <span class="calc-tag">Off-Grid Power</span>
+    </div>
+    <div class="form-grid">
+      <div class="field">
+        <label for="pwr-cap-mode">Battery Capacity Input</label>
+        <select id="pwr-cap-mode">
+          <option value="wh" selected>Watt-hours (Wh) directly</option>
+          <option value="volts_ah">Volts &times; Amp-hours (Ah)</option>
+        </select>
+      </div>
+      <div id="pwr-cap-wh-wrap" class="field">
+        <label for="pwr-total-wh">Battery Capacity (Wh)</label>
+        <input id="pwr-total-wh" type="number" min="1" step="any" value="1280"
+          inputmode="decimal">
+      </div>
+      <div id="pwr-cap-v-wrap" class="field hidden">
+        <label for="pwr-volts">Battery Voltage (V)</label>
+        <input id="pwr-volts" type="number" min="1" step="any" value="12.8"
+          inputmode="decimal">
+      </div>
+      <div id="pwr-cap-ah-wrap" class="field hidden">
+        <label for="pwr-ah">Battery Capacity (Ah)</label>
+        <input id="pwr-ah" type="number" min="1" step="any" value="100"
+          inputmode="decimal">
+      </div>
+      <div class="field">
+        <label for="pwr-dod">Usable Depth of Discharge (10&ndash;100%)</label>
+        <input id="pwr-dod" type="number" min="10" max="100" step="1" value="80"
+          inputmode="decimal">
+      </div>
+      <div class="field">
+        <label for="pwr-soc">Starting State of Charge (0&ndash;100%)</label>
+        <input id="pwr-soc" type="number" min="0" max="100" step="1" value="100"
+          inputmode="decimal">
+      </div>
+      <div class="field">
+        <label for="pwr-eff">Inverter Efficiency (50&ndash;100%)</label>
+        <input id="pwr-eff" type="number" min="50" max="100" step="1" value="85"
+          inputmode="decimal">
+        <div class="chip-row">
+          <button type="button" class="chip-btn" data-inv-eff="100">100% Direct DC</button>
+          <button type="button" class="chip-btn active" data-inv-eff="85">
+            85% AC Inverter
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div class="form-grid">
+      <div class="field">
+        <label for="pwr-load-mode">Daily Load Input</label>
+        <select id="pwr-load-mode">
+          <option value="wh_day" selected>Wh/day directly</option>
+          <option value="watts_hours">Watts &times; Hours/day</option>
+        </select>
+      </div>
+      <div id="pwr-load-wh-wrap" class="field">
+        <label for="pwr-load-wh">Daily Load (Wh/day)</label>
+        <input id="pwr-load-wh" type="number" min="1" step="any" value="400"
+          inputmode="decimal">
+      </div>
+      <div id="pwr-load-w-wrap" class="field hidden">
+        <label for="pwr-load-w">Average Load (Watts)</label>
+        <input id="pwr-load-w" type="number" min="1" step="any" value="50"
+          inputmode="decimal">
+      </div>
+      <div id="pwr-load-h-wrap" class="field hidden">
+        <label for="pwr-load-h">Run Time (Hours/day)</label>
+        <input id="pwr-load-h" type="number" min="0.1" max="24" step="any" value="8"
+          inputmode="decimal">
+      </div>
+    </div>
+
+    <div class="form-grid">
+      <div class="field">
+        <label for="pwr-solar-w">Solar Panel Array (Watts, optional)</label>
+        <input id="pwr-solar-w" type="number" min="0" step="any" value="0"
+          inputmode="decimal">
+      </div>
+      <div class="field">
+        <label for="pwr-sun-h">Peak Sun Hours / Day (0&ndash;16, optional)</label>
+        <input id="pwr-sun-h" type="number" min="0" max="16" step="any" value="4"
+          inputmode="decimal">
+      </div>
+      <div class="field">
+        <label for="pwr-derate">Solar Derate % (10&ndash;100%, default 75%)</label>
+        <input id="pwr-derate" type="number" min="10" max="100" step="1" value="75"
+          inputmode="decimal">
+      </div>
+      <div class="field">
+        <label for="pwr-temp">Ambient Battery Temp (optional)</label>
+        <div class="input-row">
+          <input id="pwr-temp" type="number" step="any" placeholder="e.g. 20 or -5">
+          <select id="pwr-temp-unit" aria-label="Ambient temperature unit">
+            <option value="C" selected>&deg;C</option>
+            <option value="F">&deg;F</option>
+          </select>
+        </div>
+      </div>
+    </div>
+
+    <div id="pwr-result" class="result-box" aria-live="polite"></div>
+
+    <div class="ref-bar">
+      <span class="ref-label">Original Prep Card Reference:</span>
+      {refs["power"]}
+    </div>
+  </section>
+
+  <!-- 6. Quick Unit Converter -->
+  <section class="calc-card" id="units">
+    <div class="calc-head">
+      <h2>6. Quick Unit Converter (Instant Bidirectional)</h2>
+      <span class="calc-tag">Weight &amp; Temperature</span>
+    </div>
+    <div class="unit-pair">
+      <div class="field">
+        <label for="unit-lb">Pounds (lb)</label>
+        <input id="unit-lb" type="number" min="0" step="any" placeholder="e.g. 33.1"
+          inputmode="decimal">
+      </div>
+      <div class="unit-arrow" aria-hidden="true">&harr;</div>
+      <div class="field">
+        <label for="unit-kg">Kilograms (kg)</label>
+        <input id="unit-kg" type="number" min="0" step="any" placeholder="e.g. 15.0"
+          inputmode="decimal">
+      </div>
+    </div>
+    <div id="unit-weight-msg" class="hint" role="alert" aria-live="polite"></div>
+    <div class="unit-pair">
+      <div class="field">
+        <label for="unit-f">Fahrenheit (&deg;F)</label>
+        <input id="unit-f" type="number" step="any" placeholder="e.g. 100.4 or -4">
+      </div>
+      <div class="unit-arrow" aria-hidden="true">&harr;</div>
+      <div class="field">
+        <label for="unit-c">Celsius (&deg;C)</label>
+        <input id="unit-c" type="number" step="any" placeholder="e.g. 38.0 or -20">
+      </div>
+    </div>
+    <div id="unit-temp-msg" class="hint" role="alert" aria-live="polite"></div>
+    <table class="ref-table">
+      <thead>
+        <tr>
+          <th>Clinical / Field Threshold</th>
+          <th>Celsius</th>
+          <th>Fahrenheit</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>LiFePO4 Charge Cutoff (DO NOT CHARGE)</td>
+          <td>&le; 0.0 &deg;C</td>
+          <td>&le; 32.0 &deg;F</td>
+        </tr>
+        <tr>
+          <td>Cold Water Disinfection (EPA double dose, 60 min wait)</td>
+          <td>&lt; 10.0 &deg;C</td>
+          <td>&lt; 50.0 &deg;F</td>
+        </tr>
+        <tr>
+          <td>Hypothermia Threshold</td>
+          <td>&lt; 35.0 &deg;C</td>
+          <td>&lt; 95.0 &deg;F</td>
+        </tr>
+        <tr>
+          <td>Fever Threshold</td>
+          <td>&ge; 38.0 &deg;C</td>
+          <td>&ge; 100.4 &deg;F</td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+  </main>
+
+  <footer class="site-ftr">
+    Stormlamp Offline Emergency Portal (:8081) &middot; Zero-CDN, Zero-LLM Static Utility.
+  </footer>
+
+  <script id="stormlamp-calc-engine">
+{_ENGINE_JS}
+  </script>
+  <script id="stormlamp-calc-ui">
+{_UI_JS}
+  </script>
+</body>
+</html>
+"""
