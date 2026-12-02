@@ -1,0 +1,614 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Offline Emergency Vector Maps — Stormlamp</title>
+  <link rel="stylesheet" href="/emergency/maps/vendor/maplibre-gl.css">
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --panel-border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #dc2626;
+      --accent-soft: #2563eb;
+      --ok: #16a34a;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%;
+      font-family: system-ui, -apple-system, sans-serif;
+      background: var(--bg); color: var(--text); overflow: hidden;
+    }
+    #app { display: flex; flex-direction: column; width: 100%; height: 100%; }
+    header.topbar {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 0.6rem; padding: 0.45rem 0.75rem; background: #111827;
+      border-bottom: 2px solid #991b1b; flex-wrap: wrap; z-index: 20;
+    }
+    .brand { display: flex; align-items: center; gap: 0.65rem; flex-wrap: wrap; }
+    .brand strong { color: #fca5a5; letter-spacing: 0.03em; font-size: 0.98rem; }
+    .nav-pills { display: flex; gap: 0.45rem; flex-wrap: wrap; align-items: center; }
+    .nav-pills a, .btn-ctrl, select.ctrl-select {
+      background: #1f2937; color: #f9fafb; border: 1px solid #4b5563;
+      padding: 0.32rem 0.6rem; border-radius: 5px; font-size: 0.82rem;
+      text-decoration: none; cursor: pointer; font-weight: 600;
+    }
+    .nav-pills a:hover, .btn-ctrl:hover { background: #374151; }
+    .btn-ctrl.active { background: #991b1b; border-color: #f87171; color: #fff; }
+    #workspace { display: flex; flex: 1 1 auto; min-height: 0; position: relative; }
+    aside#sidebar {
+      width: 340px; max-width: 90vw; background: var(--panel);
+      border-right: 1px solid var(--panel-border); display: flex;
+      flex-direction: column; z-index: 15; overflow: hidden;
+    }
+    aside#sidebar.collapsed { display: none; }
+    .side-sec { padding: 0.6rem 0.7rem; border-bottom: 1px solid var(--panel-border); }
+    .side-sec label { display: block; font-size: 0.75rem; color: var(--muted); margin-bottom: 0.25rem; }
+    input#poi-search {
+      width: 100%; padding: 0.45rem 0.55rem; border-radius: 5px;
+      border: 1px solid #475569; background: #0f172a; color: #fff; font-size: 0.88rem;
+    }
+    .jump-row, .cat-row { display: flex; gap: 0.32rem; flex-wrap: wrap; margin-top: 0.4rem; }
+    .chip {
+      font-size: 0.74rem; padding: 0.22rem 0.48rem; border-radius: 4px;
+      border: 1px solid #475569; background: #0f172a; color: #e2e8f0; cursor: pointer;
+    }
+    .chip.active { background: #2563eb; border-color: #60a5fa; color: #fff; }
+    #measure-box {
+      display: none; background: #0f172a; border-left: 4px solid #f59e0b;
+      padding: 0.5rem 0.65rem; font-size: 0.8rem; line-height: 1.4;
+    }
+    #measure-box.visible { display: block; }
+    #poi-list { flex: 1 1 auto; overflow-y: auto; padding: 0.45rem; }
+    .poi-item {
+      padding: 0.5rem 0.55rem; border: 1px solid #334155; border-radius: 6px;
+      margin-bottom: 0.4rem; background: #0f172a; cursor: pointer;
+    }
+    .poi-item:hover { border-color: #60a5fa; }
+    .poi-empty {
+      padding: 0.65rem; border: 1px dashed #475569; border-radius: 6px;
+      color: var(--muted); font-size: 0.8rem; line-height: 1.45;
+    }
+    .poi-head { display: flex; justify-content: space-between; gap: 0.35rem; align-items: baseline; }
+    .poi-title { font-size: 0.85rem; font-weight: 700; color: #f8fafc; }
+    .poi-badge {
+      font-size: 0.68rem; padding: 0.1rem 0.35rem; border-radius: 3px;
+      font-weight: 700; text-transform: uppercase; white-space: nowrap;
+      color: #ffffff;
+    }
+    .poi-desc { font-size: 0.77rem; color: #cbd5e1; margin-top: 0.25rem; line-height: 1.35; }
+    .poi-coords { font-family: monospace; font-size: 0.72rem; color: #94a3b8; margin-top: 0.22rem; }
+    #map-wrap { flex: 1 1 auto; position: relative; min-width: 0; }
+    #map { width: 100%; height: 100%; }
+    #statusbar {
+      position: absolute; bottom: 0.55rem; left: 0.55rem; z-index: 10;
+      background: rgba(15, 23, 42, 0.9); border: 1px solid #475569;
+      border-radius: 5px; padding: 0.3rem 0.55rem; font-family: monospace;
+      font-size: 0.76rem; color: #e2e8f0; pointer-events: auto;
+    }
+    #empty-banner {
+      display: none; position: absolute; top: 0.65rem; left: 50%; transform: translateX(-50%);
+      z-index: 12; background: rgba(127, 29, 29, 0.95); border: 1px solid #fca5a5;
+      color: #fff; padding: 0.55rem 0.85rem; border-radius: 6px; font-size: 0.83rem;
+      max-width: 90%;
+    }
+    .maplibregl-popup-content {
+      background: #0f172a !important; color: #f8fafc !important;
+      border: 1px solid #475569; border-radius: 6px; padding: 0.65rem 0.8rem !important;
+      max-width: 290px; font-size: 0.82rem;
+    }
+    .maplibregl-popup-close-button { color: #e2e8f0 !important; font-size: 1.1rem; }
+    @media (max-width: 760px) {
+      aside#sidebar {
+        position: absolute; top: 0; bottom: 0; left: 0; width: 300px;
+      }
+    }
+  </style>
+</head>
+<body>
+<div id="app">
+  <header class="topbar">
+    <div class="brand">
+      <button id="toggle-sidebar" class="btn-ctrl" type="button" title="Show/Hide Emergency Directory">Directory</button>
+      <strong>STORMLAMP VECTOR MAPS (ZERO-CDN)</strong>
+      <select id="archive-select" class="ctrl-select" aria-label="Basemap archive"></select>
+    </div>
+    <div class="nav-pills">
+      <button id="btn-measure" class="btn-ctrl" type="button">Measure Dist / Azimuth</button>
+      <button id="btn-pins" class="btn-ctrl active" type="button">Emergency Pins</button>
+      <button id="btn-theme" class="btn-ctrl" type="button">OLED Night Mode</button>
+      <button id="btn-gps" class="btn-ctrl" type="button">My GPS</button>
+      <a href="/">Home / AI</a>
+      <a href="/emergency">Checklists</a>
+      <a href="/emergency/manuals">Manuals</a>
+      <a href="/kiwix/">Kiwix</a>
+    </div>
+  </header>
+
+  <div id="workspace">
+    <aside id="sidebar">
+      <div class="side-sec">
+        <label for="poi-search">Search Landmarks or Enter Lat, Lon (e.g. 39.7392, -104.9903)</label>
+        <input id="poi-search" type="search" placeholder="Trauma, OB/NICU, 24/7 vet, refuge, repeater, or lat, lon...">
+        <div class="jump-row" id="jump-row"></div>
+        <div class="cat-row" id="cat-filters"></div>
+      </div>
+
+      <div id="measure-box" class="side-sec">
+        <strong>Two-Click Distance &amp; Antenna Bearing Ruler</strong>
+        <div id="measure-readout">Click any 2 points on the map to measure distance, HF/VHF azimuth, walk time, and cargo-bike/wagon ETA.</div>
+        <button id="btn-clear-measure" class="chip" type="button" style="margin-top:0.35rem;">Clear Ruler</button>
+      </div>
+
+      <div id="poi-list"></div>
+    </aside>
+
+    <div id="map-wrap">
+      <div id="empty-banner"></div>
+      <div id="map"></div>
+      <div id="statusbar">Loading offline map catalog...</div>
+    </div>
+  </div>
+</div>
+
+<script src="/emergency/maps/vendor/maplibre-gl.js"></script>
+<script src="/emergency/maps/vendor/pmtiles.js"></script>
+<script src="/emergency/maps/vendor/basemaps.js"></script>
+<script>
+(function () {
+  "use strict";
+
+  const FALLBACK_CATEGORIES = {
+    trauma_hospital: { label: "Trauma / ER", color: "#ef4444" },
+    obstetrics_hospital: { label: "OB / NICU", color: "#ec4899" },
+    emergency_vet: { label: "24/7 Vet", color: "#f59e0b" },
+    fire_refuge: { label: "Refuge / Staging", color: "#22c55e" },
+    maritime_evac: { label: "Water / Evac", color: "#3b82f6" },
+    water_comms: { label: "Radio / Water", color: "#a855f7" },
+    regional_hub: { label: "Regional Hub", color: "#14b8a6" }
+  };
+
+  const CARDINAL_16 = [
+    "N","NNE","NE","ENE","E","ESE","SE","SSE",
+    "S","SSW","SW","WSW","W","WNW","NW","NNW"
+  ];
+
+  const protocol = new pmtiles.Protocol();
+  maplibregl.addProtocol("pmtiles", protocol.tile);
+
+  let archives = [];
+  let landmarks = [];
+  let categories = Object.assign({}, FALLBACK_CATEGORIES);
+  let activeArchive = null;
+  let currentTheme = "dark";
+  let activeCategory = "";
+  let pinsVisible = true;
+  let markers = [];
+  let customPin = null;
+  let measureMode = false;
+  let measurePts = [];
+  let map = null;
+
+  function haversineAndBearing(lat1, lon1, lat2, lon2) {
+    const R = 6371.0088;
+    const toRad = (d) => (d * Math.PI) / 180.0;
+    const phi1 = toRad(lat1), phi2 = toRad(lat2);
+    const dphi = toRad(lat2 - lat1), dl = toRad(lon2 - lon1);
+    const a = Math.sin(dphi / 2) ** 2 + Math.cos(phi1) * Math.cos(phi2) * Math.sin(dl / 2) ** 2;
+    const km = R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(Math.max(0, 1 - a)));
+    const y = Math.sin(dl) * Math.cos(phi2);
+    const x = Math.cos(phi1) * Math.sin(phi2) - Math.sin(phi1) * Math.cos(phi2) * Math.cos(dl);
+    const brng = ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
+    const card = CARDINAL_16[Math.floor((brng + 11.25) / 22.5) % 16];
+    return { km, miles: km * 0.621371, brng, card };
+  }
+
+  function buildStyle(archive, themeName) {
+    const origin = window.location.origin;
+    const bg = themeName === "dark" ? "#0b1120" : "#f8fafc";
+    if (!archive) {
+      return {
+        version: 8,
+        glyphs: origin + "/emergency/maps/fonts/{fontstack}/{range}.pbf",
+        sources: {},
+        layers: [{ id: "background", type: "background", paint: { "background-color": bg } }]
+      };
+    }
+    const flavor = basemaps.namedFlavor(themeName);
+    const layers = basemaps.layers("protomaps", flavor, { lang: "en" });
+    return {
+      version: 8,
+      glyphs: origin + "/emergency/maps/fonts/{fontstack}/{range}.pbf",
+      sprite: origin + "/emergency/maps/sprites/v4/" + themeName,
+      sources: {
+        protomaps: {
+          type: "vector",
+          url: "pmtiles://" + origin + archive.tile_url,
+          attribution: "Offline OpenStreetMap &bull; Protomaps"
+        }
+      },
+      layers: layers
+    };
+  }
+
+  function attachMeasureLayer() {
+    if (!map || map.getSource("ruler-src")) return;
+    map.addSource("ruler-src", {
+      type: "geojson",
+      data: { type: "FeatureCollection", features: [] }
+    });
+    map.addLayer({
+      id: "ruler-line",
+      type: "line",
+      source: "ruler-src",
+      paint: {
+        "line-color": "#f59e0b",
+        "line-width": 3,
+        "line-dasharray": [2, 2]
+      }
+    });
+    map.addLayer({
+      id: "ruler-pts",
+      type: "circle",
+      source: "ruler-src",
+      filter: ["==", "$type", "Point"],
+      paint: {
+        "circle-radius": 6,
+        "circle-color": "#dc2626",
+        "circle-stroke-width": 2,
+        "circle-stroke-color": "#ffffff"
+      }
+    });
+    refreshMeasureGeometry();
+  }
+
+  function refreshMeasureGeometry() {
+    if (!map || !map.getSource("ruler-src")) return;
+    const feats = measurePts.map((p) => ({
+      type: "Feature",
+      geometry: { type: "Point", coordinates: [p.lng, p.lat] },
+      properties: {}
+    }));
+    if (measurePts.length === 2) {
+      feats.push({
+        type: "Feature",
+        geometry: {
+          type: "LineString",
+          coordinates: [
+            [measurePts[0].lng, measurePts[0].lat],
+            [measurePts[1].lng, measurePts[1].lat]
+          ]
+        },
+        properties: {}
+      });
+      const r = haversineAndBearing(
+        measurePts[0].lat, measurePts[0].lng,
+        measurePts[1].lat, measurePts[1].lng
+      );
+      const roadMi = r.miles * 1.3;
+      const walkMin = Math.max(1, Math.round((roadMi / 3.0) * 60));
+      const bikeMin = Math.max(1, Math.round((roadMi / 6.5) * 60));
+      document.getElementById("measure-readout").innerHTML =
+        "<strong>Straight-line:</strong> " + r.miles.toFixed(2) + " mi (" + r.km.toFixed(2) + " km)<br>" +
+        "<strong>Bearing (A &rarr; B):</strong> " + r.brng.toFixed(1) + "&deg; " + r.card + "<br>" +
+        "<strong>Est. ~1.3x street route:</strong> ~" + roadMi.toFixed(1) + " mi &bull; " +
+        "Walk ~" + walkMin + " min &bull; Bike+Wagon ~" + bikeMin + " min";
+    }
+    map.getSource("ruler-src").setData({ type: "FeatureCollection", features: feats });
+  }
+
+  function renderJumpAndCategoryControls(quickJumps) {
+    const jumpRow = document.getElementById("jump-row");
+    jumpRow.innerHTML = "";
+    const jumps = Array.isArray(quickJumps) && quickJumps.length > 0
+      ? quickJumps
+      : [{ label: "Overview", lat: 39.5, lon: -98.35, zoom: 3.8 }];
+    jumps.forEach((j) => {
+      const btn = document.createElement("button");
+      btn.className = "chip";
+      btn.type = "button";
+      btn.textContent = String(j.label || "Jump");
+      btn.addEventListener("click", () => {
+        if (map) map.flyTo({ center: [Number(j.lon), Number(j.lat)], zoom: Number(j.zoom || 11) });
+      });
+      jumpRow.appendChild(btn);
+    });
+
+    const catRow = document.getElementById("cat-filters");
+    catRow.innerHTML = "";
+    const usedCats = new Set(landmarks.map((lm) => lm.category));
+    const catKeys = usedCats.size > 0 ? Array.from(usedCats) : Object.keys(categories);
+
+    const allBtn = document.createElement("button");
+    allBtn.className = "chip active";
+    allBtn.type = "button";
+    allBtn.textContent = "All";
+    allBtn.addEventListener("click", () => {
+      catRow.querySelectorAll(".chip").forEach((b) => b.classList.remove("active"));
+      allBtn.classList.add("active");
+      activeCategory = "";
+      renderMarkersAndList();
+    });
+    catRow.appendChild(allBtn);
+
+    catKeys.forEach((cid) => {
+      const meta = categories[cid] || { label: cid, color: "#ef4444" };
+      const btn = document.createElement("button");
+      btn.className = "chip";
+      btn.type = "button";
+      btn.textContent = meta.label || cid;
+      btn.addEventListener("click", () => {
+        catRow.querySelectorAll(".chip").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        activeCategory = cid;
+        renderMarkersAndList();
+      });
+      catRow.appendChild(btn);
+    });
+  }
+
+  function renderMarkersAndList() {
+    markers.forEach((m) => m.remove());
+    markers = [];
+    const listEl = document.getElementById("poi-list");
+    listEl.innerHTML = "";
+
+    const rawQ = document.getElementById("poi-search").value.trim();
+    const coordMatch = rawQ.match(/^\s*(-?\d+(?:\.\d+)?)\s*[,\s]\s*(-?\d+(?:\.\d+)?)\s*$/);
+    if (coordMatch && map) {
+      const lat = parseFloat(coordMatch[1]), lon = parseFloat(coordMatch[2]);
+      if (lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180) {
+        const jumpBtn = document.createElement("div");
+        jumpBtn.className = "poi-item";
+        jumpBtn.innerHTML =
+          "<div class='poi-title'>Go to Coordinates: " + lat.toFixed(5) + ", " + lon.toFixed(5) + "</div>" +
+          "<div class='poi-desc'>Click to center map and drop temporary coordinate marker.</div>";
+        jumpBtn.addEventListener("click", () => {
+          if (customPin) customPin.remove();
+          customPin = new maplibregl.Marker({ color: "#38bdf8" })
+            .setLngLat([lon, lat])
+            .setPopup(new maplibregl.Popup().setText(lat.toFixed(5) + ", " + lon.toFixed(5)))
+            .addTo(map);
+          map.flyTo({ center: [lon, lat], zoom: 15 });
+        });
+        listEl.appendChild(jumpBtn);
+      }
+    }
+
+    if (landmarks.length === 0 && !coordMatch) {
+      const emptyEl = document.createElement("div");
+      emptyEl.className = "poi-empty";
+      emptyEl.innerHTML =
+        "<strong>No regional landmarks configured yet.</strong><br>" +
+        "Add <code>maps/landmarks.json</code> inside your <code>CORPUS_ROOT</code> " +
+        "(see <code>examples/landmarks.example.json</code> or run the AI household onboarding in " +
+        "<code>CUSTOMIZE_WITH_AI.md</code> to populate local trauma/OB hospitals, 24/7 vets, refuges, and repeaters).";
+      listEl.appendChild(emptyEl);
+      return;
+    }
+
+    const qLower = rawQ.toLowerCase();
+    const filtered = landmarks.filter((lm) => {
+      if (activeCategory && lm.category !== activeCategory) return false;
+      if (!qLower || coordMatch) return true;
+      const hay = (lm.name + " " + lm.summary + " " + lm.category + " " + lm.region).toLowerCase();
+      return qLower.split(/\s+/).every((t) => hay.includes(t));
+    });
+
+    filtered.forEach((lm) => {
+      const card = document.createElement("div");
+      card.className = "poi-item";
+      const catMeta = categories[lm.category] || { label: lm.category, color: "#ef4444" };
+      card.innerHTML =
+        "<div class='poi-head'>" +
+        "<span class='poi-title'></span>" +
+        "<span class='poi-badge'></span>" +
+        "</div>" +
+        "<div class='poi-desc'></div>" +
+        "<div class='poi-coords'>" + lm.lat.toFixed(4) + ", " + lm.lon.toFixed(4) + "</div>";
+      card.querySelector(".poi-title").textContent = lm.name;
+      const badgeEl = card.querySelector(".poi-badge");
+      badgeEl.textContent = catMeta.label;
+      badgeEl.style.backgroundColor = catMeta.color || "#ef4444";
+      card.querySelector(".poi-desc").textContent = lm.summary;
+      card.addEventListener("click", () => {
+        if (!map) return;
+        map.flyTo({ center: [lm.lon, lm.lat], zoom: lm.default_zoom || 14.8 });
+        if (window.innerWidth <= 760) {
+          document.getElementById("sidebar").classList.add("collapsed");
+        }
+      });
+      listEl.appendChild(card);
+
+      if (pinsVisible && map) {
+        const popupNode = document.createElement("div");
+        const strong = document.createElement("strong");
+        strong.textContent = lm.name;
+        const p = document.createElement("p");
+        p.style.margin = "0.35rem 0";
+        p.textContent = lm.summary;
+        const coords = document.createElement("div");
+        coords.style.fontFamily = "monospace";
+        coords.style.fontSize = "0.75rem";
+        coords.style.color = "#94a3b8";
+        coords.textContent = lm.lat.toFixed(5) + ", " + lm.lon.toFixed(5);
+        popupNode.appendChild(strong);
+        popupNode.appendChild(p);
+        popupNode.appendChild(coords);
+
+        const marker = new maplibregl.Marker({
+          color: catMeta.color || "#ef4444",
+          scale: 0.85
+        })
+          .setLngLat([lm.lon, lm.lat])
+          .setPopup(new maplibregl.Popup({ offset: 18 }).setDOMContent(popupNode))
+          .addTo(map);
+        markers.push(marker);
+      }
+    });
+  }
+
+  function updateStatus() {
+    if (!map) return;
+    const c = map.getCenter();
+    const z = map.getZoom();
+    document.getElementById("statusbar").textContent =
+      "Center: " + c.lat.toFixed(5) + ", " + c.lng.toFixed(5) +
+      " | Zoom: " + z.toFixed(1) +
+      (activeArchive ? " | Archive: " + activeArchive.filename : " | Landmarks-only (no .pmtiles yet)");
+  }
+
+  async function init() {
+    const resp = await fetch("/emergency/maps/catalog.json");
+    const data = await resp.json();
+    archives = data.available_pmtiles || [];
+    landmarks = data.landmarks || [];
+    if (data.categories && typeof data.categories === "object") {
+      categories = Object.assign({}, FALLBACK_CATEGORIES, data.categories);
+    }
+    renderJumpAndCategoryControls(data.quick_jumps || []);
+
+    const sel = document.getElementById("archive-select");
+    if (archives.length === 0) {
+      const opt = document.createElement("option");
+      opt.value = "";
+      opt.textContent = "No .pmtiles basemap installed yet";
+      sel.appendChild(opt);
+      const banner = document.getElementById("empty-banner");
+      banner.style.display = "block";
+      banner.textContent =
+        "No .pmtiles vector archive found in CORPUS_ROOT/maps yet — emergency pins & distance/azimuth ruler remain active.";
+    } else {
+      archives.forEach((a, idx) => {
+        const opt = document.createElement("option");
+        opt.value = String(idx);
+        const gbTxt = a.size_mb >= 1024 ? (a.size_mb / 1024).toFixed(1) + " GB" : a.size_mb + " MB";
+        opt.textContent = a.filename + " (" + gbTxt + ")";
+        sel.appendChild(opt);
+      });
+      activeArchive = archives[0];
+    }
+
+    const dv = data.default_view || { lat: 39.5, lon: -98.35, zoom: 3.8 };
+    let initCenter = [Number(dv.lon), Number(dv.lat)];
+    let initZoom = Number(dv.zoom || 3.8);
+    if (activeArchive && activeArchive.view) {
+      initCenter = [Number(activeArchive.view.lon), Number(activeArchive.view.lat)];
+      initZoom = Number(activeArchive.view.zoom || initZoom);
+    }
+
+    map = new maplibregl.Map({
+      container: "map",
+      style: buildStyle(activeArchive, currentTheme),
+      center: initCenter,
+      zoom: initZoom,
+      hash: true,
+      maxZoom: 18
+    });
+
+    map.addControl(new maplibregl.NavigationControl(), "top-right");
+    map.addControl(new maplibregl.ScaleControl({ maxWidth: 140, unit: "imperial" }), "bottom-right");
+
+    map.on("load", () => {
+      attachMeasureLayer();
+      renderMarkersAndList();
+      updateStatus();
+    });
+    map.on("styledata", () => {
+      attachMeasureLayer();
+    });
+    map.on("move", updateStatus);
+    map.on("mousemove", (e) => {
+      const z = map.getZoom();
+      document.getElementById("statusbar").textContent =
+        "Cursor: " + e.lngLat.lat.toFixed(5) + ", " + e.lngLat.lng.toFixed(5) +
+        " | Zoom: " + z.toFixed(1) +
+        (activeArchive ? " | " + activeArchive.filename : "");
+    });
+
+    map.on("click", (e) => {
+      if (!measureMode) return;
+      if (measurePts.length >= 2) measurePts = [];
+      measurePts.push(e.lngLat);
+      refreshMeasureGeometry();
+    });
+
+    sel.addEventListener("change", () => {
+      const idx = parseInt(sel.value, 10);
+      if (!Number.isNaN(idx) && archives[idx]) {
+        activeArchive = archives[idx];
+        map.setStyle(buildStyle(activeArchive, currentTheme));
+        if (activeArchive.view) {
+          map.flyTo({
+            center: [Number(activeArchive.view.lon), Number(activeArchive.view.lat)],
+            zoom: Number(activeArchive.view.zoom || 11.0)
+          });
+        }
+      }
+    });
+
+    document.getElementById("toggle-sidebar").addEventListener("click", () => {
+      document.getElementById("sidebar").classList.toggle("collapsed");
+      setTimeout(() => map.resize(), 60);
+    });
+
+    document.getElementById("btn-theme").addEventListener("click", (ev) => {
+      currentTheme = currentTheme === "dark" ? "light" : "dark";
+      ev.currentTarget.textContent = currentTheme === "dark" ? "Daylight Mode" : "OLED Night Mode";
+      map.setStyle(buildStyle(activeArchive, currentTheme));
+    });
+    document.getElementById("btn-theme").textContent = "Daylight Mode";
+
+    document.getElementById("btn-pins").addEventListener("click", (ev) => {
+      pinsVisible = !pinsVisible;
+      ev.currentTarget.classList.toggle("active", pinsVisible);
+      renderMarkersAndList();
+    });
+
+    document.getElementById("btn-measure").addEventListener("click", (ev) => {
+      measureMode = !measureMode;
+      ev.currentTarget.classList.toggle("active", measureMode);
+      document.getElementById("measure-box").classList.toggle("visible", measureMode);
+      map.getCanvas().style.cursor = measureMode ? "crosshair" : "";
+    });
+
+    document.getElementById("btn-clear-measure").addEventListener("click", () => {
+      measurePts = [];
+      document.getElementById("measure-readout").textContent =
+        "Click any 2 points on the map to measure distance, HF/VHF azimuth, walk time, and cargo-bike/wagon ETA.";
+      refreshMeasureGeometry();
+    });
+
+    document.getElementById("btn-gps").addEventListener("click", () => {
+      if (!navigator.geolocation) {
+        alert("Browser geolocation unavailable (requires HTTPS or localhost).");
+        return;
+      }
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          const lat = pos.coords.latitude, lon = pos.coords.longitude;
+          if (customPin) customPin.remove();
+          customPin = new maplibregl.Marker({ color: "#22c55e" })
+            .setLngLat([lon, lat])
+            .setPopup(new maplibregl.Popup().setText("GPS: " + lat.toFixed(5) + ", " + lon.toFixed(5)))
+            .addTo(map);
+          map.flyTo({ center: [lon, lat], zoom: 15 });
+        },
+        (err) => alert("GPS fix failed: " + err.message),
+        { enableHighAccuracy: true, timeout: 10000 }
+      );
+    });
+
+    document.getElementById("poi-search").addEventListener("input", renderMarkersAndList);
+  }
+
+  init().catch((err) => {
+    console.error("Map init error:", err);
+  });
+})();
+</script>
+</body>
+</html>

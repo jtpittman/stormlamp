@@ -1,0 +1,499 @@
+"""Streaming SHA-256 verification, host-only corpus fetch, and safe archive unpack."""
+
+from __future__ import annotations
+
+import hashlib
+import os
+import re
+import shutil
+import tarfile
+import urllib.parse
+import zipfile
+from dataclasses import dataclass
+from pathlib import Path
+
+import httpx
+
+from stormlamp.manifest import (
+    CorpusManifest,
+    LockEntry,
+    ManifestArtifact,
+    ManifestPack,
+    load_lockfile,
+    save_lockfile,
+)
+
+STREAM_CHUNK_BYTES = 1024 * 1024  # 1 MiB streaming buffer
+DEFAULT_MAX_ARCHIVE_BYTES = 8 * 1024 * 1024 * 1024  # 8 GiB unpack guard
+DEFAULT_MAX_ARCHIVE_FILES = 10_000
+DEFAULT_FETCH_USER_AGENT = (
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 stormlamp/0.1"
+)
+KIWIX_DATED_ZIM_RE = re.compile(r"^(https://download\.kiwix\.org/zim/[^/]+/)([^/]+_)(\d{4}-\d{2})\.zim$")
+
+
+class VerificationError(RuntimeError):
+    """Raised when an artifact fails cryptographic, header, or archive safety checks."""
+
+
+class StrictPinRequiredError(VerificationError):
+    """Raised when attempting to download an unpinned artifact without --trust-first-use."""
+
+
+@dataclass(frozen=True, slots=True)
+class ArtifactStatus:
+    doc_id: str
+    pack_id: str
+    path: Path
+    status: str  # "verified", "fetched", "missing", "mismatch", "unpinned"
+    sha256: str
+    size_bytes: int
+    detail: str = ""
+
+
+def compute_sha256_streaming(file_path: Path, chunk_size: int = STREAM_CHUNK_BYTES) -> tuple[str, int]:
+    """Compute (sha256_hex, size_bytes) in constant memory."""
+    digest = hashlib.sha256()
+    total = 0
+    with file_path.open("rb") as fh:
+        while True:
+            buf = fh.read(chunk_size)
+            if not buf:
+                break
+            digest.update(buf)
+            total += len(buf)
+    return digest.hexdigest(), total
+
+
+def verify_magic_header(file_path: Path, filename: str) -> None:
+    """Reject HTML captive-portal / 404 pages masquerading as .pdf or .zim downloads."""
+    lower = filename.lower()
+    with file_path.open("rb") as fh:
+        head = fh.read(16)
+    if not head:
+        raise VerificationError(f"Empty artifact file: {file_path}")
+    if lower.endswith(".pdf") and not head.startswith(b"%PDF-"):
+        raise VerificationError(
+            f"Invalid PDF header in {file_path.name}: expected b'%PDF-', got {head[:8]!r}"
+        )
+    if lower.endswith(".zim") and not head.startswith(b"ZIM\x04"):
+        raise VerificationError(
+            f"Invalid ZIM header in {file_path.name}: expected b'ZIM\\x04', got {head[:8]!r}"
+        )
+    if lower.endswith(".pmtiles") and not head.startswith(b"PMTiles"):
+        raise VerificationError(
+            f"Invalid PMTiles header in {file_path.name}: expected b'PMTiles', got {head[:8]!r}"
+        )
+
+
+def resolve_artifact_path(corpus_root: Path, pack: ManifestPack, artifact: ManifestArtifact) -> Path:
+    base_dir = pack.target_subdir(corpus_root).resolve()
+    dest = (base_dir / artifact.filename).resolve()
+    if not dest.is_relative_to(corpus_root.resolve()):
+        raise VerificationError(f"Resolved path {dest} escapes corpus_root {corpus_root}")
+    return dest
+
+
+def expected_sha256_for(artifact: ManifestArtifact, lock_entries: dict[str, LockEntry]) -> str:
+    if artifact.sha256:
+        return artifact.sha256.lower()
+    locked = lock_entries.get(artifact.doc_id)
+    return locked.sha256.lower() if locked else ""
+
+
+def verify_corpus(
+    manifest: CorpusManifest,
+    corpus_root: Path,
+    *,
+    pack_ids: list[str] | None = None,
+    include_optional: bool = False,
+    lockfile_path: Path | None = None,
+) -> list[ArtifactStatus]:
+    """Verify every present or expected artifact against manifest + lockfile SHA-256."""
+    lpath = lockfile_path or (corpus_root / "corpus-lock.json")
+    locks = load_lockfile(lpath)
+    results: list[ArtifactStatus] = []
+
+    for pack in manifest.select_packs(pack_ids=pack_ids, include_optional=include_optional):
+        for art in pack.artifacts:
+            dest = resolve_artifact_path(corpus_root, pack, art)
+            if not dest.is_file():
+                results.append(
+                    ArtifactStatus(
+                        doc_id=art.doc_id,
+                        pack_id=pack.id,
+                        path=dest,
+                        status="missing",
+                        sha256="",
+                        size_bytes=0,
+                        detail="Artifact not downloaded yet",
+                    )
+                )
+                continue
+
+            try:
+                verify_magic_header(dest, art.filename)
+            except VerificationError as exc:
+                results.append(
+                    ArtifactStatus(
+                        doc_id=art.doc_id,
+                        pack_id=pack.id,
+                        path=dest,
+                        status="mismatch",
+                        sha256="",
+                        size_bytes=dest.stat().st_size,
+                        detail=str(exc),
+                    )
+                )
+                continue
+
+            actual_sha, actual_size = compute_sha256_streaming(dest)
+            expected_sha = expected_sha256_for(art, locks)
+            if expected_sha and actual_sha != expected_sha:
+                results.append(
+                    ArtifactStatus(
+                        doc_id=art.doc_id,
+                        pack_id=pack.id,
+                        path=dest,
+                        status="mismatch",
+                        sha256=actual_sha,
+                        size_bytes=actual_size,
+                        detail=f"Expected sha256 {expected_sha}, got {actual_sha}",
+                    )
+                )
+            elif not expected_sha:
+                results.append(
+                    ArtifactStatus(
+                        doc_id=art.doc_id,
+                        pack_id=pack.id,
+                        path=dest,
+                        status="unpinned",
+                        sha256=actual_sha,
+                        size_bytes=actual_size,
+                        detail="Present on disk with valid header, but not pinned in manifest/lockfile",
+                    )
+                )
+            else:
+                results.append(
+                    ArtifactStatus(
+                        doc_id=art.doc_id,
+                        pack_id=pack.id,
+                        path=dest,
+                        status="verified",
+                        sha256=actual_sha,
+                        size_bytes=actual_size,
+                        detail="SHA-256 verified",
+                    )
+                )
+
+    return results
+
+
+def _resolve_kiwix_rotated_url(client: httpx.Client, url: str) -> str | None:
+    """Resolve the newest `<prefix>_YYYY-MM.zim` in the same Kiwix directory on 404."""
+    m = KIWIX_DATED_ZIM_RE.match(url)
+    if not m:
+        return None
+    dir_url, prefix, _ = m.groups()
+    resp = client.get(dir_url)
+    if resp.status_code != 200:
+        return None
+    candidates = sorted(
+        href
+        for href in re.findall(r'href="([^"]+\.zim)"', resp.text)
+        if href.startswith(prefix) and "/" not in href
+    )
+    if not candidates:
+        return None
+    return f"{dir_url}{candidates[-1]}"
+
+
+def fetch_packs(
+    manifest: CorpusManifest,
+    corpus_root: Path,
+    *,
+    repo_base: Path,
+    pack_ids: list[str] | None = None,
+    include_optional: bool = False,
+    trust_first_use: bool = False,
+    allow_file_urls: bool = False,
+    http_client: httpx.Client | None = None,
+) -> list[ArtifactStatus]:
+    """Host-side downloader with streaming SHA-256 verification and atomic .part rename."""
+    corpus_root = corpus_root.resolve()
+    corpus_root.mkdir(parents=True, exist_ok=True)
+    for subdir in ("pdfs", "pages", "zims", "index"):
+        (corpus_root / subdir).mkdir(parents=True, exist_ok=True)
+    lock_path = corpus_root / "corpus-lock.json"
+    locks = load_lockfile(lock_path)
+    locks_dirty = False
+    results: list[ArtifactStatus] = []
+
+    owns_client = http_client is None
+    client = http_client or httpx.Client(
+        follow_redirects=True,
+        timeout=httpx.Timeout(120.0, connect=20.0),
+        headers={"User-Agent": DEFAULT_FETCH_USER_AGENT},
+    )
+
+    try:
+        for pack in manifest.select_packs(pack_ids=pack_ids, include_optional=include_optional):
+            for art in pack.artifacts:
+                dest = resolve_artifact_path(corpus_root, pack, art)
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                expected_sha = expected_sha256_for(art, locks)
+                local_src_sha = ""
+                if art.url.startswith("local://") and not art.sha256:
+                    rel_local = art.url[len("local://") :].lstrip("/")
+                    src_candidate = (repo_base / rel_local).resolve()
+                    if src_candidate.is_relative_to(repo_base.resolve()) and src_candidate.is_file():
+                        local_src_sha, _ = compute_sha256_streaming(src_candidate)
+                        expected_sha = local_src_sha
+
+                # Skip re-downloading if already present and verified
+                if dest.is_file():
+                    verify_magic_header(dest, art.filename)
+                    actual_sha, actual_size = compute_sha256_streaming(dest)
+                    if expected_sha:
+                        if actual_sha != expected_sha:
+                            if not local_src_sha:
+                                raise VerificationError(
+                                    f"Existing file {dest} failed SHA-256 check: "
+                                    f"expected {expected_sha}, got {actual_sha}"
+                                )
+                        else:
+                            results.append(
+                                ArtifactStatus(
+                                    doc_id=art.doc_id,
+                                    pack_id=pack.id,
+                                    path=dest,
+                                    status="verified",
+                                    sha256=actual_sha,
+                                    size_bytes=actual_size,
+                                    detail="Already present and SHA-256 verified",
+                                )
+                            )
+                            continue
+                    elif trust_first_use:
+                        locks[art.doc_id] = LockEntry(
+                            doc_id=art.doc_id,
+                            pack_id=pack.id,
+                            relpath=str(dest.relative_to(corpus_root)),
+                            sha256=actual_sha,
+                            size_bytes=actual_size,
+                        )
+                        locks_dirty = True
+                        results.append(
+                            ArtifactStatus(
+                                doc_id=art.doc_id,
+                                pack_id=pack.id,
+                                path=dest,
+                                status="verified",
+                                sha256=actual_sha,
+                                size_bytes=actual_size,
+                                detail="Pinned existing file via --trust-first-use",
+                            )
+                        )
+                        continue
+
+                if not expected_sha and not trust_first_use and not art.url.startswith("local://"):
+                    raise StrictPinRequiredError(
+                        f"Artifact {art.doc_id!r} ({art.filename}) has no pinned sha256 in "
+                        "manifest.toml or corpus-lock.json. Pass --trust-first-use on initial "
+                        "host download to record its SHA-256 into corpus-lock.json."
+                    )
+
+                part_path = dest.with_name(f".{dest.name}.part.{os.getpid()}")
+                digest = hashlib.sha256()
+                total_bytes = 0
+
+                try:
+                    if art.url.startswith("local://"):
+                        rel = art.url[len("local://") :].lstrip("/")
+                        src_local = (repo_base / rel).resolve()
+                        if not src_local.is_relative_to(repo_base.resolve()) or not src_local.is_file():
+                            raise VerificationError(f"Invalid local:// artifact source: {art.url}")
+                        with src_local.open("rb") as src_fh, part_path.open("wb") as out_fh:
+                            while True:
+                                chunk = src_fh.read(STREAM_CHUNK_BYTES)
+                                if not chunk:
+                                    break
+                                digest.update(chunk)
+                                out_fh.write(chunk)
+                                total_bytes += len(chunk)
+                    else:
+                        parsed = urllib.parse.urlparse(art.url)
+                        if parsed.scheme == "file":
+                            if not allow_file_urls:
+                                raise VerificationError(
+                                    f"file:// URL {art.url!r} rejected without allow_file_urls=True"
+                                )
+                            src_file = Path(urllib.parse.unquote(parsed.path)).resolve()
+                            with src_file.open("rb") as src_fh, part_path.open("wb") as out_fh:
+                                while True:
+                                    chunk = src_fh.read(STREAM_CHUNK_BYTES)
+                                    if not chunk:
+                                        break
+                                    digest.update(chunk)
+                                    out_fh.write(chunk)
+                                    total_bytes += len(chunk)
+                        elif parsed.scheme == "https":
+                            target_url = art.url
+                            with client.stream("GET", target_url) as resp:
+                                if resp.status_code == 404 and trust_first_use and not expected_sha:
+                                    rotated = _resolve_kiwix_rotated_url(client, target_url)
+                                    if rotated and rotated != target_url:
+                                        target_url = rotated
+                                if target_url == art.url:
+                                    resp.raise_for_status()
+                                    with part_path.open("wb") as out_fh:
+                                        for chunk in resp.iter_bytes(chunk_size=STREAM_CHUNK_BYTES):
+                                            if not chunk:
+                                                continue
+                                            digest.update(chunk)
+                                            out_fh.write(chunk)
+                                            total_bytes += len(chunk)
+                            if target_url != art.url:
+                                with client.stream("GET", target_url) as resp2:
+                                    resp2.raise_for_status()
+                                    with part_path.open("wb") as out_fh:
+                                        for chunk in resp2.iter_bytes(chunk_size=STREAM_CHUNK_BYTES):
+                                            if not chunk:
+                                                continue
+                                            digest.update(chunk)
+                                            out_fh.write(chunk)
+                                            total_bytes += len(chunk)
+                        else:
+                            raise VerificationError(
+                                f"Insecure or unsupported URL scheme {parsed.scheme!r} for {art.doc_id}; "
+                                "only https:// and local:// are allowed."
+                            )
+
+                    verify_magic_header(part_path, art.filename)
+                    actual_sha = digest.hexdigest()
+                    if expected_sha and actual_sha != expected_sha:
+                        raise VerificationError(
+                            f"SHA-256 mismatch for {art.doc_id}: expected {expected_sha}, got {actual_sha}"
+                        )
+
+                    part_path.replace(dest)
+                except Exception:
+                    part_path.unlink(missing_ok=True)
+                    raise
+
+                if not expected_sha or local_src_sha:
+                    locks[art.doc_id] = LockEntry(
+                        doc_id=art.doc_id,
+                        pack_id=pack.id,
+                        relpath=str(dest.relative_to(corpus_root)),
+                        sha256=actual_sha,
+                        size_bytes=total_bytes,
+                    )
+                    locks_dirty = True
+
+                results.append(
+                    ArtifactStatus(
+                        doc_id=art.doc_id,
+                        pack_id=pack.id,
+                        path=dest,
+                        status="fetched",
+                        sha256=actual_sha,
+                        size_bytes=total_bytes,
+                        detail="Downloaded and verified",
+                    )
+                )
+    finally:
+        if locks_dirty:
+            save_lockfile(lock_path, locks)
+        if owns_client:
+            client.close()
+
+    return results
+
+
+def safe_extract_archive(
+    archive_path: Path,
+    dest_dir: Path,
+    *,
+    max_total_bytes: int = DEFAULT_MAX_ARCHIVE_BYTES,
+    max_files: int = DEFAULT_MAX_ARCHIVE_FILES,
+) -> list[Path]:
+    """Extract .zip or .tar(.gz/.zst/.bz2) rejecting path traversal, symlinks, and zip bombs."""
+    dest_resolved = dest_dir.resolve()
+    dest_resolved.mkdir(parents=True, exist_ok=True)
+    extracted: list[Path] = []
+    total_written = 0
+    file_count = 0
+
+    def _safe_target(member_name: str) -> Path:
+        if not member_name or member_name.startswith(("/", "\\")) or "\x00" in member_name:
+            raise VerificationError(f"Unsafe archive member path: {member_name!r}")
+        parts = Path(member_name).parts
+        if ".." in parts:
+            raise VerificationError(f"Archive path traversal rejected: {member_name!r}")
+        target = (dest_resolved / member_name).resolve()
+        if not target.is_relative_to(dest_resolved):
+            raise VerificationError(f"Archive member {member_name!r} escapes {dest_resolved}")
+        return target
+
+    name_lower = archive_path.name.lower()
+    if name_lower.endswith(".zip"):
+        with zipfile.ZipFile(archive_path, "r") as zf:
+            for info in zf.infolist():
+                if info.is_dir():
+                    continue
+                # Reject Unix symlinks encoded in external_attr (S_IFLNK = 0o120000)
+                unix_mode = (info.external_attr >> 16) & 0o170000
+                if unix_mode == 0o120000:
+                    raise VerificationError(f"Symlink rejected in zip archive: {info.filename!r}")
+                file_count += 1
+                if file_count > max_files:
+                    raise VerificationError(f"Archive exceeds max_files={max_files}")
+                target = _safe_target(info.filename)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                with zf.open(info, "r") as src, target.open("wb") as dst:
+                    while True:
+                        buf = src.read(STREAM_CHUNK_BYTES)
+                        if not buf:
+                            break
+                        total_written += len(buf)
+                        if total_written > max_total_bytes:
+                            target.unlink(missing_ok=True)
+                            raise VerificationError(
+                                f"Archive decompression exceeded max_total_bytes={max_total_bytes}"
+                            )
+                        dst.write(buf)
+                extracted.append(target)
+    elif ".tar" in name_lower or name_lower.endswith(".tgz"):
+        with tarfile.open(archive_path, "r:*") as tf:
+            for member in tf.getmembers():
+                if member.isdir():
+                    continue
+                if member.issym() or member.islnk() or member.ischr() or member.isblk() or member.isfifo():
+                    raise VerificationError(
+                        f"Special tar member (symlink/hardlink/device) rejected: {member.name!r}"
+                    )
+                if not member.isfile():
+                    raise VerificationError(f"Unsupported tar member type: {member.name!r}")
+                file_count += 1
+                if file_count > max_files:
+                    raise VerificationError(f"Archive exceeds max_files={max_files}")
+                target = _safe_target(member.name)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                src_io = tf.extractfile(member)
+                if src_io is None:
+                    continue
+                with src_io, target.open("wb") as dst:
+                    shutil.copyfileobj(src_io, dst, length=STREAM_CHUNK_BYTES)
+                total_written += target.stat().st_size
+                if total_written > max_total_bytes:
+                    target.unlink(missing_ok=True)
+                    raise VerificationError(
+                        f"Archive decompression exceeded max_total_bytes={max_total_bytes}"
+                    )
+                extracted.append(target)
+    else:
+        raise VerificationError(f"Unsupported archive format: {archive_path.name}")
+
+    return extracted

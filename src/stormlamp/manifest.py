@@ -1,0 +1,401 @@
+"""Manifest, Tier 0 binder card loader, and SHA-256 lockfile management."""
+
+from __future__ import annotations
+
+import json
+import re
+import tomllib
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Literal
+
+SAFE_ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,120}$")
+SAFE_FILENAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,180}$")
+SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+
+PackKind = Literal["binder", "pdf", "zim", "pmtiles", "custom_dir"]
+TrustLevel = Literal["curated_clinical", "official_agency", "community_zim", "user_local"]
+
+
+def validate_safe_slug(value: str, field_name: str = "id") -> str:
+    cleaned = value.strip()
+    if not SAFE_ID_RE.match(cleaned) or ".." in cleaned:
+        raise ValueError(f"Unsafe or malformed {field_name}: {value!r}")
+    return cleaned
+
+
+def validate_safe_filename(value: str) -> str:
+    cleaned = value.strip()
+    if (
+        not SAFE_FILENAME_RE.match(cleaned)
+        or ".." in cleaned
+        or "/" in cleaned
+        or "\\" in cleaned
+        or "\x00" in cleaned
+    ):
+        raise ValueError(f"Unsafe artifact filename: {value!r}")
+    return cleaned
+
+
+@dataclass(frozen=True, slots=True)
+class ManifestArtifact:
+    doc_id: str
+    filename: str
+    url: str
+    sha256: str = ""
+    title: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class ManifestPack:
+    id: str
+    title: str
+    tier: int
+    kind: PackKind
+    category: str
+    trust_level: TrustLevel
+    default_enabled: bool
+    estimated_size_mb: int
+    publisher: str
+    license: str
+    description: str
+    artifacts: tuple[ManifestArtifact, ...] = field(default_factory=tuple)
+
+    def target_subdir(self, corpus_root: Path) -> Path:
+        if self.kind in ("pdf", "custom_dir"):
+            return corpus_root / "pdfs" / self.id
+        if self.kind == "zim":
+            return corpus_root / "zims" / self.id
+        if self.kind == "pmtiles":
+            return corpus_root / "maps" / self.id
+        if self.kind == "binder":
+            return corpus_root / "binder"
+        raise ValueError(f"Unsupported pack kind: {self.kind}")
+
+
+@dataclass(frozen=True, slots=True)
+class CorpusManifest:
+    schema_version: int
+    profile_name: str
+    description: str
+    packs: tuple[ManifestPack, ...]
+
+    def get_pack(self, pack_id: str) -> ManifestPack:
+        for pack in self.packs:
+            if pack.id == pack_id:
+                return pack
+        raise KeyError(f"Unknown pack id {pack_id!r}")
+
+    def select_packs(
+        self,
+        *,
+        pack_ids: list[str] | None = None,
+        include_optional: bool = False,
+        kinds: set[str] | None = None,
+    ) -> list[ManifestPack]:
+        if pack_ids:
+            selected = [self.get_pack(pid) for pid in pack_ids]
+        elif include_optional:
+            selected = list(self.packs)
+        else:
+            selected = [p for p in self.packs if p.default_enabled]
+        if kinds is not None:
+            selected = [p for p in selected if p.kind in kinds]
+        return selected
+
+
+@dataclass(frozen=True, slots=True)
+class BinderModule:
+    id: str
+    label: str
+    tab: str
+    default_on: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class GoldenMinuteCard:
+    id: str
+    title: str
+    category: str
+    urgency: str
+    sources: tuple[str, ...]
+    summary: str
+    never_do: tuple[str, ...]
+    steps: tuple[str, ...]
+    code: str = ""
+    module: str = "core"
+    default_selected: bool = True
+    placement: str = "First-Aid Kit"
+    use_when: str = ""
+    first_action: str = ""
+    table_headers: tuple[str, ...] = ()
+    table_rows: tuple[tuple[str, ...], ...] = ()
+    fill_in_fields: tuple[str, ...] = ()
+    deeper_refs: tuple[str, ...] = ()
+    origin: str = "builtin"
+
+
+@dataclass(frozen=True, slots=True)
+class LockEntry:
+    doc_id: str
+    pack_id: str
+    relpath: str
+    sha256: str
+    size_bytes: int
+
+
+def load_manifest(path: Path) -> CorpusManifest:
+    raw = tomllib.loads(path.read_text(encoding="utf-8"))
+    schema_version = int(raw.get("schema_version", 1))
+    if schema_version != 1:
+        raise ValueError(f"Unsupported manifest schema_version={schema_version}")
+
+    seen_pack_ids: set[str] = set()
+    seen_doc_ids: set[str] = set()
+    packs: list[ManifestPack] = []
+
+    for p_raw in raw.get("packs", []):
+        pack_id = validate_safe_slug(str(p_raw["id"]), "pack.id")
+        if pack_id in seen_pack_ids:
+            raise ValueError(f"Duplicate pack id in manifest: {pack_id}")
+        seen_pack_ids.add(pack_id)
+
+        tier = int(p_raw["tier"])
+        if tier not in (0, 1, 2, 3):
+            raise ValueError(f"Invalid tier {tier} in pack {pack_id}")
+
+        kind_raw = str(p_raw["kind"])
+        if kind_raw not in {"binder", "pdf", "zim", "pmtiles", "custom_dir"}:
+            raise ValueError(f"Invalid kind {kind_raw!r} in pack {pack_id}")
+        kind: PackKind = kind_raw  # type: ignore[assignment]
+
+        trust_raw = str(p_raw["trust_level"])
+        if trust_raw not in {"curated_clinical", "official_agency", "community_zim", "user_local"}:
+            raise ValueError(f"Invalid trust_level {trust_raw!r} in pack {pack_id}")
+        trust: TrustLevel = trust_raw  # type: ignore[assignment]
+
+        artifacts: list[ManifestArtifact] = []
+        for a_raw in p_raw.get("artifacts", []):
+            doc_id = validate_safe_slug(str(a_raw["doc_id"]), "artifact.doc_id")
+            if doc_id in seen_doc_ids:
+                raise ValueError(f"Duplicate artifact doc_id in manifest: {doc_id}")
+            seen_doc_ids.add(doc_id)
+
+            filename = validate_safe_filename(str(a_raw["filename"]))
+            sha = str(a_raw.get("sha256", "")).strip().lower()
+            if sha and not SHA256_RE.match(sha):
+                raise ValueError(f"Invalid sha256 digest for {doc_id}: {sha!r}")
+
+            artifacts.append(
+                ManifestArtifact(
+                    doc_id=doc_id,
+                    filename=filename,
+                    url=str(a_raw["url"]).strip(),
+                    sha256=sha,
+                    title=str(a_raw.get("title") or doc_id).strip(),
+                )
+            )
+
+        packs.append(
+            ManifestPack(
+                id=pack_id,
+                title=str(p_raw["title"]).strip(),
+                tier=tier,
+                kind=kind,
+                category=str(p_raw["category"]).strip(),
+                trust_level=trust,
+                default_enabled=bool(p_raw.get("default_enabled", True)),
+                estimated_size_mb=int(p_raw.get("estimated_size_mb", 0)),
+                publisher=str(p_raw.get("publisher", "")).strip(),
+                license=str(p_raw.get("license", "")).strip(),
+                description=str(p_raw.get("description", "")).strip(),
+                artifacts=tuple(artifacts),
+            )
+        )
+
+    return CorpusManifest(
+        schema_version=schema_version,
+        profile_name=str(raw.get("profile_name", "core")),
+        description=str(raw.get("description", "")),
+        packs=tuple(packs),
+    )
+
+
+def _parse_single_card(
+    c_raw: dict[str, object],
+    *,
+    origin: str,
+    default_mod_on: dict[str, bool],
+) -> GoldenMinuteCard:
+    cid = validate_safe_slug(str(c_raw["id"]), "card.id")
+    module = validate_safe_slug(str(c_raw.get("module") or "core"), "card.module")
+    default_sel_raw = c_raw.get("default_selected")
+    default_sel = (
+        bool(default_sel_raw)
+        if default_sel_raw is not None
+        else default_mod_on.get(module, origin == "household")
+    )
+    raw_headers = c_raw.get("table_headers")
+    headers = (
+        tuple(str(h) for h in raw_headers) if isinstance(raw_headers, list) else ()
+    )
+    raw_rows = c_raw.get("table_rows")
+    rows: list[tuple[str, ...]] = []
+    if isinstance(raw_rows, list):
+        for r in raw_rows:
+            if isinstance(r, list):
+                rows.append(tuple(str(cell) for cell in r))
+    raw_sources = c_raw.get("sources")
+    sources = tuple(str(s) for s in raw_sources) if isinstance(raw_sources, list) else ()
+    raw_never = c_raw.get("never_do")
+    never_do = tuple(str(x) for x in raw_never) if isinstance(raw_never, list) else ()
+    raw_steps = c_raw.get("steps")
+    steps = tuple(str(x) for x in raw_steps) if isinstance(raw_steps, list) else ()
+    raw_fill = c_raw.get("fill_in_fields")
+    fill_in = tuple(str(f) for f in raw_fill) if isinstance(raw_fill, list) else ()
+    raw_deeper = c_raw.get("deeper_refs")
+    deeper = tuple(str(d) for d in raw_deeper) if isinstance(raw_deeper, list) else ()
+    summary = str(c_raw.get("summary") or "").strip()
+    use_when = str(c_raw.get("use_when") or summary).strip()
+    first_action = str(c_raw.get("first_action") or (steps[0] if steps else summary)).strip()
+
+    return GoldenMinuteCard(
+        id=cid,
+        title=str(c_raw["title"]).strip(),
+        category=str(c_raw.get("category") or "general").strip(),
+        urgency=str(c_raw.get("urgency") or "immediate").strip(),
+        sources=sources,
+        summary=summary,
+        never_do=never_do,
+        steps=steps,
+        code=str(c_raw.get("code") or cid[:4].upper()).strip(),
+        module=module,
+        default_selected=default_sel,
+        placement=str(c_raw.get("placement") or "First-Aid Kit").strip(),
+        use_when=use_when,
+        first_action=first_action,
+        table_headers=headers,
+        table_rows=tuple(rows),
+        fill_in_fields=fill_in,
+        deeper_refs=deeper,
+        origin=origin,
+    )
+
+
+def load_binder_modules_and_cards(
+    binder_dir: Path,
+    *,
+    custom_binder_dir: Path | None = None,
+) -> tuple[list[BinderModule], list[GoldenMinuteCard]]:
+    cards_file = binder_dir / "cards.toml"
+    if not cards_file.is_file():
+        return ([], [])
+    raw = tomllib.loads(cards_file.read_text(encoding="utf-8"))
+    modules: list[BinderModule] = []
+    default_mod_on: dict[str, bool] = {}
+    for m_raw in raw.get("modules", []):
+        mid = validate_safe_slug(str(m_raw["id"]), "module.id")
+        def_on = bool(m_raw.get("default_on", False))
+        default_mod_on[mid] = def_on
+        modules.append(
+            BinderModule(
+                id=mid,
+                label=str(m_raw["label"]).strip(),
+                tab=str(m_raw.get("tab") or mid[:2].upper()).strip(),
+                default_on=def_on,
+            )
+        )
+
+    seen_ids: set[str] = set()
+    cards: list[GoldenMinuteCard] = []
+    for c_raw in raw.get("cards", []):
+        card = _parse_single_card(c_raw, origin="builtin", default_mod_on=default_mod_on)
+        if card.id in seen_ids:
+            raise ValueError(f"Duplicate binder card id: {card.id!r}")
+        seen_ids.add(card.id)
+        cards.append(card)
+
+    if custom_binder_dir is not None:
+        custom_file = custom_binder_dir / "custom_cards.toml"
+        if custom_file.is_file():
+            custom_raw = tomllib.loads(custom_file.read_text(encoding="utf-8"))
+            custom_cards: list[GoldenMinuteCard] = []
+            for c_raw in custom_raw.get("cards", []):
+                c_copy = dict(c_raw)
+                c_copy.setdefault("module", "local")
+                c_copy.setdefault("code", "LOC")
+                card = _parse_single_card(
+                    c_copy, origin="household", default_mod_on={"local": True}
+                )
+                if not card.id.startswith("local-"):
+                    raise ValueError(
+                        f"Custom household card id {card.id!r} in {custom_file} must start with 'local-'"
+                    )
+                if card.id in seen_ids:
+                    raise ValueError(f"Duplicate custom binder card id: {card.id!r}")
+                seen_ids.add(card.id)
+                custom_cards.append(card)
+            if custom_cards:
+                modules.insert(
+                    0,
+                    BinderModule(
+                        id="local",
+                        label="My Household Custom Cards",
+                        tab="X ✎",
+                        default_on=True,
+                    ),
+                )
+                cards = [*custom_cards, *cards]
+
+    if not modules and cards:
+        modules.append(
+            BinderModule(id="core", label="Core Emergency Cards", tab="C ●", default_on=True)
+        )
+    return (modules, cards)
+
+
+def load_golden_minute_cards(
+    binder_dir: Path,
+    *,
+    custom_binder_dir: Path | None = None,
+) -> list[GoldenMinuteCard]:
+    _, cards = load_binder_modules_and_cards(binder_dir, custom_binder_dir=custom_binder_dir)
+    return cards
+
+
+def load_lockfile(lockfile_path: Path) -> dict[str, LockEntry]:
+    if not lockfile_path.is_file():
+        return {}
+    raw = json.loads(lockfile_path.read_text(encoding="utf-8"))
+    entries: dict[str, LockEntry] = {}
+    for doc_id, item in raw.get("artifacts", {}).items():
+        sha = str(item["sha256"]).lower()
+        if not SHA256_RE.match(sha):
+            raise ValueError(f"Corrupt lockfile sha256 for {doc_id}: {sha!r}")
+        entries[doc_id] = LockEntry(
+            doc_id=doc_id,
+            pack_id=str(item["pack_id"]),
+            relpath=str(item["relpath"]),
+            sha256=sha,
+            size_bytes=int(item["size_bytes"]),
+        )
+    return entries
+
+
+def save_lockfile(lockfile_path: Path, entries: dict[str, LockEntry]) -> None:
+    lockfile_path.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "schema_version": 1,
+        "artifacts": {
+            doc_id: {
+                "pack_id": entry.pack_id,
+                "relpath": entry.relpath,
+                "sha256": entry.sha256,
+                "size_bytes": entry.size_bytes,
+            }
+            for doc_id, entry in sorted(entries.items())
+        },
+    }
+    tmp_path = lockfile_path.with_suffix(".json.tmp")
+    tmp_path.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    tmp_path.replace(lockfile_path)

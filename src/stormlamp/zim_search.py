@@ -1,0 +1,473 @@
+"""Direct Tier 2 `.zim` lookup via `python-libzim` (never dumped into vector DBs)."""
+
+from __future__ import annotations
+
+import re
+import urllib.parse
+import uuid
+import xml.etree.ElementTree as ET
+from dataclasses import dataclass
+from html.parser import HTMLParser
+from pathlib import Path
+from typing import Protocol
+
+SCRIPT_STYLE_RE = re.compile(r"<(script|style|noscript)\b[^>]*>.*?</\1>", re.IGNORECASE | re.DOTALL)
+BARE_NON_TAG_LT_RE = re.compile(r"<(?![A-Za-z/!?])")
+HTML_TAG_PROBE_RE = re.compile(r"</?[A-Za-z][A-Za-z0-9:-]*(?:\s[^<>]*)?>")
+XAPIAN_UNSAFE_CHARS_RE = re.compile(r'["()\[\]{}^~*\\]+')
+
+
+@dataclass(frozen=True, slots=True)
+class ZimHit:
+    zim_id: str
+    zim_filename: str
+    entry_path: str
+    title: str
+    snippet: str
+    kiwix_url: str
+    score: float
+
+
+@dataclass(frozen=True, slots=True)
+class ZimArticle:
+    zim_id: str
+    zim_filename: str
+    entry_path: str
+    title: str
+    markdown_text: str
+    kiwix_url: str
+
+
+class ZimArchiveBackend(Protocol):
+    """Protocol allowing real `python-libzim` archives and deterministic test doubles."""
+
+    @property
+    def zim_id(self) -> str: ...
+
+    @property
+    def filename(self) -> str: ...
+
+    def search(self, query: str, limit: int = 5) -> list[tuple[str, str, float]]: ...
+
+    def read_entry(self, entry_path: str) -> tuple[str, str]: ...
+
+
+class _HTMLToMarkdownExtractor(HTMLParser):
+    """Lightweight offline HTML -> clean text/table extractor for ZIM entries."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self._chunks: list[str] = []
+        self._in_cell = False
+        self._current_row: list[str] = []
+        self._cell_buf: list[str] = []
+        self._table_rows_emitted = 0
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        _ = attrs
+        t = tag.lower()
+        if t in ("h1", "h2", "h3", "h4"):
+            self._chunks.append("\n\n## ")
+        elif t in ("p", "div", "section", "article", "br"):
+            self._chunks.append("\n")
+        elif t == "li":
+            self._chunks.append("\n- ")
+        elif t == "table":
+            self._table_rows_emitted = 0
+            self._chunks.append("\n")
+        elif t == "tr":
+            self._current_row = []
+        elif t in ("td", "th"):
+            self._in_cell = True
+            self._cell_buf = []
+
+    def handle_endtag(self, tag: str) -> None:
+        t = tag.lower()
+        if t in ("td", "th") and self._in_cell:
+            cell_txt = " ".join("".join(self._cell_buf).split()).replace("|", r"\|")
+            self._current_row.append(cell_txt)
+            self._in_cell = False
+            self._cell_buf = []
+        elif t == "tr" and self._current_row:
+            if any(self._current_row):
+                self._chunks.append("\n| " + " | ".join(self._current_row) + " |")
+                if self._table_rows_emitted == 0:
+                    sep = " | ".join(["---"] * len(self._current_row))
+                    self._chunks.append(f"\n| {sep} |")
+                self._table_rows_emitted += 1
+            self._current_row = []
+        elif t in ("h1", "h2", "h3", "h4", "p", "table", "ul", "ol"):
+            self._chunks.append("\n")
+
+    def handle_data(self, data: str) -> None:
+        if self._in_cell:
+            self._cell_buf.append(data)
+        else:
+            self._chunks.append(data)
+
+    def get_markdown(self) -> str:
+        raw = "".join(self._chunks)
+        lines = [" ".join(line.split()) if not line.startswith("| ") else line for line in raw.splitlines()]
+        cleaned: list[str] = []
+        blank_streak = 0
+        for ln in lines:
+            if not ln.strip():
+                blank_streak += 1
+                if blank_streak <= 1:
+                    cleaned.append("")
+            else:
+                blank_streak = 0
+                cleaned.append(ln)
+        return "\n".join(cleaned).strip()
+
+
+def html_to_clean_markdown(raw_html: str, max_chars: int = 12_000) -> str:
+    stripped = SCRIPT_STYLE_RE.sub(" ", raw_html)
+    safe_input = BARE_NON_TAG_LT_RE.sub("&lt;", stripped)
+    parser = _HTMLToMarkdownExtractor()
+    parser.feed(safe_input)
+    parser.close()
+    md = parser.get_markdown()
+    if len(md) > max_chars:
+        return md[:max_chars].rsplit(" ", 1)[0] + " ... [truncated]"
+    return md
+
+
+def build_kiwix_url(public_base_url: str, zim_filename: str, entry_path: str) -> str:
+    stem = zim_filename[:-4] if zim_filename.lower().endswith(".zim") else zim_filename
+    clean_path = entry_path.lstrip("/")
+    quoted_path = urllib.parse.quote(clean_path, safe="/:@-._~")
+    return f"{public_base_url.rstrip('/')}/kiwix/content/{urllib.parse.quote(stem)}/{quoted_path}"
+
+
+NON_ARTICLE_MIMETYPE_PREFIXES = (
+    "image/",
+    "audio/",
+    "video/",
+    "font/",
+    "text/css",
+    "text/javascript",
+    "application/javascript",
+    "application/x-javascript",
+    "application/octet-stream",
+)
+
+
+def _extract_result_paths(result_set: object, offset: int, count: int) -> list[str]:
+    """Extract entry paths across both `libzim>=4` (`get_results` -> `SearchResult`/str) and 3.x."""
+    getter = getattr(result_set, "get_results", None) or getattr(result_set, "getResults", None)
+    if getter is None or count <= 0:
+        return []
+    paths: list[str] = []
+    for item in getter(offset, count):
+        path_attr = getattr(item, "path", None)
+        paths.append(str(path_attr) if path_attr is not None else str(item))
+    return paths
+
+
+def _is_readable_article_mimetype(mimetype: str) -> bool:
+    low = mimetype.strip().lower()
+    if not low:
+        return True
+    return not any(low.startswith(prefix) for prefix in NON_ARTICLE_MIMETYPE_PREFIXES)
+
+
+class LibzimArchiveAdapter:
+    """Native `python-libzim` wrapper querying embedded Xapian full-text + title indexes."""
+
+    def __init__(self, zim_path: Path) -> None:
+        try:
+            from libzim import Archive
+        except ImportError:
+            from libzim.archive import Archive
+        from libzim.search import Query, Searcher
+        from libzim.suggestion import SuggestionSearcher
+
+        self._path = zim_path
+        self._zim_id = zim_path.stem
+        self._archive = Archive(str(zim_path))
+        self._query_cls = Query
+        self._searcher_cls = Searcher
+        self._suggest_cls = SuggestionSearcher
+
+    @property
+    def zim_id(self) -> str:
+        return self._zim_id
+
+    @property
+    def filename(self) -> str:
+        return self._path.name
+
+    def _resolve_readable_entry(self, path: str) -> tuple[str, str] | None:
+        try:
+            entry = self._archive.get_entry_by_path(path.lstrip("/"))
+            if entry.is_redirect:
+                entry = entry.get_redirect_entry()
+            item = entry.get_item()
+            mime = str(getattr(item, "mimetype", "text/html") or "text/html")
+            if not _is_readable_article_mimetype(mime):
+                return None
+            return entry.path, entry.title or entry.path
+        except Exception:
+            return None
+
+    def search(self, query: str, limit: int = 5) -> list[tuple[str, str, float]]:
+        from stormlamp.search import expand_query_tokens
+
+        hits: list[tuple[str, str, float]] = []
+        seen_paths: set[str] = set()
+        fetch_window = max(limit * 3, 12)
+        core_tokens, extra_tokens = expand_query_tokens(query)
+        clean_q = " ".join(XAPIAN_UNSAFE_CHARS_RE.sub(" ", query).split())
+
+        if getattr(self._archive, "has_fulltext_index", False):
+            # Stage 1: Exact / multi-word OP_AND queries (`libzim` Query.set_query uses OP_AND
+            # and does NOT enable Xapian FLAG_BOOLEAN, so literal "OR" fails as a required word).
+            candidate_queries: list[tuple[str, float]] = []
+            if clean_q:
+                candidate_queries.append((clean_q, 1.0))
+            if len(core_tokens) >= 2:
+                core_phrase = " ".join(core_tokens[:5])
+                if core_phrase.lower() != clean_q.lower():
+                    candidate_queries.append((core_phrase, 0.95))
+            if len(extra_tokens) >= 2:
+                candidate_queries.append((" ".join(extra_tokens[:2]), 0.90))
+            elif len(core_tokens) == 1 and core_tokens[0].lower() != clean_q.lower():
+                candidate_queries.append((core_tokens[0], 0.92))
+
+            searcher = self._searcher_cls(self._archive)
+            for q_text, weight in candidate_queries:
+                if len(hits) >= limit:
+                    break
+                try:
+                    q_inst = self._query_cls()
+                    q_ret = q_inst.set_query(q_text)
+                    q_obj = q_ret if q_ret is not None else q_inst
+                    raw_paths = _extract_result_paths(searcher.search(q_obj), 0, fetch_window)
+                except Exception:
+                    continue
+                for rank, path in enumerate(raw_paths):
+                    resolved = self._resolve_readable_entry(path)
+                    if resolved is None:
+                        continue
+                    epath, etitle = resolved
+                    if epath in seen_paths:
+                        continue
+                    seen_paths.add(epath)
+                    hits.append((epath, etitle, weight / (rank + 1)))
+                    if len(hits) >= limit:
+                        break
+
+            # Stage 2: Multi-term coordination across individual synonym + core keyword postings
+            # so natural-language chat questions match ZIM article bodies even when not all words appear.
+            if len(hits) < limit:
+                coord_terms: list[tuple[str, float]] = []
+                seen_terms: set[str] = set()
+                for tok in extra_tokens[:6]:
+                    if len(tok) >= 3 and tok not in seen_terms:
+                        seen_terms.add(tok)
+                        coord_terms.append((tok, 0.45))
+                for tok in core_tokens[:8]:
+                    if len(tok) >= 3 and tok not in seen_terms:
+                        seen_terms.add(tok)
+                        coord_terms.append((tok, 0.45 if len(tok) >= 4 else 0.30))
+
+                coord_scores: dict[str, float] = {}
+                coord_titles: dict[str, str] = {}
+                for tok, tok_weight in coord_terms:
+                    try:
+                        q_inst = self._query_cls()
+                        q_ret = q_inst.set_query(tok)
+                        q_obj = q_ret if q_ret is not None else q_inst
+                        raw_paths = _extract_result_paths(searcher.search(q_obj), 0, fetch_window)
+                    except Exception:
+                        continue
+                    for rank, path in enumerate(raw_paths):
+                        resolved = self._resolve_readable_entry(path)
+                        if resolved is None:
+                            continue
+                        epath, etitle = resolved
+                        if epath in seen_paths:
+                            continue
+                        coord_scores[epath] = coord_scores.get(epath, 0.0) + tok_weight / (rank + 2)
+                        coord_titles[epath] = etitle
+
+                for epath, cscore in sorted(coord_scores.items(), key=lambda kv: (-kv[1], kv[0])):
+                    if len(hits) >= limit:
+                        break
+                    seen_paths.add(epath)
+                    hits.append((epath, coord_titles[epath], min(0.88, round(cscore, 6))))
+
+        if len(hits) < limit and getattr(self._archive, "has_title_index", True):
+            suggest_terms = [clean_q or query.strip()]
+            for tok in [*extra_tokens[:3], *core_tokens[:3]]:
+                if tok and tok not in suggest_terms:
+                    suggest_terms.append(tok)
+            for s_idx, s_term in enumerate(suggest_terms):
+                if len(hits) >= limit or not s_term:
+                    break
+                try:
+                    sug = self._suggest_cls(self._archive).suggest(s_term)
+                    sug_paths = _extract_result_paths(sug, 0, fetch_window)
+                except Exception:
+                    sug_paths = []
+                s_weight = 0.5 if s_idx == 0 else 0.35
+                for rank, path in enumerate(sug_paths):
+                    resolved = self._resolve_readable_entry(path)
+                    if resolved is None:
+                        continue
+                    epath, etitle = resolved
+                    if epath in seen_paths:
+                        continue
+                    seen_paths.add(epath)
+                    hits.append((epath, etitle, s_weight / (rank + 1)))
+                    if len(hits) >= limit:
+                        break
+
+        return hits[:limit]
+
+    def read_entry(self, entry_path: str) -> tuple[str, str]:
+        clean = entry_path.lstrip("/")
+        entry = self._archive.get_entry_by_path(clean)
+        if entry.is_redirect:
+            entry = entry.get_redirect_entry()
+        item = entry.get_item()
+        mime = str(getattr(item, "mimetype", "text/html") or "text/html").lower()
+        if not (mime.startswith("text/") or "html" in mime or "xml" in mime or "json" in mime):
+            title = entry.title or clean
+            return title, f"[Embedded {mime} resource: {title}]"
+        raw_bytes = bytes(item.content)
+        raw_html = raw_bytes.decode("utf-8", errors="replace")
+        return entry.title or clean, html_to_clean_markdown(raw_html)
+
+
+class ZimCorpusManager:
+    """Discovers `.zim` files under `zims/` and serves native Xapian searches."""
+
+    def __init__(
+        self,
+        zims_dir: Path,
+        *,
+        public_base_url: str,
+        injected_archives: list[ZimArchiveBackend] | None = None,
+    ) -> None:
+        self._zims_dir = zims_dir
+        self._public_base_url = public_base_url.rstrip("/")
+        self._injected = injected_archives is not None
+        self._archives: dict[str, ZimArchiveBackend] = {}
+        self._discovered_files: dict[Path, LibzimArchiveAdapter] = {}
+
+        if injected_archives is not None:
+            for arch in injected_archives:
+                self._archives[arch.zim_id] = arch
+        else:
+            self._discover()
+
+    def _discover(self) -> None:
+        if self._injected:
+            return
+        if not self._zims_dir.is_dir():
+            self._discovered_files.clear()
+            self._archives.clear()
+            return
+        try:
+            import libzim  # noqa: F401
+        except ImportError:
+            return
+        current_files = [p for p in sorted(self._zims_dir.rglob("*.zim")) if not p.name.startswith(".")]
+        current_set = set(current_files)
+        for gone in [p for p in self._discovered_files if p not in current_set]:
+            old = self._discovered_files.pop(gone)
+            if self._archives.get(old.zim_id) is old:
+                self._archives.pop(old.zim_id, None)
+        for zim_file in current_files:
+            if zim_file in self._discovered_files:
+                continue
+            try:
+                adapter = LibzimArchiveAdapter(zim_file)
+                self._discovered_files[zim_file] = adapter
+                self._archives[adapter.zim_id] = adapter
+            except Exception:
+                continue
+
+    @property
+    def archive_ids(self) -> list[str]:
+        self._discover()
+        return sorted(self._archives.keys())
+
+    def search_all(self, query: str, *, limit: int = 5) -> list[ZimHit]:
+        self._discover()
+        if not query.strip() or not self._archives:
+            return []
+        collected: list[ZimHit] = []
+        per_archive = max(2, limit)
+        for zim_id, arch in sorted(self._archives.items()):
+            for entry_path, title, score in arch.search(query, limit=per_archive):
+                try:
+                    _, raw_text = arch.read_entry(entry_path)
+                    md_text = (
+                        html_to_clean_markdown(raw_text) if HTML_TAG_PROBE_RE.search(raw_text) else raw_text
+                    )
+                except Exception:
+                    md_text = ""
+                snippet = " ".join(md_text.split())[:360]
+                collected.append(
+                    ZimHit(
+                        zim_id=zim_id,
+                        zim_filename=arch.filename,
+                        entry_path=entry_path,
+                        title=title,
+                        snippet=snippet,
+                        kiwix_url=build_kiwix_url(self._public_base_url, arch.filename, entry_path),
+                        score=score,
+                    )
+                )
+        collected.sort(key=lambda h: (-h.score, h.zim_id, h.entry_path))
+        return collected[:limit]
+
+    def read_article(self, zim_id: str, entry_path: str) -> ZimArticle:
+        self._discover()
+        arch = self._archives.get(zim_id)
+        if arch is None:
+            raise KeyError(f"Unknown or unavailable ZIM archive {zim_id!r}")
+        title, raw_text = arch.read_entry(entry_path)
+        md = html_to_clean_markdown(raw_text) if HTML_TAG_PROBE_RE.search(raw_text) else raw_text
+        return ZimArticle(
+            zim_id=zim_id,
+            zim_filename=arch.filename,
+            entry_path=entry_path,
+            title=title,
+            markdown_text=md,
+            kiwix_url=build_kiwix_url(self._public_base_url, arch.filename, entry_path),
+        )
+
+
+def _extract_zim_uuid(zim_file: Path, rel_str: str) -> str:
+    """Read the 16-byte ZIM v4 header UUID (bytes 32..48) or derive deterministic UUIDv5."""
+    try:
+        with zim_file.open("rb") as fh:
+            header = fh.read(48)
+        if len(header) >= 48 and header.startswith(b"ZIM\x04"):
+            return str(uuid.UUID(bytes=header[32:48]))
+    except OSError:
+        pass
+    return str(uuid.uuid5(uuid.NAMESPACE_URL, f"stormlamp:{rel_str}"))
+
+
+def write_kiwix_library_xml(zims_dir: Path) -> Path:
+    """Generate `zims/library.xml` incrementally from all present `.zim` files for `kiwix-serve`."""
+    zims_dir.mkdir(parents=True, exist_ok=True)
+    root = ET.Element("library", version="20110515")
+    for zim_file in sorted(zims_dir.rglob("*.zim")):
+        if zim_file.name.startswith("."):
+            continue
+        rel = zim_file.resolve().relative_to(zims_dir.resolve())
+        book_id = _extract_zim_uuid(zim_file, str(rel))
+        ET.SubElement(root, "book", id=book_id, path=str(rel))
+    out_path = zims_dir / "library.xml"
+    tmp_path = zims_dir / ".library.xml.tmp"
+    tree = ET.ElementTree(root)
+    ET.indent(tree, space="  ")
+    tree.write(tmp_path, encoding="utf-8", xml_declaration=True)
+    tmp_path.replace(out_path)
+    return out_path

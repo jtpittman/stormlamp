@@ -1,0 +1,18 @@
+# Linux host-network overlay for llm-gateway when the local LLM binds strictly to 127.0.0.1
+# (default systemd Ollama / llama.cpp) or host UFW drops Docker bridge-to-host connections.
+# Binds llm-gateway strictly to ${STORMLAMP_INTERNAL_GATEWAY} (172.31.240.1), never 0.0.0.0.
+# Usage: docker compose -f compose.yaml -f compose.linux-hostnet.yaml up -d
+services:
+  llm-gateway:
+    network_mode: host
+    networks: !reset []
+    extra_hosts: !reset []
+    environment:
+      LLM_GATEWAY_BIND: "${STORMLAMP_INTERNAL_GATEWAY:-172.31.240.1}"
+      UPSTREAM_LLM_ORIGIN: "${UPSTREAM_LLM_ORIGIN:-http://${UPSTREAM_LLM_HOST:-127.0.0.1}:${UPSTREAM_LLM_PORT:-11434}}"
+      FALLBACK_LLM_ORIGIN: "${FALLBACK_LLM_ORIGIN:-http://${FALLBACK_LLM_HOST:-127.0.0.1}:${FALLBACK_LLM_PORT:-11434}}"
+
+  tool-server:
+    environment:
+      OPENAI_BASE_URL: "http://${STORMLAMP_INTERNAL_GATEWAY:-172.31.240.1}:${INTERNAL_LLM_GATEWAY_PORT:-28001}/v1"
+      FALLBACK_OPENAI_BASE_URL: "${CONTAINER_FALLBACK_OPENAI_BASE_URL:-http://${STORMLAMP_INTERNAL_GATEWAY:-172.31.240.1}:${INTERNAL_FALLBACK_GATEWAY_PORT:-28002}/v1}"

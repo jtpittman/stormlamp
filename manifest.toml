@@ -1,0 +1,616 @@
+schema_version = 1
+profile_name = "core-clinical-survival"
+description = "Additive offline disaster, austere emergency medical/obstetric, and grid-down reference corpus (~28-38 GB core; optional massive expansions disabled by default)."
+
+# ==============================================================================
+# TIER 0: Zero-Watt Physical / Instant Static "Golden Minute" Action Binder
+# ==============================================================================
+
+[[packs]]
+id = "tier0_golden_minute_binder"
+title = "Golden Minute Emergency Checklists & Off-Grid Power Binder"
+tier = 0
+kind = "binder"
+category = "obstetrics"
+trust_level = "curated_clinical"
+default_enabled = true
+estimated_size_mb = 2
+publisher = "Stormlamp (synthesized from AAP/WHO HBB, MSF EONC, CoTCCC/JTS, CDC/WHO)"
+license = "MIT / Public-Health Procedural Summary"
+description = "Zero-watt printable HTML/SVG laminated cards + instant plain-HTTP :8081 quick-reference cards."
+
+[[packs.artifacts]]
+doc_id = "golden-minute-binder"
+filename = "golden-minute-binder.html"
+url = "local://binder/golden-minute-binder.html"
+sha256 = ""
+
+# ==============================================================================
+# TIER 1: Illustrated Clinical, Obstetric, Prolonged Casualty & Grid-Down PDFs
+# Indexed with table-preserving Markdown + 200-DPI WebP page diagrams
+# ==============================================================================
+
+[[packs]]
+id = "tier1_obstetrics_midwifery"
+title = "Emergency Obstetrics, Midwifery & Newborn Resuscitation Manuals"
+tier = 1
+kind = "pdf"
+category = "obstetrics"
+trust_level = "curated_clinical"
+default_enabled = true
+estimated_size_mb = 340
+publisher = "MSF / Hesperian Health Guides / AAP-WHO / US Navy Brookside / WHO"
+license = "Free personal offline clinical reference (MSF Medical Guidelines / Hesperian Non-Commercial / WHO CC BY-NC-SA 3.0 IGO / US Gov Public Domain)"
+description = "Step-by-step childbirth, shoulder dystocia, PPH, breech, cord prolapse, eclampsia, and newborn resuscitation manuals with intact hand-placement drawings."
+
+[[packs.artifacts]]
+doc_id = "msf-eonc"
+title = "MSF Essential Obstetric and Newborn Care (EONC)"
+filename = "msf-essential-obstetric-and-newborn-care.pdf"
+url = "https://medicalguidelines.msf.org/sites/default/files/pdf/guideline-449-en.pdf"
+sha256 = ""
+
+[[packs.artifacts]]
+doc_id = "hesperian-midwives"
+title = "Hesperian — A Book for Midwives"
+filename = "hesperian-a-book-for-midwives.pdf"
+url = "https://archive.org/download/ABookForMidwives/26.SusanKlien-ABookForMidwives.pdf"
+sha256 = ""
+
+[[packs.artifacts]]
+doc_id = "hesperian-wwhnd"
+title = "Hesperian — Where Women Have No Doctor"
+filename = "hesperian-where-women-have-no-doctor.pdf"
+url = "https://archive.org/download/where-women-have-no-doctor-11zon/Where%20women%20have%20no%20doctor_11zon.pdf"
+sha256 = ""
+
+[[packs.artifacts]]
+doc_id = "aap-who-hbb-2e"
+title = "AAP / WHO Helping Babies Breathe (2nd Ed.) Implementation & Action Guide"
+filename = "helping-babies-breathe-2nd-ed-provider-guide.pdf"
+url = "https://downloads.aap.org/AAP/PDF/hbs_2ndedition_implementation_reformat.pdf"
+sha256 = ""
+
+[[packs.artifacts]]
+doc_id = "dod-sof-medical-obgyn"
+title = "US DoD Special Operations Forces Medical Handbook (Isolated OB/GYN & Austere Care)"
+filename = "us-dod-sof-medical-handbook-isolated-obgyn.pdf"
+url = "https://archive.org/download/SOFMH2001/SOFMH2001.pdf"
+sha256 = ""
+
+[[packs.artifacts]]
+doc_id = "who-impac-pregnancy"
+title = "WHO Managing Complications in Pregnancy and Childbirth (IMPAC)"
+filename = "who-managing-complications-in-pregnancy-and-childbirth-2e.pdf"
+url = "https://archive.org/download/sochara.9158.managingcomplica0000unse/sochara.9158.managingcomplica0000unse.pdf"
+sha256 = ""
+
+[[packs]]
+id = "tier1_prolonged_casualty_trauma"
+title = "US DoD Joint Trauma System (JTS) Prolonged Casualty Care & Trauma CPGs"
+tier = 1
+kind = "pdf"
+category = "trauma_pcc"
+trust_level = "curated_clinical"
+default_enabled = true
+estimated_size_mb = 180
+publisher = "US DoD Joint Trauma System (JTS) / CoTCCC"
+license = "US Government Public Domain"
+description = "Critical clinical practice guidelines when EMS/MEDEVAC will not arrive for hours or days: tourniquet conversion, crush syndrome, austere burns, and prolonged field care."
+
+[[packs.artifacts]]
+doc_id = "jts-pcc-cpg-91"
+title = "JTS Prolonged Casualty Care (PCC) Guidelines (CPG ID: 91)"
+filename = "jts-prolonged-casualty-care-cpg-91.pdf"
+url = "https://jts.health.mil/assets/docs/cpgs/Prolonged_Casualty_Care_Guidelines_21_Dec_2021_ID91v1.1.pdf"
+sha256 = ""
+
+[[packs.artifacts]]
+doc_id = "jts-burn-care"
+title = "JTS Burn Care Clinical Practice Guideline"
+filename = "jts-burn-care-cpg.pdf"
+url = "https://jts.health.mil/assets/docs/cpgs/Burn_Care_CPG_10_June_2025_ID12_v1.3.pdf"
+sha256 = ""
+
+[[packs.artifacts]]
+doc_id = "jts-crush-syndrome"
+title = "JTS Crush Syndrome — Prolonged Field Care CPG"
+filename = "jts-crush-syndrome-pfc-cpg.pdf"
+url = "https://jts.health.mil/assets/docs/cpgs/Crush_Syndrome_PFC_28_Dec_2016_ID58.pdf"
+sha256 = ""
+
+[[packs.artifacts]]
+doc_id = "jts-austere-resuscitative"
+title = "JTS Austere Resuscitative and Surgical Care (ARSC) CPG"
+filename = "jts-austere-resuscitative-surgical-care-cpg.pdf"
+url = "https://jts.health.mil/assets/docs/cpgs/Austere_Resuscitative_Surgical_Care_30_Oct_2019_ID76.pdf"
+sha256 = ""
+
+[[packs]]
+id = "tier1_clinical_pharmacology_peds_dental"
+title = "Austere Clinical Diagnosis, Essential Drugs (mg/kg), Pediatrics & Dental"
+tier = 1
+kind = "pdf"
+category = "pharmacology_peds"
+trust_level = "curated_clinical"
+default_enabled = true
+estimated_size_mb = 420
+publisher = "MSF / WHO / Hesperian / US Public Health Service"
+license = "Free personal offline clinical reference / US Gov Public Domain"
+description = "Exact adult and pediatric mg/kg drug dosing tables, antibiotic substitutions, pediatric hospital care, maritime isolated medical care, and emergency dental care."
+
+[[packs.artifacts]]
+doc_id = "msf-clinical-guidelines"
+title = "MSF Clinical Guidelines — Diagnosis and Treatment Manual"
+filename = "msf-clinical-guidelines-diagnosis-and-treatment.pdf"
+url = "https://medicalguidelines.msf.org/sites/default/files/2026-05/guideline-170-en.pdf"
+sha256 = ""
+
+[[packs.artifacts]]
+doc_id = "msf-essential-drugs"
+title = "MSF Essential Drugs — Practical Guidelines"
+filename = "msf-essential-drugs.pdf"
+url = "https://medicalguidelines.msf.org/sites/default/files/pdf/guideline-339-en.pdf"
+sha256 = ""
+
+[[packs.artifacts]]
+doc_id = "who-pocket-pediatrics"
+title = "WHO Pocket Book of Hospital Care for Children (2nd Ed.)"
+filename = "who-pocket-book-hospital-care-for-children-2e.pdf"
+url = "https://www.kenyapaediatric.org/wp-content/uploads/2020/08/WHO-pocket-book-of-hospital-care-for-children-2nd-edition_2013.pdf"
+sha256 = ""
+
+[[packs.artifacts]]
+doc_id = "hesperian-wtind"
+title = "Hesperian — Where There Is No Doctor"
+filename = "hesperian-where-there-is-no-doctor.pdf"
+url = "https://archive.org/download/Where_There_Is_No_Doctor_A_Village_Health_Care_Handbook_David_Werner/Where_There_Is_No_Doctor_A_Village_Health_Care_Handbook_David_Werner.pdf"
+sha256 = ""
+
+[[packs.artifacts]]
+doc_id = "hesperian-dentist"
+title = "Hesperian — Where There Is No Dentist"
+filename = "hesperian-where-there-is-no-dentist.pdf"
+url = "https://archive.org/download/where-there-is-no-dentist-13th-printing-2010/Where%20There%20is%20No%20Dentist%20-%20%2013th%20printing%202010.pdf"
+sha256 = ""
+
+[[packs.artifacts]]
+doc_id = "usphs-ships-medicine-chest"
+title = "USPHS The Ship's Medicine Chest and Medical Aid at Sea"
+filename = "usphs-ships-medicine-chest-and-medical-aid-at-sea.pdf"
+url = "https://archive.org/download/63611290R.nlm.nih.gov/63611290R.pdf"
+sha256 = ""
+
+[[packs]]
+id = "tier1_water_food_canning_comms"
+title = "Grid-Down Water Disinfection, USDA Pressure Canning, Hazmat & Radio Comms"
+tier = 1
+kind = "pdf"
+category = "water_food_safety"
+trust_level = "official_agency"
+default_enabled = true
+estimated_size_mb = 210
+publisher = "USDA / CDC / EPA / FEMA / DHS CISA / ARRL"
+license = "US Government Public Domain (USDA, CDC, EPA, FEMA, CISA)"
+description = "Botulism-safe USDA pressure canning PSI/altitude tables, emergency water chlorination/boiling, CO poisoning prevention, and emergency radio interoperability frequencies."
+
+[[packs.artifacts]]
+doc_id = "usda-home-canning-539"
+title = "USDA Complete Guide to Home Canning (Agriculture Information Bulletin 539)"
+filename = "usda-complete-guide-to-home-canning-539.pdf"
+url = "https://www.healthycanning.com/wp-content/uploads/USDA-Complete-Guide-to-Home-Canning-2015-revision.pdf"
+sha256 = ""
+
+[[packs.artifacts]]
+doc_id = "fema-food-water-emergency"
+title = "FEMA / Red Cross Food and Water in an Emergency"
+filename = "fema-food-and-water-in-an-emergency.pdf"
+url = "https://archive.org/download/food-and-water-in-an-emergency-1994/Food_and_Water_in_an_emergency_1994.pdf"
+sha256 = ""
+
+[[packs.artifacts]]
+doc_id = "epa-emergency-water"
+title = "EPA Emergency Disinfection of Drinking Water"
+filename = "epa-emergency-disinfection-of-drinking-water.pdf"
+url = "https://www.epa.gov/sites/default/files/2017-09/documents/emergency_disinfection_of_drinking_water_sept2017.pdf"
+sha256 = ""
+
+[[packs.artifacts]]
+doc_id = "dhs-nifog"
+title = "DHS CISA National Interoperability Field Operations Guide (NIFOG v2.01)"
+filename = "dhs-cisa-nifog-v2.01.pdf"
+url = "https://archive.org/download/national-interoperability-field-operations-guide-nifog-march-2022/National%20Interoperability%20Field%20Operations%20Guide%20%28NIFOG%29%20%28March%202022%29.pdf"
+sha256 = ""
+
+# ==============================================================================
+# TIER 2: Core Kiwix .ZIM Archives (Served natively by kiwix-serve + python-libzim)
+# Never vectorized into LanceDB/SQLite embeddings; queried via Xapian directly.
+# ==============================================================================
+
+[[packs]]
+id = "tier2_zim_wikimed"
+title = "WikiMed Medical Encyclopedia (Full Illustrated ZIM)"
+tier = 2
+kind = "zim"
+category = "encyclopedia_medical"
+trust_level = "community_zim"
+default_enabled = true
+estimated_size_mb = 2100
+publisher = "Wiki Project Med Foundation / Kiwix"
+license = "CC BY-SA 4.0"
+description = "Complete offline medical encyclopedia with anatomy images, pathology summaries, and differential references."
+
+[[packs.artifacts]]
+doc_id = "mdwiki-en-all-maxi"
+title = "WikiMed (mdwiki_en_all_maxi)"
+filename = "mdwiki_en_all_maxi.zim"
+url = "https://download.kiwix.org/zim/other/mdwiki_en_all_maxi_2025-11.zim"
+sha256 = ""
+
+[[packs]]
+id = "tier2_zim_survival_collections"
+title = "Zimgit Austere Medicine, Post-Disaster, Water & Food Collections"
+tier = 2
+kind = "zim"
+category = "survival_repair"
+trust_level = "community_zim"
+default_enabled = true
+estimated_size_mb = 3800
+publisher = "Zimgit / Kiwix"
+license = "Public Domain / CC BY-SA"
+description = "Curated post-disaster recovery, field sanitation, water treatment, and food preservation reference ZIMs."
+
+[[packs.artifacts]]
+doc_id = "zimgit-medicine"
+title = "Zimgit Medicine Collection"
+filename = "zimgit-medicine_en.zim"
+url = "https://download.kiwix.org/zim/other/zimgit-medicine_en_2024-08.zim"
+sha256 = ""
+
+[[packs.artifacts]]
+doc_id = "zimgit-post-disaster"
+title = "Zimgit Post-Disaster Collection"
+filename = "zimgit-post-disaster_en.zim"
+url = "https://download.kiwix.org/zim/other/zimgit-post-disaster_en_2024-05.zim"
+sha256 = ""
+
+[[packs.artifacts]]
+doc_id = "zimgit-water"
+title = "Zimgit Safe Water Collection"
+filename = "zimgit-water_en.zim"
+url = "https://download.kiwix.org/zim/other/zimgit-water_en_2024-08.zim"
+sha256 = ""
+
+[[packs.artifacts]]
+doc_id = "zimgit-food-preparation"
+title = "Zimgit Food Preparation & Preservation"
+filename = "zimgit-food-preparation_en.zim"
+url = "https://download.kiwix.org/zim/other/zimgit-food-preparation_en_2025-04.zim"
+sha256 = ""
+
+[[packs]]
+id = "tier2_zim_repair_and_stackexchange"
+title = "iFixit, Wikibooks & Core Technical/Survival StackExchange ZIMs"
+tier = 2
+kind = "zim"
+category = "survival_repair"
+trust_level = "community_zim"
+default_enabled = true
+estimated_size_mb = 24500
+publisher = "iFixit / Wikimedia / StackExchange / Kiwix"
+license = "CC BY-NC-SA 3.0 (iFixit) / CC BY-SA 4.0"
+description = "Illustrated hardware repair guides, Wikibooks manuals, and Q&A archives for medical sciences, amateur radio, electronics, DIY home repair, outdoors, gardening, and cooking."
+
+[[packs.artifacts]]
+doc_id = "ifixit-en-all"
+title = "iFixit Complete Repair Guides (Illustrated)"
+filename = "ifixit_en_all.zim"
+url = "https://download.kiwix.org/zim/ifixit/ifixit_en_all_2025-12.zim"
+sha256 = ""
+
+[[packs.artifacts]]
+doc_id = "wikibooks-en-all-maxi"
+title = "Wikibooks Textbooks & Practical Manuals"
+filename = "wikibooks_en_all_maxi.zim"
+url = "https://download.kiwix.org/zim/wikibooks/wikibooks_en_all_maxi_2026-10.zim"
+sha256 = ""
+
+[[packs.artifacts]]
+doc_id = "se-medicalsciences"
+title = "Medical Sciences StackExchange"
+filename = "medicalsciences.stackexchange.com_en_all.zim"
+url = "https://download.kiwix.org/zim/stack_exchange/medicalsciences.stackexchange.com_en_all_2026-10.zim"
+sha256 = ""
+
+[[packs.artifacts]]
+doc_id = "se-ham"
+title = "Amateur Radio (Ham) StackExchange"
+filename = "ham.stackexchange.com_en_all.zim"
+url = "https://download.kiwix.org/zim/stack_exchange/ham.stackexchange.com_en_all_2026-10.zim"
+sha256 = ""
+
+[[packs.artifacts]]
+doc_id = "se-electronics"
+title = "Electrical Engineering StackExchange"
+filename = "electronics.stackexchange.com_en_all.zim"
+url = "https://download.kiwix.org/zim/stack_exchange/electronics.stackexchange.com_en_all_2026-10.zim"
+sha256 = ""
+
+[[packs.artifacts]]
+doc_id = "se-diy"
+title = "Home Improvement (DIY) StackExchange"
+filename = "diy.stackexchange.com_en_all.zim"
+url = "https://download.kiwix.org/zim/stack_exchange/diy.stackexchange.com_en_all_2026-10.zim"
+sha256 = ""
+
+[[packs.artifacts]]
+doc_id = "se-outdoors"
+title = "The Great Outdoors StackExchange"
+filename = "outdoors.stackexchange.com_en_all.zim"
+url = "https://download.kiwix.org/zim/stack_exchange/outdoors.stackexchange.com_en_all_2026-10.zim"
+sha256 = ""
+
+[[packs.artifacts]]
+doc_id = "se-gardening"
+title = "Gardening & Landscaping StackExchange"
+filename = "gardening.stackexchange.com_en_all.zim"
+url = "https://download.kiwix.org/zim/stack_exchange/gardening.stackexchange.com_en_all_2026-10.zim"
+sha256 = ""
+
+[[packs.artifacts]]
+doc_id = "se-cooking"
+title = "Seasoned Advice (Cooking & Food Substitution) StackExchange"
+filename = "cooking.stackexchange.com_en_all.zim"
+url = "https://download.kiwix.org/zim/stack_exchange/cooking.stackexchange.com_en_all_2026-10.zim"
+sha256 = ""
+
+# ==============================================================================
+# OPTIONAL ADDITIVE EXPANSION PACKS (default_enabled = false)
+# Fetch & index anytime via: stormlamp fetch --pack <id> && stormlamp ingest --pack <id>
+# Existing SQLite/LanceDB/Kiwix indexes are preserved without full rebuilds.
+# ==============================================================================
+
+[[packs]]
+id = "opt_wikipedia_en_all_maxi"
+title = "Full English Wikipedia with Images (Maxi ZIM)"
+tier = 2
+kind = "zim"
+category = "encyclopedia_medical"
+trust_level = "community_zim"
+default_enabled = false
+estimated_size_mb = 109000
+publisher = "Wikimedia / Kiwix"
+license = "CC BY-SA 4.0"
+description = "Optional ~106 GiB full English Wikipedia ZIM archive. Enable when >=150 GB disk is free and broad general encyclopedia coverage is desired."
+
+[[packs.artifacts]]
+doc_id = "wikipedia-en-all-maxi"
+title = "English Wikipedia Maxi"
+filename = "wikipedia_en_all_maxi.zim"
+url = "https://download.kiwix.org/zim/wikipedia/wikipedia_en_all_maxi_2026-08.zim"
+sha256 = ""
+
+[[packs]]
+id = "opt_pmtiles_north_america"
+title = "ProtoMaps Regional Offline Vector Basemap (PMTiles)"
+tier = 3
+kind = "pmtiles"
+category = "maps"
+trust_level = "community_zim"
+default_enabled = false
+estimated_size_mb = 18500
+publisher = "Protomaps / OpenStreetMap Contributors"
+license = "ODbL 1.0 / BSD-3-Clause"
+description = "Optional regional offline OpenStreetMap vector basemap for road, terrain, water, and hospital/airstrip routing."
+
+[[packs.artifacts]]
+doc_id = "pmtiles-north-america"
+title = "North America Protomaps Basemap"
+filename = "north-america.pmtiles"
+url = "https://build.protomaps.com/20261128.pmtiles"
+sha256 = ""
+
+[[packs]]
+id = "opt_zim_veterinary_pets"
+title = "Veterinary Medicine & Companion Animal Care ZIMs (WikiVet + Pets SE)"
+tier = 2
+kind = "zim"
+category = "encyclopedia_medical"
+trust_level = "community_zim"
+default_enabled = false
+estimated_size_mb = 140
+publisher = "WikiVet / StackExchange / Kiwix"
+license = "CC BY-NC-SA 3.0 (WikiVet) / CC BY-SA 4.0"
+description = "Complete veterinary pathology, pharmacology, canine/feline emergency triage, and companion animal Q&A archives."
+
+[[packs.artifacts]]
+doc_id = "wikivet-en-all-maxi"
+title = "WikiVet Veterinary Encyclopedia"
+filename = "wikivet.net_en_all_maxi.zim"
+url = "https://download.kiwix.org/zim/other/wikivet.net_en_all_maxi_2026-07a.zim"
+sha256 = ""
+
+[[packs.artifacts]]
+doc_id = "se-pets"
+title = "Pets & Companion Animal StackExchange"
+filename = "pets.stackexchange.com_en_all.zim"
+url = "https://download.kiwix.org/zim/stack_exchange/pets.stackexchange.com_en_all_2026-10.zim"
+sha256 = ""
+
+[[packs]]
+id = "opt_zim_clinical_civil_defense"
+title = "NIH MedlinePlus, FEMA Ready.gov & FAS Military Medicine ZIMs"
+tier = 2
+kind = "zim"
+category = "encyclopedia_medical"
+trust_level = "official_agency"
+default_enabled = false
+estimated_size_mb = 3900
+publisher = "NIH NLM / DHS FEMA / FAS / Kiwix"
+license = "US Government Public Domain / Kiwix Zimit"
+description = "Offline NIH MedlinePlus drug & patient monographs, FEMA Ready.gov disaster preparedness library, and US military field medicine archives."
+
+[[packs.artifacts]]
+doc_id = "medlineplus-en-all"
+title = "NIH MedlinePlus Medical & Drug Encyclopedia"
+filename = "medlineplus.gov_en_all.zim"
+url = "https://download.kiwix.org/zim/zimit/medlineplus.gov_en_all_2025-01.zim"
+sha256 = ""
+
+[[packs.artifacts]]
+doc_id = "ready-gov-en-all"
+title = "FEMA Ready.gov Disaster Preparedness Archive"
+filename = "ready.gov_en_all.zim"
+url = "https://download.kiwix.org/zim/zimit/ready.gov_en_all_2026-10.zim"
+sha256 = ""
+
+[[packs.artifacts]]
+doc_id = "fas-military-medicine"
+title = "FAS Military Medicine & Field Manuals Archive"
+filename = "irp.fas.org_en_military-medicine.zim"
+url = "https://download.kiwix.org/zim/zimit/irp.fas.org_en_military-medicine_2026-10.zim"
+sha256 = ""
+
+[[packs]]
+id = "opt_zim_appropedia_field_engineering"
+title = "Appropedia Off-Grid Tech, Bicycles, Biology, Chemistry & Field Engineering ZIMs"
+tier = 2
+kind = "zim"
+category = "survival_repair"
+trust_level = "community_zim"
+default_enabled = false
+estimated_size_mb = 2380
+publisher = "Appropedia Foundation / StackExchange / Kiwix"
+license = "CC BY-SA 4.0"
+description = "Appropriate technology, solar/water/sanitation engineering, bicycle mechanics, botany/mycology/biology, chemistry, woodworking, sustainability, and geology Q&A."
+
+[[packs.artifacts]]
+doc_id = "appropedia-en-all-maxi"
+title = "Appropedia Appropriate Technology & Off-Grid Engineering"
+filename = "appropedia_en_all_maxi.zim"
+url = "https://download.kiwix.org/zim/other/appropedia_en_all_maxi_2026-02.zim"
+sha256 = ""
+
+[[packs.artifacts]]
+doc_id = "se-bicycles"
+title = "Bicycles Mechanics & Repair StackExchange"
+filename = "bicycles.stackexchange.com_en_all.zim"
+url = "https://download.kiwix.org/zim/stack_exchange/bicycles.stackexchange.com_en_all_2026-10.zim"
+sha256 = ""
+
+[[packs.artifacts]]
+doc_id = "se-engineering"
+title = "Engineering StackExchange"
+filename = "engineering.stackexchange.com_en_all.zim"
+url = "https://download.kiwix.org/zim/stack_exchange/engineering.stackexchange.com_en_all_2026-10.zim"
+sha256 = ""
+
+[[packs.artifacts]]
+doc_id = "se-biology"
+title = "Biology, Botany & Mycology StackExchange"
+filename = "biology.stackexchange.com_en_all.zim"
+url = "https://download.kiwix.org/zim/stack_exchange/biology.stackexchange.com_en_all_2026-10.zim"
+sha256 = ""
+
+[[packs.artifacts]]
+doc_id = "se-chemistry"
+title = "Chemistry StackExchange"
+filename = "chemistry.stackexchange.com_en_all.zim"
+url = "https://download.kiwix.org/zim/stack_exchange/chemistry.stackexchange.com_en_all_2026-10.zim"
+sha256 = ""
+
+[[packs.artifacts]]
+doc_id = "se-woodworking"
+title = "Woodworking & Carpentry StackExchange"
+filename = "woodworking.stackexchange.com_en_all.zim"
+url = "https://download.kiwix.org/zim/stack_exchange/woodworking.stackexchange.com_en_all_2026-10.zim"
+sha256 = ""
+
+[[packs.artifacts]]
+doc_id = "se-sustainability"
+title = "Sustainable Living & Off-Grid Energy StackExchange"
+filename = "sustainability.stackexchange.com_en_all.zim"
+url = "https://download.kiwix.org/zim/stack_exchange/sustainability.stackexchange.com_en_all_2026-10.zim"
+sha256 = ""
+
+[[packs.artifacts]]
+doc_id = "se-earthscience"
+title = "Earth Science, Seismology & Meteorology StackExchange"
+filename = "earthscience.stackexchange.com_en_all.zim"
+url = "https://download.kiwix.org/zim/stack_exchange/earthscience.stackexchange.com_en_all_2026-10.zim"
+sha256 = ""
+
+[[packs.artifacts]]
+doc_id = "se-lifehacks"
+title = "Lifehacks & Field Improvisation StackExchange"
+filename = "lifehacks.stackexchange.com_en_all.zim"
+url = "https://download.kiwix.org/zim/stack_exchange/lifehacks.stackexchange.com_en_all_2026-10.zim"
+sha256 = ""
+
+[[packs]]
+id = "opt_zim_linux_sysadmin_dev"
+title = "Offline Linux Recovery, Networking, ArchWiki & Python/Bash DevDocs ZIMs"
+tier = 2
+kind = "zim"
+category = "survival_repair"
+trust_level = "community_zim"
+default_enabled = false
+estimated_size_mb = 5500
+publisher = "ArchWiki / StackExchange / DevDocs / Kiwix"
+license = "GFDL / CC BY-SA 4.0 / MPL-2.0"
+description = "Complete offline Linux/Ubuntu bare-metal recovery, systemd/Docker/networking troubleshooting, and Python/Bash language documentation."
+
+[[packs.artifacts]]
+doc_id = "archlinux-wiki-maxi"
+title = "ArchWiki Complete Linux Reference"
+filename = "archlinux_en_all_maxi.zim"
+url = "https://download.kiwix.org/zim/other/archlinux_en_all_maxi_2026-10.zim"
+sha256 = ""
+
+[[packs.artifacts]]
+doc_id = "se-unix"
+title = "Unix & Linux StackExchange"
+filename = "unix.stackexchange.com_en_all.zim"
+url = "https://download.kiwix.org/zim/stack_exchange/unix.stackexchange.com_en_all_2026-10.zim"
+sha256 = ""
+
+[[packs.artifacts]]
+doc_id = "se-askubuntu"
+title = "Ask Ubuntu StackExchange"
+filename = "askubuntu.com_en_all.zim"
+url = "https://download.kiwix.org/zim/stack_exchange/askubuntu.com_en_all_2026-10.zim"
+sha256 = ""
+
+[[packs.artifacts]]
+doc_id = "se-serverfault"
+title = "ServerFault Networking & Infrastructure StackExchange"
+filename = "serverfault.com_en_all.zim"
+url = "https://download.kiwix.org/zim/stack_exchange/serverfault.com_en_all_2026-10.zim"
+sha256 = ""
+
+[[packs.artifacts]]
+doc_id = "devdocs-python"
+title = "DevDocs Python Standard Library Reference"
+filename = "devdocs_en_python.zim"
+url = "https://download.kiwix.org/zim/devdocs/devdocs_en_python_2026-10.zim"
+sha256 = ""
+
+[[packs.artifacts]]
+doc_id = "devdocs-bash"
+title = "DevDocs GNU Bash Reference"
+filename = "devdocs_en_bash.zim"
+url = "https://download.kiwix.org/zim/devdocs/devdocs_en_bash_2026-10.zim"
+sha256 = ""
+
+[[packs]]
+id = "local_custom_pdfs"
+title = "User Household & Hardware Manuals (Drop-In Additive PDFs)"
+tier = 1
+kind = "custom_dir"
+category = "comms_power"
+trust_level = "user_local"
+default_enabled = false
+estimated_size_mb = 500
+publisher = "Local Operator"
+license = "Personal local equipment documentation"
+description = "Drop-in directory (pdfs/local_custom_pdfs/*.pdf) for household equipment PDFs (e.g., VHF/HF radio transceiver, LiFePO4 inverter/BMS, well pump, generator manuals). Indexed additively without touching core clinical packs."

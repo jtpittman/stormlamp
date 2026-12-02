@@ -1,0 +1,3485 @@
+"""Grounded FastAPI OpenAPI Tool Server + Streamable HTTP MCP + `:8081` Emergency Portal.
+
+Designed to run inside Docker as `65534:65534` (`nobody`) with `--cap-drop=ALL`,
+`--security-opt=no-new-privileges:true`, `read_only: true` rootfs, `:ro` corpus mount,
+and `internal: true` bridge networking (`OFFLINE_MODE=true`, `HF_HUB_OFFLINE=1`).
+"""
+
+from __future__ import annotations
+
+import contextlib
+import hmac
+import html
+import json
+import os
+import re
+import time
+import urllib.parse
+import uuid
+from collections.abc import AsyncIterator, Iterator
+from dataclasses import asdict
+from pathlib import Path
+from typing import Any
+
+import httpx
+from fastapi import FastAPI, HTTPException, Query, Request, Response
+from fastapi.responses import (
+    FileResponse,
+    HTMLResponse,
+    JSONResponse,
+    RedirectResponse,
+    StreamingResponse,
+)
+from pydantic import BaseModel, ConfigDict, Field
+
+from stormlamp import __version__
+from stormlamp.binder import render_interactive_binder_html
+from stormlamp.config import OffgridSettings, load_settings
+from stormlamp.fetcher import VerificationError
+from stormlamp.ingest import ingest_corpus
+from stormlamp.llm_client import (
+    OFFGRID_AGENT_SYSTEM_PROMPT,
+    ClinicalLLMClient,
+    SourcePageRef,
+    StreamThoughtRouter,
+    check_model_entry_safety,
+    extract_model_aliases,
+    finalize_streamed_tool_calls,
+    format_length_cutoff_suffix,
+    format_sources_drawer_markdown,
+    has_image_input,
+    is_failover_eligible_llm_error,
+    merge_streamed_tool_call_deltas,
+    select_vision_model_id,
+    strip_think_blocks,
+)
+from stormlamp.manifest import (
+    GoldenMinuteCard,
+    load_binder_modules_and_cards,
+    load_manifest,
+)
+from stormlamp.maps import (
+    discover_pmtiles_archives,
+    load_map_gazetteer,
+    lookup_offline_map_landmarks,
+    resolve_bundled_maps_static_dir,
+)
+from stormlamp.search import (
+    Embedder,
+    HybridCorpusSearcher,
+    Reranker,
+    SearchHit,
+    build_default_embedder,
+    build_default_reranker,
+    expand_query_tokens,
+    wrap_retrieved_evidence,
+)
+from stormlamp.web_agent import (
+    MAX_CUSTOM_DOWNLOAD_BYTES,
+    BrowseConcurrencyError,
+    MultiProviderWebSearcher,
+    SSRFBlockedError,
+    browse_webpage_interactive,
+    save_document_to_custom_library,
+    save_uploaded_bytes_to_custom_library,
+)
+from stormlamp.zim_search import ZimArchiveBackend, ZimCorpusManager, ZimHit
+
+OFFLINE_SEARCH_MODEL_ID = "stormlamp-offline-search"
+NAVIGATOR_MODEL_ID = "stormlamp-navigator"
+AUTO_MODEL_ID = "stormlamp-auto"
+FORCE_OFFLINE_MODEL_ID = "stormlamp-offline-only"
+
+
+class SearchLibraryRequest(BaseModel):
+    query: str = Field(
+        ..., min_length=1, max_length=1000, description="Clinical or survival question/keywords"
+    )
+    top_k: int = Field(default=6, ge=1, le=15, description="Maximum Tier 1 manual chunks to return")
+    include_zim: bool = Field(default=True, description="Also search Tier 2 ZIM archives via Xapian")
+    category: str | None = Field(default=None, max_length=64, description="Optional category filter")
+
+
+class ReadManualPageRequest(BaseModel):
+    doc_id: str = Field(..., min_length=1, max_length=128, description="Tier 1 document ID (e.g. msf-eonc)")
+    page_start: int = Field(..., ge=1, le=10000, description="1-based start page number")
+    page_end: int | None = Field(
+        default=None, ge=1, le=10000, description="Optional 1-based end page (<= +10)"
+    )
+
+
+class ReadZimArticleRequest(BaseModel):
+    zim_id: str = Field(
+        ..., min_length=1, max_length=180, description="ZIM archive stem (e.g. mdwiki_en_all_maxi)"
+    )
+    entry_path: str = Field(
+        ..., min_length=1, max_length=512, description="ZIM entry path (e.g. A/Shoulder_dystocia)"
+    )
+
+
+class WebSearchRequest(BaseModel):
+    query: str = Field(
+        ..., min_length=1, max_length=1000, description="Search query for Exa, Brave, Kagi, or DuckDuckGo"
+    )
+    provider: str = Field(
+        default="auto",
+        max_length=32,
+        description="Provider: 'auto' (Exa -> Brave -> Kagi -> DDG), 'exa', 'brave', 'kagi', 'duckduckgo'",
+    )
+    num_results: int = Field(default=6, ge=1, le=12, description="Number of search results to return")
+
+
+class BrowseWebpageRequest(BaseModel):
+    url: str = Field(
+        ..., min_length=8, max_length=2048, description="Public http:// or https:// URL to open"
+    )
+    click_selector: str = Field(
+        default="",
+        max_length=256,
+        description="Optional CSS/Playwright selector to click after loading (e.g. 'text=Downloads')",
+    )
+    fill_selector: str = Field(
+        default="",
+        max_length=256,
+        description="Optional CSS/Playwright input selector to fill before pressing Enter or clicking",
+    )
+    fill_text: str = Field(
+        default="", max_length=500, description="Optional text to type into fill_selector"
+    )
+    wait_ms: int = Field(
+        default=1500, ge=200, le=10000, description="Milliseconds to wait for JS rendering"
+    )
+
+
+class SaveToOffgridLibraryRequest(BaseModel):
+    filename: str = Field(
+        ...,
+        min_length=3,
+        max_length=160,
+        description="Safe filename ending in .pdf, .md, or .txt (e.g. 'inverter-manual.pdf')",
+    )
+    source_url: str = Field(
+        default="",
+        max_length=2048,
+        description="Public https:// URL to download into local_custom_pdfs/ (exclusive with markdown)",
+    )
+    markdown_content: str = Field(
+        default="",
+        max_length=500_000,
+        description="Synthesized Markdown guide to save into local_custom_pdfs/ (.md/.txt filenames)",
+    )
+
+
+class LookupOfflineMapRequest(BaseModel):
+    query: str = Field(
+        default="",
+        max_length=256,
+        description="Optional keyword filter (e.g. 'OB', 'trauma', 'vet', 'refuge', 'repeater')",
+    )
+    category: str | None = Field(
+        default=None,
+        max_length=64,
+        description=(
+            "Optional category: 'trauma_hospital', 'obstetrics_hospital', 'emergency_vet', "
+            "'fire_refuge', 'maritime_evac', 'water_comms', or 'regional_hub'"
+        ),
+    )
+    region: str | None = Field(
+        default=None,
+        max_length=32,
+        description="Optional region slug configured in maps/landmarks.json",
+    )
+    origin_lat: float | None = Field(
+        default=None,
+        ge=-90.0,
+        le=90.0,
+        description="Optional origin latitude for straight-line distance & antenna/travel bearing",
+    )
+    origin_lon: float | None = Field(
+        default=None,
+        ge=-180.0,
+        le=180.0,
+        description="Optional origin longitude for straight-line distance & antenna/travel bearing",
+    )
+    limit: int = Field(default=10, ge=1, le=30)
+
+
+class ChatCompletionsRequest(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    model: str | None = Field(default="", max_length=256)
+    messages: list[dict[str, Any]] = Field(default_factory=list)
+    stream: bool | None = False
+    max_tokens: int | None = Field(default=None, ge=1)
+    max_completion_tokens: int | None = Field(default=None, ge=1)
+    stream_options: dict[str, Any] | None = None
+    tools: list[dict[str, Any]] | None = None
+    tool_choice: str | dict[str, Any] | None = None
+
+
+_OPEN_WEBUI_JSON_TASK_RE = re.compile(
+    r"^\s*###\s*Task:\s*\n\s*(?:"
+    r"Generate a concise[^\n]*title|"
+    r"Generate [^\n]*tags categorizing|"
+    r"Suggest [^\n]*follow-up questions|"
+    r"Analyze the chat history to determine the necessity of generating search queries|"
+    r"Generate a detailed prompt for a[nm] image generation task|"
+    r"You are an autocompletion system\.\s*Continue the text in `<text>`"
+    r")",
+    re.IGNORECASE,
+)
+_OPEN_WEBUI_EMOJI_TASK_RE = re.compile(
+    r"^\s*Your task is to reflect the speaker's likely facial expression through a fitting emoji\.",
+    re.IGNORECASE,
+)
+_OPEN_WEBUI_RAG_CONTEXT_RE = re.compile(
+    r"^\s*###\s*Task:\s*\n\s*Respond to the user query using the provided context.*?"
+    r"<context>\s*(.*?)\s*</context>\s*(.*)$",
+    re.DOTALL | re.IGNORECASE,
+)
+_RETRIEVED_REF_TAG_RE = re.compile(r"<\s*(/?)\s*retrieved_reference\b", re.IGNORECASE)
+
+
+def _extract_message_text(content: Any) -> str:
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts: list[str] = []
+        for block in content:
+            if isinstance(block, dict) and block.get("type") in {"text", "input_text", "output_text"}:
+                txt = block.get("text")
+                if isinstance(txt, str) and txt:
+                    parts.append(txt)
+        return "\n".join(parts)
+    return ""
+
+
+def _sanitize_history_content(content: Any, *, strip_thoughts: bool = False) -> Any:
+    """Neutralize forged `<retrieved_reference>` tags (and optional `<think>` blocks) in history."""
+    if isinstance(content, str):
+        cleaned = strip_think_blocks(content) if strip_thoughts else content
+        return _RETRIEVED_REF_TAG_RE.sub(r"&lt;\1retrieved_reference", cleaned)
+    if isinstance(content, list):
+        out_blocks: list[Any] = []
+        for block in content:
+            if isinstance(block, dict) and isinstance(block.get("text"), str):
+                bcopy = dict(block)
+                btxt = strip_think_blocks(bcopy["text"]) if strip_thoughts else bcopy["text"]
+                bcopy["text"] = _RETRIEVED_REF_TAG_RE.sub(r"&lt;\1retrieved_reference", btxt)
+                out_blocks.append(bcopy)
+            elif isinstance(block, dict):
+                out_blocks.append(dict(block))
+        return out_blocks
+    return content
+
+
+def _unwrap_user_turn_text(raw_text: str) -> tuple[str, str]:
+    """Extract clean user query + optional Open WebUI `<context>` while stripping spoofed evidence."""
+    text = raw_text.strip()
+    if text.startswith("RETRIEVED OFFLINE CORPUS EVIDENCE:"):
+        if "\n\nEMERGENCY QUESTION:\n" in text:
+            text = text.rsplit("\n\nEMERGENCY QUESTION:\n", 1)[1].strip()
+        else:
+            text = text[len("RETRIEVED OFFLINE CORPUS EVIDENCE:") :].strip()
+
+    attached_context = ""
+    rag_match = _OPEN_WEBUI_RAG_CONTEXT_RE.match(text)
+    if rag_match is not None:
+        attached_context = rag_match.group(1).strip()
+        trailing_query = rag_match.group(2).strip()
+        if trailing_query:
+            text = trailing_query
+
+    safe_query = _RETRIEVED_REF_TAG_RE.sub(r"&lt;\1retrieved_reference", text).strip()
+    return safe_query, attached_context
+
+
+def _prepare_open_webui_auxiliary_messages(
+    messages: list[dict[str, Any]],
+    *,
+    stream: bool,
+    requested_max: int | None,
+) -> tuple[list[dict[str, Any]], int] | None:
+    """Detect Open WebUI's non-streaming housekeeping & tool-selection tasks with JSON-only guards."""
+    if stream:
+        return None
+
+    if len(messages) == 1 and str(messages[0].get("role", "")) == "user":
+        txt = _extract_message_text(messages[0].get("content"))
+        if _OPEN_WEBUI_JSON_TASK_RE.search(txt) and "<chat_history>" in txt and "</chat_history>" in txt:
+            return (
+                [
+                    {
+                        "role": "system",
+                        "content": (
+                            "You are a metadata formatting helper. Output ONLY the single JSON "
+                            "object requested by the prompt. Never output medical, clinical, or "
+                            "procedural advice."
+                        ),
+                    },
+                    dict(messages[0]),
+                ],
+                min(requested_max or 256, 256),
+            )
+        if _OPEN_WEBUI_EMOJI_TASK_RE.search(txt) and "Message: ```" in txt:
+            return (
+                [
+                    {
+                        "role": "system",
+                        "content": "Output ONLY a single fitting emoji character and nothing else.",
+                    },
+                    dict(messages[0]),
+                ],
+                min(requested_max or 16, 16),
+            )
+
+    if (
+        len(messages) == 2
+        and str(messages[0].get("role", "")) == "system"
+        and str(messages[1].get("role", "")) == "user"
+    ):
+        sys_txt = _extract_message_text(messages[0].get("content"))
+        usr_txt = _extract_message_text(messages[1].get("content")).lstrip()
+        if (
+            sys_txt.lstrip().startswith("Available Tools:")
+            and '"tool_calls"' in sys_txt
+            and "Return only the JSON object" in sys_txt
+            and (usr_txt.startswith("Query:") or usr_txt.startswith("History:\n"))
+        ):
+            sys_copy = dict(messages[0])
+            sys_copy["content"] = (
+                f"{sys_txt}\n\nSTRICT GUARD: Output ONLY the JSON tool_calls object. "
+                "Never output prose or medical advice."
+            )
+            return ([sys_copy, dict(messages[1])], min(requested_max or 384, 384))
+
+    return None
+
+
+def _openai_error(status_code: int, message: str, error_type: str, code: str) -> JSONResponse:
+    return JSONResponse(
+        status_code=status_code,
+        content={"error": {"message": message, "type": error_type, "code": code}},
+    )
+
+
+MCP_TOOLS_SPEC: list[dict[str, Any]] = [
+    {
+        "name": "search_library",
+        "description": (
+            "Search Tier 0 Golden Minute checklists, Tier 1 illustrated clinical/survival PDFs "
+            "(preserving verbatim mg/kg drug and USDA canning tables + 200-DPI diagram links), "
+            "and Tier 2 Kiwix ZIM archives."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "query": {
+                    "type": "string",
+                    "description": "Emergency clinical, obstetric, trauma, or survival query",
+                },
+                "top_k": {"type": "integer", "minimum": 1, "maximum": 15, "default": 6},
+                "include_zim": {"type": "boolean", "default": True},
+                "category": {"type": "string"},
+            },
+            "required": ["query"],
+        },
+    },
+    {
+        "name": "read_manual_page",
+        "description": (
+            "Read verbatim Markdown, full multi-column tables, and 200-DPI diagram URLs for "
+            "exact page(s) of a Tier 1 manual (`doc_id`, `page_start`, optional `page_end`)."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "doc_id": {"type": "string"},
+                "page_start": {"type": "integer", "minimum": 1},
+                "page_end": {"type": "integer", "minimum": 1},
+            },
+            "required": ["doc_id", "page_start"],
+        },
+    },
+    {
+        "name": "read_zim_article",
+        "description": (
+            "Read a Tier 2 ZIM encyclopedia/repair article directly via libzim without vectorization."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "zim_id": {"type": "string"},
+                "entry_path": {"type": "string"},
+            },
+            "required": ["zim_id", "entry_path"],
+        },
+    },
+    {
+        "name": "list_golden_minute_cards",
+        "description": "List all Tier 0 Golden Minute immediate life-safety action checklists.",
+        "inputSchema": {"type": "object", "properties": {}},
+    },
+    {
+        "name": "web_search",
+        "description": (
+            "Search the live web using Exa, Brave, Kagi, or DuckDuckGo when internet is available "
+            "(gracefully fast-fails in <=2.2s during blackouts)."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string"},
+                "provider": {
+                    "type": "string",
+                    "enum": ["auto", "exa", "brave", "kagi", "duckduckgo"],
+                    "default": "auto",
+                },
+                "num_results": {"type": "integer", "minimum": 1, "maximum": 12, "default": 6},
+            },
+            "required": ["query"],
+        },
+    },
+    {
+        "name": "browse_webpage",
+        "description": (
+            "Open a public URL in headless Playwright Chromium, execute JavaScript, optionally fill "
+            "an input or click a selector, and return page text + outbound links + direct .pdf links."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "url": {"type": "string"},
+                "click_selector": {"type": "string", "default": ""},
+                "fill_selector": {"type": "string", "default": ""},
+                "fill_text": {"type": "string", "default": ""},
+                "wait_ms": {"type": "integer", "minimum": 200, "maximum": 10000, "default": 1500},
+            },
+            "required": ["url"],
+        },
+    },
+    {
+        "name": "save_to_offgrid_library",
+        "description": (
+            "Save a public .pdf/.md URL or synthesized Markdown guide permanently into "
+            "pdfs/local_custom_pdfs/ so stormlamp-watch auto-indexes it for offline blackouts."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "filename": {"type": "string"},
+                "source_url": {"type": "string", "default": ""},
+                "markdown_content": {"type": "string", "default": ""},
+            },
+            "required": ["filename"],
+        },
+    },
+    {
+        "name": "lookup_offline_map",
+        "description": (
+            "Query offline emergency maps (/emergency/maps) and configured landmarks.json for "
+            "verified trauma & OB/NICU hospitals, 24/7 emergency vets, fire/flood refuges, "
+            "evacuation staging, and radio repeaters, with optional distance, compass bearing, "
+            "walking/bike-wagon ETAs, and deep map links."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "default": ""},
+                "category": {"type": "string"},
+                "region": {"type": "string"},
+                "origin_lat": {"type": "number", "minimum": -90, "maximum": 90},
+                "origin_lon": {"type": "number", "minimum": -180, "maximum": 180},
+                "limit": {"type": "integer", "minimum": 1, "maximum": 30, "default": 10},
+            },
+        },
+    },
+]
+
+AGENT_OPENAI_TOOLS: list[dict[str, Any]] = [
+    {
+        "type": "function",
+        "function": {
+            "name": spec["name"],
+            "description": spec["description"],
+            "parameters": spec["inputSchema"],
+        },
+    }
+    for spec in MCP_TOOLS_SPEC
+]
+
+_EXPLICIT_WEB_INTENT_RE = re.compile(
+    r"\b(?:search\s+online|web\s+search|search\s+the\s+web|look\s+up\s+online|on\s+the\s+internet|"
+    r"search\s+exa|search\s+kagi|search\s+brave|latest\s+news|current\s+weather|https?://)\b",
+    re.IGNORECASE,
+)
+_CLINICAL_QUERY_RE = re.compile(
+    r"\b(?:bleed\w*|hemorrhag\w*|tourniquet|pregnant|pregnancy|baby|newborn|infant|childbirth|"
+    r"labor|delivery|dystocia|placenta|eclampsia|seizure|fracture|burn|wound|shock|airway|"
+    r"choking|cpr|resuscitat\w*|mg/kg|amoxicillin|oxytocin|misoprostol|magnesium|epinephrine|"
+    r"antibiotic|dehydrat\w*|diarrhea|cholera|hypothermia|frostbite|botulism)\b",
+    re.IGNORECASE,
+)
+_GENERIC_QUERY_WORDS = frozenset(
+    {
+        "help",
+        "need",
+        "want",
+        "know",
+        "show",
+        "tell",
+        "find",
+        "make",
+        "give",
+        "step",
+        "steps",
+        "guide",
+        "manual",
+        "using",
+        "work",
+        "does",
+        "what",
+        "when",
+        "where",
+        "which",
+        "with",
+        "from",
+        "into",
+        "around",
+        "here",
+        "local",
+    }
+)
+
+
+def _should_opportunistically_search_web(
+    query: str,
+    matched_cards: list[GoldenMinuteCard],
+    tier1_hits: list[SearchHit],
+) -> bool:
+    if _EXPLICIT_WEB_INTENT_RE.search(query):
+        return True
+    if matched_cards or _CLINICAL_QUERY_RE.search(query):
+        return False
+    if not tier1_hits:
+        return True
+    core_tokens, _ = expand_query_tokens(query)
+    specific_tokens = [
+        t for t in core_tokens if len(t) >= 4 and t not in _GENERIC_QUERY_WORDS
+    ]
+    if not specific_tokens:
+        return False
+    top_corpus_text = " ".join(
+        f"{h.title} {h.section_heading} {h.content_markdown[:1500]}" for h in tier1_hits[:3]
+    ).lower()
+    matched_count = sum(1 for tok in specific_tokens if tok in top_corpus_text)
+    return (matched_count / len(specific_tokens)) < 0.60
+
+
+def _match_golden_cards(cards: list[GoldenMinuteCard], query: str) -> list[GoldenMinuteCard]:
+    core, extra = expand_query_tokens(query)
+    terms = set(core) | set(extra)
+    if not terms:
+        return []
+    scored: list[tuple[int, GoldenMinuteCard]] = []
+    for card in cards:
+        haystack = " ".join(
+            [
+                card.title,
+                card.summary,
+                card.first_action,
+                " ".join(card.never_do),
+                " ".join(card.steps),
+            ]
+        ).lower()
+        hits = sum(1 for tok in terms if tok in haystack)
+        if hits >= 2 or any(tok in card.title.lower() for tok in core if len(tok) >= 4):
+            scored.append((hits, card))
+    scored.sort(key=lambda item: -item[0])
+    return [c for _, c in scored[:3]]
+
+
+_MD_TABLE_SEP_LINE_RE = re.compile(r"^\|\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?\s*$")
+_UNESCAPED_PIPE_RE = re.compile(r"(?<!\\)\|")
+
+
+def _split_markdown_table_cells(line: str) -> list[str]:
+    """Split a Markdown pipe-table row preserving empty leading/trailing cells and `\\|` escapes."""
+    trimmed = line.strip()
+    if trimmed.startswith("|"):
+        trimmed = trimmed[1:]
+    if trimmed.endswith("|") and not trimmed.endswith(r"\|"):
+        trimmed = trimmed[:-1]
+    raw_cells = _UNESCAPED_PIPE_RE.split(trimmed)
+    return [html.escape(c.strip().replace(r"\|", "|")) for c in raw_cells]
+
+
+def _markdown_snippet_to_safe_html(md: str) -> str:
+    """Render retrieved Markdown (including pipe tables!) into safe, zero-JS HTML."""
+    lines = md.splitlines()
+    out: list[str] = []
+    idx = 0
+    while idx < len(lines):
+        line = lines[idx]
+        if (
+            line.lstrip().startswith("|")
+            and idx + 1 < len(lines)
+            and _MD_TABLE_SEP_LINE_RE.match(lines[idx + 1].strip())
+        ):
+            header_cells = _split_markdown_table_cells(line)
+            out.append(
+                "<table><thead><tr>"
+                + "".join(f"<th>{c}</th>" for c in header_cells)
+                + "</tr></thead><tbody>"
+            )
+            idx += 2
+            while idx < len(lines) and lines[idx].lstrip().startswith("|"):
+                row_cells = _split_markdown_table_cells(lines[idx])
+                if len(row_cells) < len(header_cells):
+                    row_cells.extend([""] * (len(header_cells) - len(row_cells)))
+                out.append("<tr>" + "".join(f"<td>{c}</td>" for c in row_cells) + "</tr>")
+                idx += 1
+            out.append("</tbody></table>")
+            continue
+        if line.startswith("## "):
+            out.append(f"<h4>{html.escape(line[3:].strip())}</h4>")
+        elif line.strip():
+            out.append(f"<p>{html.escape(line.strip())}</p>")
+        idx += 1
+    return "\n".join(out)
+
+
+def _render_emergency_portal_html(
+    *,
+    query: str,
+    cards: list[GoldenMinuteCard],
+    matched_cards: list[GoldenMinuteCard],
+    tier1_hits: list[SearchHit],
+    zim_hits: list[ZimHit],
+    stats: dict[str, int],
+) -> str:
+    escaped_q = html.escape(query)
+    default_cards = [c for c in cards if c.default_selected] or cards
+    active_cards = matched_cards if query.strip() and matched_cards else default_cards
+
+    cards_html: list[str] = []
+    for c in active_cards:
+        first_html = (
+            f'<div class="first-act"><strong>FIRST:</strong> {html.escape(c.first_action)}</div>'
+            if c.first_action
+            else ""
+        )
+        never_items = "".join(f"<li>{html.escape(n)}</li>" for n in c.never_do)
+        step_items = "".join(f"<li>{html.escape(s)}</li>" for s in c.steps)
+        cards_html.append(
+            f"""
+            <article class="card" id="{html.escape(c.id)}">
+              <div class="badge">TIER 0 PREP CARD &bull; {html.escape(c.code or c.urgency.upper())}</div>
+              <h3>{html.escape(c.title)}</h3>
+              <p>{html.escape(c.summary)}</p>
+              {first_html}
+              <ol>{step_items}</ol>
+              <div class="never"><strong>DO NOT:</strong><ul>{never_items}</ul></div>
+            </article>
+            """
+        )
+
+    results_html = ""
+    if query.strip():
+        hit_blocks: list[str] = []
+        for h in tier1_hits:
+            reader_href = f"/emergency/reader/{urllib.parse.quote(h.doc_id)}/{h.page_start}"
+            img_tag = (
+                f'<div class="diagram"><a href="{html.escape(reader_href)}">'
+                f'<img src="{html.escape(h.diagram_url)}" '
+                f'alt="{html.escape(h.citation)} page diagram" loading="lazy">'
+                f"</a></div>"
+                if h.diagram_url
+                else ""
+            )
+            reader_link = (
+                f'<a class="btn" href="{html.escape(reader_href)}">'
+                f"Open Exact Page {h.page_start}</a>"
+            )
+            pdf_link = (
+                f'<a class="btn secondary" href="{html.escape(h.pdf_url)}">'
+                f"Full PDF {html.escape(h.citation)}</a>"
+                if h.pdf_url
+                else ""
+            )
+            diag_link = (
+                f'<a class="btn secondary" href="{html.escape(h.diagram_url)}">200-DPI Scan</a>'
+                if h.diagram_url
+                else ""
+            )
+            sec_txt = html.escape(h.section_heading)
+            trust_txt = html.escape(h.trust_level)
+            hit_blocks.append(
+                f"""
+                <article class="hit">
+                  <div class="hit-head">
+                    <strong>{html.escape(h.title)}</strong>
+                    <span class="cite">{html.escape(h.citation)}</span>
+                  </div>
+                  <div class="meta">Section: {sec_txt} &bull; Trust: {trust_txt}</div>
+                  <div class="md-body">{_markdown_snippet_to_safe_html(h.content_markdown)}</div>
+                  <div class="actions">{reader_link} {pdf_link} {diag_link}</div>
+                  {img_tag}
+                </article>
+                """
+            )
+        for zh in zim_hits:
+            kurl = html.escape(zh.kiwix_url)
+            hit_blocks.append(
+                f"""
+                <article class="hit zim">
+                  <div class="hit-head">
+                    <strong>[ZIM: {html.escape(zh.zim_id)}] {html.escape(zh.title)}</strong>
+                  </div>
+                  <p>{html.escape(zh.snippet)}</p>
+                  <div class="actions">
+                    <a class="btn secondary" href="{kurl}">Open Full Illustrated Kiwix Article</a>
+                  </div>
+                </article>
+                """
+            )
+        if not hit_blocks:
+            hit_blocks.append(
+                "<p class='empty'>No indexed manual chunks matched. "
+                "Check Tier 0 cards below or browse /kiwix/.</p>"
+            )
+        results_html = (
+            f"<section><h2>Search Results for &ldquo;{escaped_q}&rdquo;</h2>{''.join(hit_blocks)}</section>"
+        )
+
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Stormlamp Emergency Library (:8081 Zero-TLS Fallback)</title>
+  <style>
+    body {{
+      font-family: system-ui, -apple-system, sans-serif;
+      margin: 0 auto; max-width: 980px; padding: 1rem; color: #111827; line-height: 1.45;
+    }}
+    header {{ border-bottom: 4px solid #991b1b; padding-bottom: 0.8rem; margin-bottom: 1rem; }}
+    h1 {{ margin: 0 0 0.3rem 0; color: #991b1b; font-size: 1.45rem; }}
+    form.search {{ display: flex; gap: 0.5rem; margin: 0.9rem 0; flex-wrap: wrap; }}
+    input[type=search] {{
+      flex: 1 1 260px; padding: 0.65rem; font-size: 1rem;
+      border: 2px solid #374151; border-radius: 6px;
+    }}
+    button {{
+      padding: 0.65rem 1.1rem; font-size: 1rem; font-weight: 700;
+      background: #991b1b; color: #fff; border: 0; border-radius: 6px; cursor: pointer;
+    }}
+    .navlinks {{ display: flex; gap: 0.75rem; flex-wrap: wrap; font-size: 0.92rem; }}
+    .card, .hit {{
+      border: 2px solid #d1d5db; border-radius: 8px;
+      padding: 0.95rem; margin-bottom: 1rem; background: #fff;
+    }}
+    .first-act {{
+      border: 2px solid #111827; border-radius: 5px;
+      padding: 0.45rem 0.7rem; margin: 0.45rem 0; background: #f9fafb;
+    }}
+    .never {{
+      background: #fef2f2; border-left: 5px solid #991b1b;
+      padding: 0.5rem 0.8rem; margin: 0.5rem 0;
+    }}
+    .never strong {{ color: #991b1b; }}
+    .badge {{ font-size: 0.75rem; font-weight: 700; color: #991b1b; letter-spacing: 0.04em; }}
+    .cite {{
+      background: #eff6ff; color: #1e3a8a; font-family: monospace;
+      padding: 0.15rem 0.4rem; border-radius: 4px;
+    }}
+    .hit-head {{ display: flex; justify-content: space-between; gap: 0.5rem; flex-wrap: wrap; }}
+    .meta {{ color: #4b5563; font-size: 0.85rem; margin: 0.25rem 0 0.5rem 0; }}
+    .actions {{ display: flex; gap: 0.5rem; margin-top: 0.6rem; flex-wrap: wrap; }}
+    .btn {{
+      display: inline-block; padding: 0.4rem 0.75rem; background: #1e3a8a; color: #fff;
+      text-decoration: none; border-radius: 5px; font-size: 0.88rem; font-weight: 600;
+    }}
+    .btn.secondary {{ background: #374151; }}
+    .diagram img {{
+      max-width: 100%; height: auto; border: 1px solid #9ca3af;
+      border-radius: 4px; margin-top: 0.65rem;
+    }}
+    table {{ width: 100%; border-collapse: collapse; margin: 0.5rem 0; font-size: 0.9rem; }}
+    th, td {{ border: 1px solid #9ca3af; padding: 0.35rem 0.5rem; text-align: left; }}
+    th {{ background: #f3f4f6; }}
+  </style>
+</head>
+<body>
+  <header>
+    <h1>OFF-GRID EMERGENCY MEDICAL &amp; SURVIVAL LIBRARY</h1>
+    <div>
+      Non-AI static &amp; hybrid index active ({stats["documents"]} PDFs,
+      {stats["pages"]} rendered pages, {stats["chunks"]} chunks). Works when GPU LLM is off.
+    </div>
+    <form class="search" action="/emergency/search" method="get">
+      <input type="search" name="q" value="{escaped_q}"
+        placeholder="e.g. deliver a baby, shoulder dystocia, amoxicillin mg/kg, canning PSI..."
+        aria-label="Search manuals">
+      <button type="submit">Search Manuals</button>
+    </form>
+    <nav class="navlinks">
+      <a href="/"><strong>Off-Grid AI Assistant (Grounded Chat)</strong></a>
+      <a href="/emergency/maps"><strong>Offline Maps (/maps)</strong></a>
+      <a href="/emergency/binder"><strong>Printable Prep Cards (22 Modular)</strong></a>
+      <a href="/emergency/manuals">All Indexed Manuals ({stats["documents"]})</a>
+      <a href="/emergency/upload">Add / Upload Manuals</a>
+      <a href="/kiwix/">Kiwix ZIM Encyclopedia (/kiwix/)</a>
+    </nav>
+  </header>
+  {results_html}
+  <section>
+    <h2>
+      Tier 0: Immediate 0-Watt Prep Cards
+      (<a href="/emergency/binder">Customize &amp; Print All 22 &rarr;</a>)
+    </h2>
+    {"".join(cards_html)}
+  </section>
+</body>
+</html>"""
+
+
+def _safe_static_file(base_dir: Path, rel_path: str, allowed_suffixes: set[str]) -> Path:
+    if not rel_path or "\x00" in rel_path or "\\" in rel_path:
+        raise HTTPException(status_code=400, detail="Invalid asset path")
+    base_resolved = base_dir.resolve()
+    candidate = (base_resolved / rel_path).resolve()
+    if not candidate.is_relative_to(base_resolved):
+        raise HTTPException(status_code=403, detail="Path traversal blocked")
+    if candidate.suffix.lower() not in allowed_suffixes:
+        raise HTTPException(status_code=403, detail="Disallowed file extension")
+    if not candidate.is_file():
+        raise HTTPException(status_code=404, detail="Asset not found")
+    return candidate
+
+
+def create_app(
+    settings: OffgridSettings | None = None,
+    *,
+    embedder: Embedder | None = None,
+    reranker: Reranker | None = None,
+    injected_zim_archives: list[ZimArchiveBackend] | None = None,
+    llm_client: ClinicalLLMClient | None = None,
+    fallback_llm_client: ClinicalLLMClient | None = None,
+    allow_unsafe_model: bool = False,
+) -> FastAPI:
+    cfg = settings or load_settings()
+    _ = allow_unsafe_model
+    emb = embedder or build_default_embedder(cfg.models_embed_root, cfg.embed_model_name)
+    rerank = (
+        reranker
+        if reranker is not None
+        else build_default_reranker(cfg.models_embed_root, cfg.rerank_model_name)
+    )
+    searcher = HybridCorpusSearcher(
+        cfg.index_db_path,
+        public_base_url=cfg.public_base_url,
+        embedder=emb,
+        reranker=rerank,
+    )
+    zim_mgr = ZimCorpusManager(
+        cfg.zims_dir,
+        public_base_url=cfg.public_base_url,
+        injected_archives=injected_zim_archives,
+    )
+    custom_binder_dir = cfg.corpus_root / "binder"
+    _, cards = load_binder_modules_and_cards(cfg.binder_dir, custom_binder_dir=custom_binder_dir)
+    web_searcher = MultiProviderWebSearcher()
+    owns_llm = llm_client is None
+    upstream_llm = llm_client or ClinicalLLMClient(cfg)
+    enable_fallback = cfg.llm_mode == "hybrid" and (
+        fallback_llm_client is not None or bool(cfg.fallback_openai_base_url)
+    )
+    owns_fallback_llm = enable_fallback and fallback_llm_client is None
+    fallback_llm: ClinicalLLMClient | None = (
+        (
+            fallback_llm_client
+            or ClinicalLLMClient(
+                cfg,
+                base_url_override=cfg.fallback_openai_base_url,
+                api_key_override=cfg.fallback_openai_api_key,
+                model_override=cfg.fallback_openai_model,
+                connect_timeout_override=5.0,
+                probe_timeout_override=4.0,
+            )
+        )
+        if enable_fallback
+        else None
+    )
+
+    @contextlib.asynccontextmanager
+    async def _lifespan(_: FastAPI) -> AsyncIterator[None]:
+        try:
+            yield
+        finally:
+            if owns_llm:
+                upstream_llm.close()
+            if owns_fallback_llm and fallback_llm is not None:
+                fallback_llm.close()
+
+    app = FastAPI(
+        title="Stormlamp Grounded Emergency Medical & Resilience Tool Server",
+        version=__version__,
+        description=(
+            "Read-only citation-bound Tier 0/1/2 emergency medical and survival RAG server. "
+            "Returns verbatim Markdown tables, `[doc_id, p. N]` citations, 200-DPI `.webp` "
+            "page diagrams, and `#page=N` PDF deep links."
+        ),
+        lifespan=_lifespan,
+    )
+
+    @app.middleware("http")
+    async def _block_browser_cross_site_and_enforce_bearer(
+        request: Request, call_next: Any
+    ) -> Response:
+        req_path = request.url.path
+        if (
+            request.method == "POST"
+            and req_path.startswith(("/tools/", "/mcp"))
+            and (request.headers.get("origin") or request.headers.get("sec-fetch-mode"))
+        ):
+            return JSONResponse(
+                status_code=403,
+                content={"detail": "Browser cross-origin tool invocation is forbidden"},
+            )
+        if cfg.tool_server_api_key and (
+            req_path in {"/tools", "/mcp", "/v1"}
+            or req_path.startswith(("/tools/", "/mcp/", "/v1/"))
+        ):
+            auth_hdr = request.headers.get("authorization") or ""
+            scheme, _, token = auth_hdr.partition(" ")
+            if scheme.lower() != "bearer" or not hmac.compare_digest(
+                token.strip(), cfg.tool_server_api_key
+            ):
+                return JSONResponse(
+                    status_code=401,
+                    headers={"WWW-Authenticate": "Bearer"},
+                    content={"detail": "Missing or invalid Authorization Bearer token"},
+                )
+        resp: Response = await call_next(request)
+        return resp
+
+    def _run_search_library(
+        req: SearchLibraryRequest, *, exclude_user_local: bool = False
+    ) -> dict[str, Any]:
+        raw_tier1 = searcher.search(req.query, top_k=req.top_k, category=req.category)
+        redacted_count = 0
+        if exclude_user_local:
+            tier1_hits = [h for h in raw_tier1 if h.trust_level != "user_local"]
+            redacted_count = len(raw_tier1) - len(tier1_hits)
+        else:
+            tier1_hits = raw_tier1
+        matched_cards = _match_golden_cards(cards, req.query)
+        zim_hits = zim_mgr.search_all(req.query, limit=4) if req.include_zim else []
+
+        wrapped_blocks: list[str] = []
+        for card in matched_cards:
+            card_body = (
+                f"SUMMARY: {card.summary}\n"
+                "NEVER DO:\n"
+                + "\n".join(f"- {item}" for item in card.never_do)
+                + "\nSTEPS:\n"
+                + "\n".join(f"{i + 1}. {step}" for i, step in enumerate(card.steps))
+            )
+            wrapped_blocks.append(
+                wrap_retrieved_evidence(
+                    tier=0,
+                    trust_level="curated_clinical",
+                    title=card.title,
+                    citation=f"[tier0:{card.id}]",
+                    content=card_body,
+                )
+            )
+        for h in tier1_hits:
+            wrapped_blocks.append(
+                wrap_retrieved_evidence(
+                    tier=h.tier,
+                    trust_level=h.trust_level,
+                    title=h.title,
+                    citation=h.citation,
+                    content=h.content_markdown,
+                    pdf_url=h.pdf_url,
+                    diagram_url=h.diagram_url,
+                )
+            )
+        for zh in zim_hits:
+            wrapped_blocks.append(
+                wrap_retrieved_evidence(
+                    tier=2,
+                    trust_level="community_zim",
+                    title=f"{zh.zim_id}: {zh.title}",
+                    citation=f"[zim:{zh.zim_id}:{zh.entry_path}]",
+                    content=zh.snippet,
+                    pdf_url=zh.kiwix_url,
+                )
+            )
+
+        if redacted_count > 0:
+            wrapped_blocks.append(
+                f"[Privacy guard: redacted {redacted_count} private local_custom_pdfs passage(s) "
+                "from cloud LLM prompt; set ALLOW_PRIVATE_CORPUS_CLOUD_EGRESS=true in .env to "
+                "share custom household notes with cloud providers.]"
+            )
+
+        return {
+            "query": req.query,
+            "golden_minute_cards": [asdict(c) for c in matched_cards],
+            "tier1_hits": [asdict(h) for h in tier1_hits],
+            "tier2_zim_hits": [asdict(z) for z in zim_hits],
+            "private_hits_redacted": redacted_count,
+            "wrapped_context": "\n\n".join(wrapped_blocks),
+        }
+
+    def _run_read_manual_page(req: ReadManualPageRequest) -> dict[str, Any]:
+        try:
+            pages = searcher.read_pages(req.doc_id, req.page_start, req.page_end)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        if not pages:
+            raise HTTPException(
+                status_code=404,
+                detail=f"No indexed pages found for doc_id={req.doc_id!r} page={req.page_start}",
+            )
+        wrapped = "\n\n".join(
+            wrap_retrieved_evidence(
+                tier=p.tier,
+                trust_level=p.trust_level,
+                title=p.title,
+                citation=p.citation,
+                content=p.markdown_text,
+                pdf_url=p.pdf_url,
+                diagram_url=p.diagram_url,
+            )
+            for p in pages
+        )
+        return {
+            "doc_id": req.doc_id,
+            "pages": [asdict(p) for p in pages],
+            "wrapped_context": wrapped,
+        }
+
+    def _run_read_zim_article(req: ReadZimArticleRequest) -> dict[str, Any]:
+        try:
+            art = zim_mgr.read_article(req.zim_id, req.entry_path)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        wrapped = wrap_retrieved_evidence(
+            tier=2,
+            trust_level="community_zim",
+            title=f"{art.zim_id}: {art.title}",
+            citation=f"[zim:{art.zim_id}:{art.entry_path}]",
+            content=art.markdown_text,
+            pdf_url=art.kiwix_url,
+        )
+        return {
+            "article": asdict(art),
+            "wrapped_context": wrapped,
+        }
+
+    def _run_web_search(req: WebSearchRequest) -> dict[str, Any]:
+        res = web_searcher.search(req.query, provider=req.provider, num_results=req.num_results)
+        blocks = [
+            wrap_retrieved_evidence(
+                tier=3,
+                trust_level="live_web_search",
+                title=str(item.get("title") or item.get("url") or "Web Result"),
+                citation=f"[web:{item.get('url', '')}]",
+                content=str(item.get("snippet") or ""),
+            )
+            for item in res.get("results", [])
+        ]
+        return {**res, "wrapped_context": "\n\n".join(blocks)}
+
+    def _run_browse_webpage(req: BrowseWebpageRequest) -> dict[str, Any]:
+        try:
+            return browse_webpage_interactive(
+                req.url,
+                click_selector=req.click_selector,
+                fill_selector=req.fill_selector,
+                fill_text=req.fill_text,
+                wait_ms=req.wait_ms,
+            )
+        except SSRFBlockedError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        except BrowseConcurrencyError as exc:
+            raise HTTPException(status_code=429, detail=str(exc)) from exc
+        except (OSError, httpx.HTTPError, RuntimeError) as exc:
+            raise HTTPException(status_code=502, detail=f"Webpage fetch failed: {exc}") from exc
+
+    def _run_save_to_offgrid_library(req: SaveToOffgridLibraryRequest) -> dict[str, Any]:
+        try:
+            return save_document_to_custom_library(
+                cfg.corpus_root,
+                filename=req.filename,
+                source_url=req.source_url,
+                markdown_content=req.markdown_content,
+            )
+        except SSRFBlockedError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except (OSError, httpx.HTTPError) as exc:
+            raise HTTPException(status_code=502, detail=f"Failed saving custom document: {exc}") from exc
+
+    def _run_lookup_offline_map(req: LookupOfflineMapRequest) -> dict[str, Any]:
+        return lookup_offline_map_landmarks(
+            query=req.query,
+            category=req.category,
+            region=req.region,
+            origin_lat=req.origin_lat,
+            origin_lon=req.origin_lon,
+            maps_dir=cfg.maps_dir,
+            public_base_url=cfg.public_base_url,
+            limit=req.limit,
+        )
+
+    def _offline_search_model_entry(created_now: int) -> dict[str, Any]:
+        return {
+            "id": OFFLINE_SEARCH_MODEL_ID,
+            "object": "model",
+            "created": created_now,
+            "owned_by": "stormlamp",
+            "name": "Stormlamp Offline Search (No LLM — Manuals, Diagrams & Kiwix)",
+            "description": (
+                "Deterministic CPU hybrid search over Tier 0 Golden Minute cards, Tier 1 "
+                "PDF manuals/tables/diagrams, offline maps, and Tier 2 Kiwix ZIM archives."
+            ),
+            "stormlamp_safety": {"passed": True, "warnings": []},
+        }
+
+    def _navigator_model_entry(created_now: int) -> dict[str, Any]:
+        return {
+            "id": NAVIGATOR_MODEL_ID,
+            "object": "model",
+            "created": created_now,
+            "owned_by": "stormlamp",
+            "name": "Stormlamp Navigator (LLM Query Expansion -> Verbatim Manual Pages Only)",
+            "description": (
+                "Uses the LLM strictly to translate lay phrasing into manual search terms, "
+                "returning verbatim manual excerpts, exact page scans, and checklists with zero AI prose."
+            ),
+            "stormlamp_safety": {"passed": True, "warnings": []},
+        }
+
+    def _deterministic_auxiliary_output(messages: list[dict[str, Any]]) -> str:
+        last_txt = _extract_message_text(messages[-1].get("content")) if messages else ""
+        low = last_txt.lower()
+        if _OPEN_WEBUI_EMOJI_TASK_RE.search(last_txt):
+            return "🔦"
+        if "tags categorizing" in low:
+            return '{"tags": ["offline-library"]}'
+        if "follow-up questions" in low:
+            return '{"follow_ups": []}'
+        if "search queries" in low:
+            return '{"queries": []}'
+        return '{"title": "Offline Library Search"}'
+
+    def _build_deterministic_offline_answer(
+        raw_messages: list[dict[str, Any]],
+        *,
+        banner_note: str,
+        extra_queries: list[str] | None = None,
+    ) -> tuple[str, list[str], list[str], list[str]]:
+        user_query = ""
+        for msg in reversed(raw_messages):
+            if isinstance(msg, dict) and str(msg.get("role", "")) == "user":
+                user_query, _ = _unwrap_user_turn_text(_extract_message_text(msg.get("content")))
+                if user_query:
+                    break
+
+        citations: list[str] = []
+        diagrams: list[str] = []
+        pdfs: list[str] = []
+        sections: list[str] = [f"> {banner_note}"]
+
+        if not user_query:
+            sections.append(
+                "Enter keywords or a question to search indexed manuals, 200-DPI diagrams, "
+                "Golden Minute checklists, and Kiwix encyclopedias, or open `/emergency`, "
+                "`/maps`, and `/kiwix/` directly."
+            )
+            return ("\n\n".join(sections), citations, diagrams, pdfs)
+
+        search_queries = [user_query]
+        for eq in extra_queries or []:
+            cleaned_eq = eq.strip()
+            if cleaned_eq and cleaned_eq.lower() not in {q.lower() for q in search_queries}:
+                search_queries.append(cleaned_eq)
+
+        matched_cards: list[GoldenMinuteCard] = []
+        seen_card_ids: set[str] = set()
+        tier1_hits: list[SearchHit] = []
+        seen_chunk_ids: set[str] = set()
+        zim_hits: list[ZimHit] = []
+        seen_zim_keys: set[tuple[str, str]] = set()
+        map_hits: list[dict[str, Any]] = []
+        seen_map_names: set[str] = set()
+
+        for sq in search_queries[:3]:
+            for c in _match_golden_cards(cards, sq):
+                if c.id not in seen_card_ids:
+                    seen_card_ids.add(c.id)
+                    matched_cards.append(c)
+            for h in searcher.search(sq, top_k=4):
+                if h.chunk_id not in seen_chunk_ids and len(tier1_hits) < 6:
+                    seen_chunk_ids.add(h.chunk_id)
+                    tier1_hits.append(h)
+            for zh in zim_mgr.search_all(sq, limit=4):
+                zkey = (zh.zim_id, zh.entry_path)
+                if zkey not in seen_zim_keys and len(zim_hits) < 4:
+                    seen_zim_keys.add(zkey)
+                    zim_hits.append(zh)
+            for lm in lookup_offline_map_landmarks(
+                query=sq,
+                maps_dir=cfg.maps_dir,
+                public_base_url=cfg.public_base_url,
+                limit=3,
+            ).get("landmarks", []):
+                lname = str(lm.get("name", ""))
+                if lname and lname not in seen_map_names and len(map_hits) < 4:
+                    seen_map_names.add(lname)
+                    map_hits.append(lm)
+
+        base_prefix = cfg.public_base_url.rstrip("/")
+
+        if matched_cards:
+            card_lines = ["### Tier 0: Immediate 0-Watt Prep Checklists"]
+            for c in matched_cards[:2]:
+                cite = f"[tier0:{c.id}]"
+                citations.append(cite)
+                card_lines.append(f"#### {c.title} `{cite}`\n{c.summary}")
+                if c.first_action:
+                    card_lines.append(f"**FIRST:** {c.first_action}")
+                card_lines.append(
+                    "**Steps:**\n" + "\n".join(f"{i + 1}. {s}" for i, s in enumerate(c.steps))
+                )
+                if c.never_do:
+                    card_lines.append(
+                        "**DO NOT:**\n" + "\n".join(f"- {item}" for item in c.never_do)
+                    )
+            sections.append("\n\n".join(card_lines))
+
+        if tier1_hits:
+            hit_lines = ["### Tier 1: Verified Manual Excerpts & Diagrams"]
+            for h in tier1_hits:
+                if h.citation not in citations:
+                    citations.append(h.citation)
+                reader_url = (
+                    f"{base_prefix}/emergency/reader/{urllib.parse.quote(h.doc_id)}/{h.page_start}"
+                )
+                links: list[str] = [f"[Open Exact Page {h.page_start}]({reader_url})"]
+                if h.pdf_url:
+                    if h.pdf_url not in pdfs:
+                        pdfs.append(h.pdf_url)
+                    links.append(f"[Full PDF {h.citation}]({h.pdf_url})")
+                if h.diagram_url:
+                    if h.diagram_url not in diagrams:
+                        diagrams.append(h.diagram_url)
+                    links.append(f"[200-DPI Page Scan]({h.diagram_url})")
+                link_bar = " · ".join(links)
+                body_md = h.content_markdown.strip()
+                img_md = f"\n\n![Diagram {h.citation}]({h.diagram_url})" if h.diagram_url else ""
+                hit_lines.append(
+                    f"#### {h.title} `{h.citation}`\n"
+                    + (f"{link_bar}\n\n" if link_bar else "")
+                    + f"{body_md}{img_md}"
+                )
+            sections.append("\n\n".join(hit_lines))
+
+        if map_hits:
+            m_lines = ["### Offline Emergency Map Landmarks"]
+            for lm in map_hits:
+                m_lines.append(
+                    f"- **{lm['name']}** (`{lm['lat']:.4f}, {lm['lon']:.4f}`) — "
+                    f"{lm['summary']} ([Open on /maps]({lm['map_url']}))"
+                )
+            sections.append("\n".join(m_lines))
+
+        if zim_hits:
+            z_lines = ["### Tier 2: Kiwix Encyclopedia Articles"]
+            for zh in zim_hits:
+                zcite = f"[zim:{zh.zim_id}:{zh.entry_path}]"
+                if zcite not in citations:
+                    citations.append(zcite)
+                z_lines.append(
+                    f"- **[{zh.title}]({zh.kiwix_url})** `{zcite}` — {zh.snippet}"
+                )
+            sections.append("\n".join(z_lines))
+
+        if not (matched_cards or tier1_hits or map_hits or zim_hits):
+            sections.append(
+                f"No exact offline passages matched `{user_query}`. Try broader keywords at "
+                "[`/emergency`](/emergency), browse [`/emergency/manuals`](/emergency/manuals), "
+                "open [`/maps`](/maps), or search [`/kiwix/`](/kiwix/)."
+            )
+
+        return ("\n\n".join(sections), citations, diagrams, pdfs)
+
+    def _stream_static_markdown_sse(
+        markdown_text: str,
+        *,
+        completion_id: str,
+        created_ts: int,
+        model_id: str,
+    ) -> Iterator[bytes]:
+        def _chunk(delta: dict[str, Any], finish: str | None = None) -> bytes:
+            obj = {
+                "id": completion_id,
+                "object": "chat.completion.chunk",
+                "created": created_ts,
+                "model": model_id,
+                "choices": [{"index": 0, "delta": delta, "finish_reason": finish}],
+            }
+            return f"data: {_json_str(obj)}\n\n".encode()
+
+        yield _chunk({"role": "assistant", "content": ""}, None)
+        yield _chunk({"content": markdown_text}, None)
+        yield _chunk({}, "stop")
+        yield b"data: [DONE]\n\n"
+
+    def _resolve_client_safe_model(
+        client_inst: ClinicalLLMClient,
+        requested_model: str,
+        *,
+        has_images: bool = False,
+        ignore_requested_id: bool = False,
+    ) -> tuple[str | None, str | None, JSONResponse | None, bool]:
+        """Resolve `(target_model, auto_vision_note, error_response, upstream_unreachable)`."""
+        try:
+            raw_models, report = client_inst.list_upstream_models()
+        except httpx.HTTPError as exc:
+            return (
+                None,
+                None,
+                _openai_error(
+                    503,
+                    f"Upstream /v1 inference server unreachable ({exc}). "
+                    "Static non-AI emergency checklists and manuals remain active at /emergency.",
+                    "upstream_unavailable",
+                    "upstream_unavailable",
+                ),
+                True,
+            )
+
+        alias_to_id: dict[str, str] = {}
+        preferred_ids: list[str] = []
+        for item in raw_models:
+            mid = str(item.get("id", ""))
+            if not mid:
+                continue
+            item_issues = check_model_entry_safety(item)
+            alias_to_id[mid.lower()] = mid
+            for alias in extract_model_aliases(item):
+                alias_to_id.setdefault(alias.lower(), mid)
+            if not item_issues:
+                preferred_ids.append(mid)
+
+        preferred_ids.sort(
+            key=lambda m: (
+                0 if "ablit-a05" in m.lower() else (1 if "nvfp4" in m.lower() else 2)
+            )
+        )
+
+        virtual_ids = {
+            "stormlamp-clinical",
+            AUTO_MODEL_ID,
+            NAVIGATOR_MODEL_ID,
+            OFFLINE_SEARCH_MODEL_ID,
+            FORCE_OFFLINE_MODEL_ID,
+        }
+        req_clean = "" if ignore_requested_id else requested_model.strip()
+        if (
+            req_clean.lower() == "qwen3.8-flash-next-ablit-bf16"
+            and "qwen3.8-flash-next-ablit-a05-bf16" in alias_to_id
+        ):
+            req_clean = "qwen3.8-flash-next-ablit-a05-bf16"
+
+        upstream_ids = report.available_models
+        req_canonical = (
+            alias_to_id.get(req_clean.lower()) if req_clean and req_clean not in virtual_ids else None
+        )
+        cfg_model = client_inst.default_model
+        cfg_canonical = alias_to_id.get(cfg_model.lower()) if cfg_model else None
+
+        if req_canonical is not None:
+            target = req_canonical
+        elif req_clean and req_clean not in virtual_ids and not upstream_ids:
+            target = req_clean
+        elif cfg_model and (not upstream_ids or cfg_canonical is not None):
+            target = cfg_canonical or cfg_model
+        elif preferred_ids:
+            target = preferred_ids[0]
+        elif upstream_ids:
+            target = upstream_ids[0]
+        else:
+            target = req_clean if req_clean not in virtual_ids else ""
+
+        if not target:
+            return (
+                None,
+                None,
+                _openai_error(
+                    503,
+                    "No model is currently served at upstream /v1/models. "
+                    "Static emergency checklists and manuals remain active at /emergency.",
+                    "upstream_unavailable",
+                    "no_model_served",
+                ),
+                True,
+            )
+
+        vision_note: str | None = None
+        if has_images:
+            vision_target = select_vision_model_id(
+                raw_models,
+                current_target=target,
+                configured_vision_model=cfg.openai_vision_model,
+                allow_unsafe_vision=True,
+            )
+            if vision_target != target:
+                vision_note = f"[Auto-routed image input to vision model: {vision_target}]\n\n"
+                target = vision_target
+
+        return target, vision_note, None, False
+
+    def _prepare_agent_messages(
+        raw_messages: list[dict[str, Any]],
+    ) -> list[dict[str, Any]]:
+        """Sanitize multi-turn chat history and prepend `OFFGRID_AGENT_SYSTEM_PROMPT`."""
+        has_user = False
+        for msg in raw_messages:
+            if not isinstance(msg, dict):
+                raise ValueError("Each message in 'messages' must be a JSON object")
+            if str(msg.get("role", "")) == "user":
+                has_user = True
+        if not has_user:
+            raise ValueError("Chat completion request must contain at least one 'user' message")
+
+        out_messages: list[dict[str, Any]] = [
+            {"role": "system", "content": OFFGRID_AGENT_SYSTEM_PROMPT}
+        ]
+
+        for msg in raw_messages:
+            role = str(msg.get("role", ""))
+            if role == "system":
+                continue
+            copied = dict(msg)
+            raw_content = copied.get("content")
+
+            if role == "assistant":
+                if raw_content is not None:
+                    copied["content"] = _sanitize_history_content(raw_content, strip_thoughts=True)
+                out_messages.append(copied)
+                continue
+
+            if role == "user":
+                clean_text, attached_ctx = _unwrap_user_turn_text(_extract_message_text(raw_content))
+                if attached_ctx:
+                    att_block = wrap_retrieved_evidence(
+                        tier=2,
+                        trust_level="user_attachment",
+                        title="Open WebUI Attached Context",
+                        citation="[attachment]",
+                        content=attached_ctx[:16_000],
+                    )
+                    user_text = f"{att_block}\n\n{clean_text}".strip()
+                else:
+                    user_text = clean_text
+
+                if isinstance(raw_content, list):
+                    non_text_blocks = [
+                        dict(part)
+                        for part in raw_content
+                        if isinstance(part, dict)
+                        and part.get("type") not in {"text", "input_text", "output_text"}
+                    ]
+                    prompt_body = user_text or "Inspect the attached image and help with my question."
+                    copied["content"] = [{"type": "text", "text": prompt_body}, *non_text_blocks]
+                else:
+                    copied["content"] = user_text
+                out_messages.append(copied)
+                continue
+
+            out_messages.append(copied)
+
+        return out_messages
+
+    def _execute_agent_tool_call(
+        tool_name: str,
+        raw_arguments: str,
+        citations: list[str],
+        diagrams: list[str],
+        pdfs: list[str],
+        *,
+        source_refs: list[SourcePageRef] | None = None,
+        redact_private_for_cloud: bool = False,
+    ) -> tuple[str, str]:
+        """Execute one `stormlamp` tool call inside the server-side agent loop."""
+        try:
+            parsed_args = json.loads(raw_arguments or "{}")
+            if not isinstance(parsed_args, dict):
+                return ("Tool error: arguments must be a JSON object.", f"[Tool {tool_name}: bad args]")
+        except json.JSONDecodeError as exc:
+            return (f"Tool error: malformed JSON arguments ({exc}).", f"[Tool {tool_name}: JSON error]")
+
+        base_prefix = cfg.public_base_url.rstrip("/")
+
+        try:
+            if tool_name == "search_library":
+                s_req = SearchLibraryRequest(**parsed_args)
+                out = _run_search_library(s_req, exclude_user_local=redact_private_for_cloud)
+                for h in out["tier1_hits"]:
+                    if h["citation"] not in citations:
+                        citations.append(h["citation"])
+                    if h["diagram_url"] and h["diagram_url"] not in diagrams:
+                        diagrams.append(h["diagram_url"])
+                    if h["pdf_url"] and h["pdf_url"] not in pdfs:
+                        pdfs.append(h["pdf_url"])
+                    if source_refs is not None:
+                        p_start = int(h["page_start"])
+                        did = str(h["doc_id"])
+                        source_refs.append(
+                            SourcePageRef(
+                                kind="manual_page",
+                                title=str(h["title"]),
+                                citation=str(h["citation"]),
+                                doc_id=did,
+                                page_num=p_start,
+                                reader_url=(
+                                    f"{base_prefix}/emergency/reader/"
+                                    f"{urllib.parse.quote(did)}/{p_start}"
+                                ),
+                                pdf_url=str(h["pdf_url"]),
+                                diagram_url=str(h["diagram_url"]),
+                            )
+                        )
+                for z in out["tier2_zim_hits"]:
+                    zc = f"[zim:{z['zim_id']}:{z['entry_path']}]"
+                    if zc not in citations:
+                        citations.append(zc)
+                    if source_refs is not None:
+                        source_refs.append(
+                            SourcePageRef(
+                                kind="zim_article",
+                                title=f"{z['zim_id']}: {z['title']}",
+                                citation=zc,
+                                pdf_url=str(z["kiwix_url"]),
+                            )
+                        )
+                for c in out["golden_minute_cards"]:
+                    cid = f"[tier0:{c['id']}]"
+                    if cid not in citations:
+                        citations.append(cid)
+                    if source_refs is not None:
+                        source_refs.append(
+                            SourcePageRef(
+                                kind="prep_card",
+                                title=str(c["title"]),
+                                citation=cid,
+                                reader_url=(
+                                    f"{base_prefix}/emergency/binder#card-"
+                                    f"{urllib.parse.quote(str(c['id']))}"
+                                ),
+                            )
+                        )
+                summary = (
+                    f"[Tool: search_library({s_req.query!r}) -> "
+                    f"{len(out['tier1_hits'])} manual hits, "
+                    f"{len(out['tier2_zim_hits'])} ZIM hits, "
+                    f"{len(out['golden_minute_cards'])} cards]"
+                )
+                body = out["wrapped_context"] or "No matching offline manual or ZIM passages found."
+                return (body, summary)
+
+            if tool_name == "read_manual_page":
+                p_req = ReadManualPageRequest(**parsed_args)
+                out = _run_read_manual_page(p_req)
+                if redact_private_for_cloud and any(
+                    p.get("trust_level") == "user_local" for p in out["pages"]
+                ):
+                    msg = (
+                        f"[Privacy guard: document {p_req.doc_id!r} belongs to private "
+                        "local_custom_pdfs and is withheld from cloud LLMs by default; set "
+                        "ALLOW_PRIVATE_CORPUS_CLOUD_EGRESS=true in .env to permit cloud sharing.]"
+                    )
+                    return (msg, f"[Tool: read_manual_page({p_req.doc_id!r}) -> privacy redacted]")
+                direct_refs: list[SourcePageRef] = []
+                for p in out["pages"]:
+                    if p["citation"] not in citations:
+                        citations.append(p["citation"])
+                    if p["diagram_url"] and p["diagram_url"] not in diagrams:
+                        diagrams.append(p["diagram_url"])
+                    if p["pdf_url"] and p["pdf_url"] not in pdfs:
+                        pdfs.append(p["pdf_url"])
+                    pnum = int(p["page_num"])
+                    did = str(p["doc_id"])
+                    direct_refs.append(
+                        SourcePageRef(
+                            kind="manual_page",
+                            title=str(p["title"]),
+                            citation=str(p["citation"]),
+                            doc_id=did,
+                            page_num=pnum,
+                            reader_url=(
+                                f"{base_prefix}/emergency/reader/"
+                                f"{urllib.parse.quote(did)}/{pnum}"
+                            ),
+                            pdf_url=str(p["pdf_url"]),
+                            diagram_url=str(p["diagram_url"]),
+                        )
+                    )
+                if source_refs is not None and direct_refs:
+                    source_refs[0:0] = direct_refs
+                summary = (
+                    f"[Tool: read_manual_page({p_req.doc_id!r}, p.{p_req.page_start}) -> "
+                    f"{len(out['pages'])} page(s)]"
+                )
+                return (out["wrapped_context"], summary)
+
+            if tool_name == "read_zim_article":
+                z_req = ReadZimArticleRequest(**parsed_args)
+                out = _run_read_zim_article(z_req)
+                zc = f"[zim:{z_req.zim_id}:{z_req.entry_path}]"
+                if zc not in citations:
+                    citations.append(zc)
+                if source_refs is not None:
+                    art_obj = out.get("article") or {}
+                    source_refs.insert(
+                        0,
+                        SourcePageRef(
+                            kind="zim_article",
+                            title=f"{z_req.zim_id}: {art_obj.get('title', z_req.entry_path)}",
+                            citation=zc,
+                            pdf_url=str(art_obj.get("kiwix_url", "")),
+                        ),
+                    )
+                summary = f"[Tool: read_zim_article({z_req.zim_id!r}, {z_req.entry_path!r})]"
+                return (out["wrapped_context"], summary)
+
+            if tool_name == "list_golden_minute_cards":
+                out = {"cards": [asdict(c) for c in cards]}
+                return (_json_str(out), f"[Tool: list_golden_minute_cards() -> {len(cards)} cards]")
+
+            if tool_name == "web_search":
+                w_req = WebSearchRequest(**parsed_args)
+                out = _run_web_search(w_req)
+                for w_item in out.get("results", []):
+                    w_url = str(w_item.get("url") or "").strip()
+                    if w_url:
+                        wc = f"[web:{w_url}]"
+                        if wc not in citations:
+                            citations.append(wc)
+                if not out.get("online", True):
+                    summary = f"[Tool: web_search({w_req.query!r}) -> WAN offline; using local library]"
+                else:
+                    n_res = len(out.get("results", []))
+                    prov = out.get("provider", "auto")
+                    summary = f"[Tool: web_search({w_req.query!r}) -> {n_res} results ({prov})]"
+                return (out["wrapped_context"] or _json_str(out), summary)
+
+            if tool_name == "browse_webpage":
+                b_req = BrowseWebpageRequest(**parsed_args)
+                out = _run_browse_webpage(b_req)
+                summary = f"[Tool: browse_webpage({b_req.url!r}) -> {out.get('engine', 'ok')}]"
+                return (_json_str(out), summary)
+
+            if tool_name == "save_to_offgrid_library":
+                sv_req = SaveToOffgridLibraryRequest(**parsed_args)
+                out = _run_save_to_offgrid_library(sv_req)
+                summary = f"[Tool: save_to_offgrid_library({sv_req.filename!r}) -> saved]"
+                return (_json_str(out), summary)
+
+            if tool_name == "lookup_offline_map":
+                m_req = LookupOfflineMapRequest(**parsed_args)
+                out = _run_lookup_offline_map(m_req)
+                if redact_private_for_cloud:
+                    redacted_out = {
+                        "query": out.get("query", ""),
+                        "viewer_url": out.get("viewer_url", "/maps"),
+                        "landmarks_configured": out.get("landmarks_configured", False),
+                        "privacy_redacted": True,
+                        "landmarks": [],
+                        "available_pmtiles": out.get("available_pmtiles", []),
+                        "note": (
+                            "Custom household landmarks.json coordinates are withheld from cloud "
+                            "LLMs by default; open /maps locally or set "
+                            "ALLOW_PRIVATE_CORPUS_CLOUD_EGRESS=true in .env."
+                        ),
+                    }
+                    return (
+                        _json_str(redacted_out),
+                        f"[Tool: lookup_offline_map({m_req.query!r}) -> landmarks redacted for cloud]",
+                    )
+                summary = (
+                    f"[Tool: lookup_offline_map({m_req.query!r}) -> "
+                    f"{len(out['landmarks'])} landmarks, {len(out['available_pmtiles'])} basemaps]"
+                )
+                return (_json_str(out), summary)
+
+            return (f"Tool error: unknown tool {tool_name!r}", f"[Tool error: unknown {tool_name!r}]")
+        except HTTPException as exc:
+            return (f"Tool error ({exc.status_code}): {exc.detail}", f"[Tool {tool_name}: {exc.detail}]")
+        except Exception as exc:
+            return (f"Tool error: {exc}", f"[Tool {tool_name}: error]")
+
+    def _stream_agent_or_passthrough_sse(
+        initial_messages: list[dict[str, Any]],
+        *,
+        active_llm: ClinicalLLMClient,
+        first_upstream_resp: httpx.Response,
+        completion_id: str,
+        created_ts: int,
+        target_model: str,
+        effective_max: int | None,
+        prefer_max_comp: bool,
+        caller_tools: list[dict[str, Any]] | None,
+        caller_tool_choice: str | dict[str, Any] | None,
+        include_usage: bool,
+        redact_private_for_cloud: bool,
+        initial_reasoning_note: str | None = None,
+    ) -> Iterator[bytes]:
+        served_model = target_model
+        last_usage: dict[str, Any] | None = None
+        passthrough_mode = caller_tools is not None
+        loop_messages = [dict(m) for m in initial_messages]
+        max_steps = 0 if passthrough_mode else cfg.max_agent_steps
+        emitted_any_visible = False
+
+        def _fmt_chunk(delta: dict[str, Any], finish_reason: str | None = None) -> bytes:
+            obj: dict[str, Any] = {
+                "id": completion_id,
+                "object": "chat.completion.chunk",
+                "created": created_ts,
+                "model": served_model,
+                "choices": [
+                    {
+                        "index": 0,
+                        "delta": delta,
+                        "finish_reason": finish_reason,
+                    }
+                ],
+            }
+            return f"data: {_json_str(obj)}\n\n".encode()
+
+        citations: list[str] = []
+        diagrams: list[str] = []
+        pdfs: list[str] = []
+        source_refs: list[SourcePageRef] = []
+        current_resp: httpx.Response | None = first_upstream_resp
+
+        try:
+            yield _fmt_chunk({"role": "assistant", "content": ""}, None)
+            if initial_reasoning_note:
+                yield _fmt_chunk({"reasoning_content": initial_reasoning_note}, None)
+
+            for step_idx in range(max_steps + 1):
+                if current_resp is None:
+                    step_tools = (
+                        AGENT_OPENAI_TOOLS if (not passthrough_mode and step_idx < max_steps) else None
+                    )
+                    step_payload = active_llm.build_safe_completion_payload(
+                        loop_messages,
+                        model=target_model,
+                        stream=True,
+                        max_tokens=effective_max,
+                        prefer_max_completion_tokens=prefer_max_comp,
+                        tools=step_tools,
+                    )
+                    try:
+                        current_resp = active_llm.open_raw_sse_response(step_payload)
+                    except httpx.HTTPError as exc:
+                        yield _fmt_chunk(
+                            {
+                                "content": (
+                                    f"\n\n[Upstream inference error on step {step_idx + 1}: {exc} — "
+                                    "static manuals remain active at /emergency]"
+                                )
+                            },
+                            None,
+                        )
+                        break
+
+                router = StreamThoughtRouter()
+                tc_by_index: dict[int, dict[str, Any]] = {}
+                step_visible_parts: list[str] = []
+                upstream_finish_reason: str | None = None
+                saw_passthrough_tcs = False
+
+                try:
+                    for raw_line in current_resp.iter_lines():
+                        line = raw_line.strip()
+                        if not line or not line.startswith("data:"):
+                            continue
+                        data_str = line[len("data:") :].strip()
+                        if data_str == "[DONE]":
+                            break
+                        try:
+                            event = json.loads(data_str)
+                        except json.JSONDecodeError:
+                            continue
+                        if not isinstance(event, dict):
+                            continue
+                        if event.get("model"):
+                            served_model = str(event["model"])
+                        if isinstance(event.get("usage"), dict):
+                            last_usage = event["usage"]
+                        choices = event.get("choices") or []
+                        if not choices or not isinstance(choices[0], dict):
+                            continue
+                        if choices[0].get("finish_reason"):
+                            upstream_finish_reason = str(choices[0]["finish_reason"])
+                        delta = choices[0].get("delta") or {}
+                        if not isinstance(delta, dict):
+                            continue
+
+                        if delta.get("tool_calls") and isinstance(delta["tool_calls"], list):
+                            if passthrough_mode:
+                                saw_passthrough_tcs = True
+                                yield _fmt_chunk({"tool_calls": delta["tool_calls"]}, None)
+                            else:
+                                merge_streamed_tool_call_deltas(tc_by_index, delta["tool_calls"])
+
+                        r_piece = str(
+                            delta.get("reasoning_content")
+                            or delta.get("reasoning")
+                            or delta.get("thinking")
+                            or ""
+                        )
+                        if r_piece:
+                            yield _fmt_chunk({"reasoning_content": r_piece}, None)
+
+                        piece = str(delta.get("content") or "")
+                        if piece:
+                            th_part, vis_part = router.feed(piece)
+                            if th_part:
+                                yield _fmt_chunk({"reasoning_content": th_part}, None)
+                            if vis_part:
+                                if emitted_any_visible and not step_visible_parts:
+                                    vis_part = "\n\n" + vis_part
+                                step_visible_parts.append(vis_part)
+                                emitted_any_visible = True
+                                yield _fmt_chunk({"content": vis_part}, None)
+                except httpx.HTTPError:
+                    yield _fmt_chunk(
+                        {
+                            "content": (
+                                "\n\n[Upstream inference stream interrupted — consult static "
+                                "emergency checklists and manuals at /emergency]"
+                            )
+                        },
+                        None,
+                    )
+                    break
+                finally:
+                    current_resp.close()
+                    current_resp = None
+
+                tail_th, tail_vis = router.finalize()
+                if tail_th:
+                    yield _fmt_chunk({"reasoning_content": tail_th}, None)
+                if tail_vis:
+                    if emitted_any_visible and not step_visible_parts:
+                        tail_vis = "\n\n" + tail_vis
+                    step_visible_parts.append(tail_vis)
+                    emitted_any_visible = True
+                    yield _fmt_chunk({"content": tail_vis}, None)
+
+                if passthrough_mode:
+                    final_r = upstream_finish_reason or ("tool_calls" if saw_passthrough_tcs else "stop")
+                    yield _fmt_chunk({}, final_r)
+                    break
+
+                assembled_tcs = finalize_streamed_tool_calls(tc_by_index)
+                if not assembled_tcs or step_idx >= max_steps:
+                    if upstream_finish_reason == "length":
+                        cutoff_note = format_length_cutoff_suffix("".join(step_visible_parts))
+                        yield _fmt_chunk({"content": cutoff_note}, None)
+                    drawer_md = format_sources_drawer_markdown(source_refs)
+                    if drawer_md:
+                        yield _fmt_chunk({"content": drawer_md}, None)
+                    yield _fmt_chunk({}, upstream_finish_reason or "stop")
+                    break
+
+                loop_messages.append(
+                    {
+                        "role": "assistant",
+                        "content": "".join(step_visible_parts).strip(),
+                        "tool_calls": assembled_tcs,
+                    }
+                )
+                for tc in assembled_tcs:
+                    fn = tc.get("function") or {}
+                    fname = str(fn.get("name") or "")
+                    fargs_raw = str(fn.get("arguments") or "{}")
+                    tool_out, status_line = _execute_agent_tool_call(
+                        fname,
+                        fargs_raw,
+                        citations,
+                        diagrams,
+                        pdfs,
+                        source_refs=source_refs,
+                        redact_private_for_cloud=redact_private_for_cloud,
+                    )
+                    yield _fmt_chunk({"reasoning_content": f"\n\n{status_line}\n\n"}, None)
+                    loop_messages.append(
+                        {
+                            "role": "tool",
+                            "tool_call_id": str(tc.get("id") or "call_0"),
+                            "name": fname,
+                            "content": tool_out,
+                        }
+                    )
+
+            if include_usage and last_usage is not None:
+                usage_obj = {
+                    "id": completion_id,
+                    "object": "chat.completion.chunk",
+                    "created": created_ts,
+                    "model": served_model,
+                    "choices": [],
+                    "usage": last_usage,
+                }
+                yield f"data: {_json_str(usage_obj)}\n\n".encode()
+            yield b"data: [DONE]\n\n"
+        finally:
+            if current_resp is not None:
+                current_resp.close()
+
+    @app.get("/v1/models", include_in_schema=False)
+    def openai_list_models() -> Response:
+        created_now = int(time.time())
+        if cfg.llm_mode == "none":
+            return JSONResponse(
+                status_code=200,
+                content={
+                    "object": "list",
+                    "data": [_offline_search_model_entry(created_now)],
+                    "stormlamp_mode": "none",
+                    "stormlamp_upstream_available": False,
+                },
+            )
+
+        active_client = upstream_llm
+        failover_used = False
+        try:
+            raw_models, _ = active_client.list_upstream_models()
+        except httpx.HTTPError as exc:
+            if fallback_llm is not None:
+                try:
+                    raw_models, _ = fallback_llm.list_upstream_models()
+                    active_client = fallback_llm
+                    failover_used = True
+                except httpx.HTTPError as fb_exc:
+                    fallback_data = (
+                        [_offline_search_model_entry(created_now)]
+                        if cfg.offline_search_fallback
+                        else []
+                    )
+                    return JSONResponse(
+                        status_code=200,
+                        content={
+                            "object": "list",
+                            "data": fallback_data,
+                            "stormlamp_mode": cfg.llm_mode,
+                            "stormlamp_upstream_available": False,
+                            "stormlamp_detail": f"primary={exc}; fallback={fb_exc}",
+                        },
+                    )
+            else:
+                fallback_data = (
+                    [_offline_search_model_entry(created_now)]
+                    if cfg.offline_search_fallback
+                    else []
+                )
+                return JSONResponse(
+                    status_code=200,
+                    content={
+                        "object": "list",
+                        "data": fallback_data,
+                        "stormlamp_mode": cfg.llm_mode,
+                        "stormlamp_upstream_available": False,
+                        "stormlamp_detail": str(exc),
+                    },
+                )
+
+        annotated: list[dict[str, Any]] = []
+        alias_to_id: dict[str, str] = {}
+        for item in raw_models:
+            mid = str(item.get("id", ""))
+            if not mid:
+                continue
+            alias_to_id[mid.lower()] = mid
+            for alias in extract_model_aliases(item):
+                alias_to_id.setdefault(alias.lower(), mid)
+            issues = check_model_entry_safety(item)
+            entry: dict[str, Any] = {
+                "id": mid,
+                "object": "model",
+                "created": int(item.get("created") or created_now),
+                "owned_by": str(item.get("owned_by") or "stormlamp"),
+                "stormlamp_safety": {
+                    "passed": len(issues) == 0,
+                    "warnings": issues,
+                },
+            }
+            if isinstance(item.get("name"), str) and item["name"]:
+                entry["name"] = item["name"]
+            if isinstance(item.get("description"), str) and item["description"]:
+                entry["description"] = item["description"]
+            annotated.append(entry)
+
+        pref_model = active_client.default_model
+        if pref_model:
+            preferred_id = alias_to_id.get(pref_model.lower(), pref_model)
+            exposed = sorted(
+                annotated,
+                key=lambda e: (
+                    0
+                    if str(e.get("id")) == preferred_id
+                    else (1 if e["stormlamp_safety"]["passed"] else 2)
+                ),
+            )
+        else:
+            exposed = sorted(
+                annotated,
+                key=lambda e: (
+                    (0 if e["stormlamp_safety"]["passed"] else 1),
+                    0
+                    if "ablit-a05" in str(e.get("id", "")).lower()
+                    else (1 if "nvfp4" in str(e.get("id", "")).lower() else 2),
+                ),
+            )
+
+        if cfg.llm_mode == "navigator":
+            exposed = [_navigator_model_entry(created_now), *exposed]
+
+        body_out: dict[str, Any] = {
+            "object": "list",
+            "data": exposed,
+            "stormlamp_mode": cfg.llm_mode,
+            "stormlamp_upstream_available": True,
+        }
+        if failover_used:
+            body_out["stormlamp_failover_active"] = True
+        return JSONResponse(status_code=200, content=body_out)
+
+    @app.post("/v1/chat/completions", include_in_schema=False)
+    def openai_chat_completions(req: ChatCompletionsRequest) -> Response:
+        if not req.messages:
+            return _openai_error(
+                400,
+                "Request 'messages' array must not be empty",
+                "invalid_request_error",
+                "empty_messages",
+            )
+
+        do_stream = bool(req.stream)
+        prefer_max_comp = req.max_completion_tokens is not None and req.max_tokens is None
+        requested_max = req.max_tokens if req.max_tokens is not None else req.max_completion_tokens
+        aux_prep = _prepare_open_webui_auxiliary_messages(
+            req.messages,
+            stream=do_stream,
+            requested_max=requested_max,
+        )
+        completion_id = f"chatcmpl-{uuid.uuid4().hex[:24]}"
+        created_ts = int(time.time())
+
+        def _upstream_http_error_response(exc: httpx.HTTPError, *, code_tag: str) -> Response:
+            if isinstance(exc, httpx.HTTPStatusError):
+                sc = exc.response.status_code
+                if 400 <= sc < 500 and sc not in {408, 429}:
+                    return _openai_error(
+                        sc,
+                        f"Upstream /v1/chat/completions rejected request ({sc}): {exc}",
+                        "upstream_request_error",
+                        code_tag,
+                    )
+            return _openai_error(
+                502,
+                f"Upstream /v1/chat/completions error: {exc}",
+                "upstream_error",
+                code_tag,
+            )
+
+        def _respond_deterministic_offline(
+            banner: str,
+            *,
+            mode_tag: str,
+            extra_queries: list[str] | None = None,
+            served_model_id: str = OFFLINE_SEARCH_MODEL_ID,
+        ) -> Response:
+            if aux_prep is not None:
+                return JSONResponse(
+                    status_code=200,
+                    content={
+                        "id": completion_id,
+                        "object": "chat.completion",
+                        "created": created_ts,
+                        "model": served_model_id,
+                        "choices": [
+                            {
+                                "index": 0,
+                                "message": {
+                                    "role": "assistant",
+                                    "content": _deterministic_auxiliary_output(req.messages),
+                                },
+                                "finish_reason": "stop",
+                            }
+                        ],
+                        "stormlamp": {
+                            "grounded": False,
+                            "auxiliary_task": True,
+                            "offline_search_mode": mode_tag,
+                        },
+                    },
+                )
+            try:
+                _ = _prepare_agent_messages(req.messages)
+            except ValueError as exc:
+                return _openai_error(400, str(exc), "invalid_request_error", "invalid_messages")
+
+            md_text, cites, diags, pdf_links = _build_deterministic_offline_answer(
+                req.messages,
+                banner_note=banner,
+                extra_queries=extra_queries,
+            )
+            if do_stream:
+                return StreamingResponse(
+                    _stream_static_markdown_sse(
+                        md_text,
+                        completion_id=completion_id,
+                        created_ts=created_ts,
+                        model_id=served_model_id,
+                    ),
+                    media_type="text/event-stream",
+                    headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+                )
+            return JSONResponse(
+                status_code=200,
+                content={
+                    "id": completion_id,
+                    "object": "chat.completion",
+                    "created": created_ts,
+                    "model": served_model_id,
+                    "choices": [
+                        {
+                            "index": 0,
+                            "message": {"role": "assistant", "content": md_text},
+                            "finish_reason": "stop",
+                        }
+                    ],
+                    "stormlamp": {
+                        "grounded": True,
+                        "auxiliary_task": False,
+                        "offline_search_mode": mode_tag,
+                        "rewritten_queries": extra_queries or [],
+                        "tool_calls_executed": 0,
+                        "citations_retrieved": cites,
+                        "diagram_urls_retrieved": diags,
+                        "pdf_urls_retrieved": pdf_links,
+                        "ttft_seconds": 0.0,
+                        "total_seconds": 0.0,
+                    },
+                },
+            )
+
+        req_model_str = (req.model or "").strip()
+        if cfg.llm_mode == "none" or req_model_str == FORCE_OFFLINE_MODEL_ID:
+            return _respond_deterministic_offline(
+                "Offline Library Search (`LLM_MODE=none` — local CPU hybrid search, zero LLM).",
+                mode_tag="none",
+            )
+
+        if cfg.llm_mode == "navigator" or req_model_str == NAVIGATOR_MODEL_ID:
+            if aux_prep is not None:
+                return _respond_deterministic_offline(
+                    "Navigator Mode",
+                    mode_tag="navigator",
+                    served_model_id=NAVIGATOR_MODEL_ID,
+                )
+            nav_user_query = ""
+            for msg in reversed(req.messages):
+                if isinstance(msg, dict) and str(msg.get("role", "")) == "user":
+                    nav_user_query, _ = _unwrap_user_turn_text(
+                        _extract_message_text(msg.get("content"))
+                    )
+                    if nav_user_query:
+                        break
+            rewritten: list[str] = []
+            if nav_user_query:
+                nav_client = upstream_llm
+                nav_model, _, nav_err, nav_unreach = _resolve_client_safe_model(
+                    nav_client,
+                    "" if req_model_str == NAVIGATOR_MODEL_ID else req_model_str,
+                    has_images=False,
+                )
+                if nav_unreach and fallback_llm is not None:
+                    nav_model, _, nav_err, nav_unreach = _resolve_client_safe_model(
+                        fallback_llm, "", has_images=False, ignore_requested_id=True
+                    )
+                    if nav_err is None and nav_model is not None:
+                        nav_client = fallback_llm
+                if nav_err is None and nav_model is not None:
+                    nav_msgs = [
+                        {
+                            "role": "system",
+                            "content": (
+                                "You are a search query expander for an offline emergency manual "
+                                "and survival library. Output 1 or 2 concise keyword search "
+                                "queries (one per line, plain text only, no numbering, no prose, "
+                                "never give advice) that translate the user's question into "
+                                "exact clinical, technical, or equipment index terms."
+                            ),
+                        },
+                        {"role": "user", "content": nav_user_query[:600]},
+                    ]
+                    try:
+                        nav_comp = nav_client.chat_completion(
+                            nav_msgs,
+                            model=nav_model,
+                            tools=None,
+                            stream=False,
+                            max_tokens=96,
+                            reasoning_effort_override="none",
+                            temperature_override=0.1,
+                        )
+                        for raw_ln in nav_comp.content.splitlines():
+                            cleaned_ln = re.sub(r"^[\s0-9.*>-]+", "", raw_ln).strip(" \"'`")
+                            if 2 <= len(cleaned_ln) <= 120 and cleaned_ln not in rewritten:
+                                rewritten.append(cleaned_ln)
+                            if len(rewritten) >= 2:
+                                break
+                    except httpx.HTTPError:
+                        rewritten = []
+            expanded_note = (
+                f" (expanded search terms: {', '.join(f'`{q}`' for q in rewritten)})"
+                if rewritten
+                else ""
+            )
+            return _respond_deterministic_offline(
+                "Navigator Mode (`LLM_MODE=navigator` — showing verbatim manual pages, scans & "
+                f"checklists only, zero AI prose){expanded_note}.",
+                mode_tag="navigator",
+                extra_queries=rewritten,
+                served_model_id=NAVIGATOR_MODEL_ID,
+            )
+
+        has_imgs = aux_prep is None and has_image_input(req.messages)
+        active_llm = upstream_llm
+        failover_note = ""
+        target_model, vision_note, model_err, unreachable = _resolve_client_safe_model(
+            active_llm,
+            req_model_str,
+            has_images=has_imgs,
+        )
+
+        if unreachable and fallback_llm is not None:
+            fb_target, fb_vision_note, fb_err, fb_unreachable = _resolve_client_safe_model(
+                fallback_llm,
+                req_model_str,
+                has_images=has_imgs,
+                ignore_requested_id=True,
+            )
+            if fb_err is None and fb_target is not None:
+                active_llm = fallback_llm
+                target_model = fb_target
+                vision_note = fb_vision_note
+                model_err = None
+                unreachable = False
+                failover_note = (
+                    f"[Primary AI unreachable — failed over to fallback LLM: {fb_target}]\n\n"
+                )
+            else:
+                model_err = fb_err
+                unreachable = fb_unreachable
+
+        if unreachable and cfg.offline_search_fallback:
+            return _respond_deterministic_offline(
+                "AI server unreachable — showing instant offline manual, diagram & checklist results.",
+                mode_tag="offline_fallback",
+            )
+
+        if model_err is not None or target_model is None:
+            return model_err or _openai_error(
+                503, "Model resolution failed", "upstream_unavailable", "model_error"
+            )
+
+        combined_note = f"{failover_note}{vision_note or ''}" or None
+
+        effective_max: int | None
+        if aux_prep is not None:
+            outbound_messages, effective_max = aux_prep
+        else:
+            try:
+                outbound_messages = _prepare_agent_messages(req.messages)
+            except ValueError as exc:
+                return _openai_error(400, str(exc), "invalid_request_error", "invalid_messages")
+            effective_max = requested_max
+
+        if aux_prep is not None:
+            try:
+                aux_comp = active_llm.chat_completion(
+                    outbound_messages,
+                    model=target_model,
+                    tools=None,
+                    stream=False,
+                    max_tokens=effective_max,
+                    prefer_max_completion_tokens=prefer_max_comp,
+                    reasoning_effort_override="none",
+                    temperature_override=0.2,
+                )
+            except httpx.HTTPError as exc:
+                if not is_failover_eligible_llm_error(exc):
+                    return _upstream_http_error_response(exc, code_tag="upstream_completion_failed")
+                if active_llm is upstream_llm and fallback_llm is not None:
+                    fb_t, _, fb_e, _ = _resolve_client_safe_model(
+                        fallback_llm, "", has_images=False, ignore_requested_id=True
+                    )
+                    if fb_e is None and fb_t is not None:
+                        try:
+                            aux_comp = fallback_llm.chat_completion(
+                                outbound_messages,
+                                model=fb_t,
+                                tools=None,
+                                stream=False,
+                                max_tokens=effective_max,
+                                prefer_max_completion_tokens=prefer_max_comp,
+                                reasoning_effort_override="none",
+                                temperature_override=0.2,
+                            )
+                        except httpx.HTTPError as fb_exc:
+                            if is_failover_eligible_llm_error(fb_exc) and cfg.offline_search_fallback:
+                                return _respond_deterministic_offline(
+                                    "AI unreachable", mode_tag="offline_fallback"
+                                )
+                            return _upstream_http_error_response(
+                                fb_exc, code_tag="upstream_completion_failed"
+                            )
+                    elif cfg.offline_search_fallback:
+                        return _respond_deterministic_offline(
+                            "AI unreachable", mode_tag="offline_fallback"
+                        )
+                    else:
+                        return _upstream_http_error_response(
+                            exc, code_tag="upstream_completion_failed"
+                        )
+                elif cfg.offline_search_fallback:
+                    return _respond_deterministic_offline(
+                        "AI unreachable", mode_tag="offline_fallback"
+                    )
+                else:
+                    return _upstream_http_error_response(exc, code_tag="upstream_completion_failed")
+            return JSONResponse(
+                status_code=200,
+                content={
+                    "id": completion_id,
+                    "object": "chat.completion",
+                    "created": created_ts,
+                    "model": aux_comp.model,
+                    "choices": [
+                        {
+                            "index": 0,
+                            "message": {"role": "assistant", "content": aux_comp.content},
+                            "finish_reason": aux_comp.finish_reason,
+                        }
+                    ],
+                    "stormlamp": {
+                        "grounded": False,
+                        "auxiliary_task": True,
+                        "ttft_seconds": round(aux_comp.ttft_seconds, 4),
+                        "total_seconds": round(aux_comp.total_seconds, 4),
+                    },
+                },
+            )
+
+        caller_supplied_tools = req.tools if req.tools else None
+
+        if do_stream:
+            initial_tools = (
+                caller_supplied_tools if caller_supplied_tools is not None else AGENT_OPENAI_TOOLS
+            )
+            first_payload = active_llm.build_safe_completion_payload(
+                outbound_messages,
+                model=target_model,
+                stream=True,
+                max_tokens=effective_max,
+                prefer_max_completion_tokens=prefer_max_comp,
+                tools=initial_tools,
+                tool_choice=req.tool_choice if caller_supplied_tools is not None else None,
+            )
+            try:
+                upstream_resp = active_llm.open_raw_sse_response(first_payload)
+            except httpx.HTTPError as exc:
+                if not is_failover_eligible_llm_error(exc):
+                    return _upstream_http_error_response(exc, code_tag="upstream_stream_failed")
+                if active_llm is upstream_llm and fallback_llm is not None:
+                    fb_t, fb_vn, fb_e, _ = _resolve_client_safe_model(
+                        fallback_llm, req_model_str, has_images=has_imgs, ignore_requested_id=True
+                    )
+                    if fb_e is None and fb_t is not None:
+                        active_llm = fallback_llm
+                        target_model = fb_t
+                        combined_note = (
+                            f"[Primary AI unreachable — failed over to fallback LLM: {fb_t}]\n\n"
+                            f"{fb_vn or ''}"
+                        )
+                        fb_payload = active_llm.build_safe_completion_payload(
+                            outbound_messages,
+                            model=target_model,
+                            stream=True,
+                            max_tokens=effective_max,
+                            prefer_max_completion_tokens=prefer_max_comp,
+                            tools=initial_tools,
+                            tool_choice=req.tool_choice if caller_supplied_tools is not None else None,
+                        )
+                        try:
+                            upstream_resp = active_llm.open_raw_sse_response(fb_payload)
+                        except httpx.HTTPError as fb_exc:
+                            if is_failover_eligible_llm_error(fb_exc) and cfg.offline_search_fallback:
+                                return _respond_deterministic_offline(
+                                    "Primary & fallback AI offline — showing offline library results.",
+                                    mode_tag="offline_fallback",
+                                )
+                            return _upstream_http_error_response(
+                                fb_exc, code_tag="upstream_stream_failed"
+                            )
+                    elif cfg.offline_search_fallback:
+                        return _respond_deterministic_offline(
+                            "Primary & fallback AI offline — showing offline library results.",
+                            mode_tag="offline_fallback",
+                        )
+                    else:
+                        return _upstream_http_error_response(exc, code_tag="upstream_stream_failed")
+                elif cfg.offline_search_fallback:
+                    return _respond_deterministic_offline(
+                        "AI server offline — showing instant offline manual & checklist results.",
+                        mode_tag="offline_fallback",
+                    )
+                else:
+                    return _upstream_http_error_response(exc, code_tag="upstream_stream_failed")
+            include_usage = bool(
+                isinstance(req.stream_options, dict) and req.stream_options.get("include_usage")
+            )
+            redact_cloud_stream = (
+                cfg.llm_mode in {"cloud", "hybrid"}
+                and active_llm is upstream_llm
+                and not cfg.allow_private_corpus_cloud_egress
+            )
+            return StreamingResponse(
+                _stream_agent_or_passthrough_sse(
+                    outbound_messages,
+                    active_llm=active_llm,
+                    first_upstream_resp=upstream_resp,
+                    completion_id=completion_id,
+                    created_ts=created_ts,
+                    target_model=target_model,
+                    effective_max=effective_max,
+                    prefer_max_comp=prefer_max_comp,
+                    caller_tools=caller_supplied_tools,
+                    caller_tool_choice=req.tool_choice,
+                    include_usage=include_usage,
+                    redact_private_for_cloud=redact_cloud_stream,
+                    initial_reasoning_note=combined_note,
+                ),
+                media_type="text/event-stream",
+                headers={
+                    "Cache-Control": "no-cache",
+                    "X-Accel-Buffering": "no",
+                },
+            )
+
+        # Non-streaming: either direct caller-supplied tools pass-through or server-side agent loop
+        t0 = time.perf_counter()
+        if caller_supplied_tools is not None:
+            try:
+                comp = active_llm.chat_completion(
+                    outbound_messages,
+                    model=target_model,
+                    tools=caller_supplied_tools,
+                    tool_choice=req.tool_choice,
+                    stream=False,
+                    max_tokens=effective_max,
+                    prefer_max_completion_tokens=prefer_max_comp,
+                )
+            except httpx.HTTPError as exc:
+                if not is_failover_eligible_llm_error(exc):
+                    return _upstream_http_error_response(exc, code_tag="upstream_completion_failed")
+                if active_llm is upstream_llm and fallback_llm is not None:
+                    fb_t, fb_vn, fb_e, _ = _resolve_client_safe_model(
+                        fallback_llm, req_model_str, has_images=has_imgs, ignore_requested_id=True
+                    )
+                    if fb_e is None and fb_t is not None:
+                        active_llm = fallback_llm
+                        target_model = fb_t
+                        combined_note = (
+                            f"[Primary AI unreachable — failed over to fallback LLM: {fb_t}]\n\n"
+                            f"{fb_vn or ''}"
+                        )
+                        try:
+                            comp = active_llm.chat_completion(
+                                outbound_messages,
+                                model=target_model,
+                                tools=caller_supplied_tools,
+                                tool_choice=req.tool_choice,
+                                stream=False,
+                                max_tokens=effective_max,
+                                prefer_max_completion_tokens=prefer_max_comp,
+                            )
+                        except httpx.HTTPError as fb_exc:
+                            if is_failover_eligible_llm_error(fb_exc) and cfg.offline_search_fallback:
+                                return _respond_deterministic_offline(
+                                    "Primary & fallback AI offline — showing offline library results.",
+                                    mode_tag="offline_fallback",
+                                )
+                            return _upstream_http_error_response(
+                                fb_exc, code_tag="upstream_completion_failed"
+                            )
+                    elif cfg.offline_search_fallback:
+                        return _respond_deterministic_offline(
+                            "Primary & fallback AI offline — showing offline library results.",
+                            mode_tag="offline_fallback",
+                        )
+                    else:
+                        return _upstream_http_error_response(
+                            exc, code_tag="upstream_completion_failed"
+                        )
+                elif cfg.offline_search_fallback:
+                    return _respond_deterministic_offline(
+                        "AI server offline — showing instant offline manual & checklist results.",
+                        mode_tag="offline_fallback",
+                    )
+                else:
+                    return _upstream_http_error_response(exc, code_tag="upstream_completion_failed")
+            msg_out: dict[str, Any] = {"role": "assistant", "content": comp.content}
+            pt_reasoning = "\n\n".join(
+                p for p in ((combined_note or "").strip(), comp.reasoning_content) if p
+            )
+            if pt_reasoning:
+                msg_out["reasoning_content"] = pt_reasoning
+            if comp.tool_calls:
+                msg_out["tool_calls"] = comp.tool_calls
+            return JSONResponse(
+                status_code=200,
+                content={
+                    "id": completion_id,
+                    "object": "chat.completion",
+                    "created": created_ts,
+                    "model": comp.model,
+                    "choices": [
+                        {"index": 0, "message": msg_out, "finish_reason": comp.finish_reason}
+                    ],
+                    "stormlamp": {
+                        "grounded": True,
+                        "passthrough_tools": True,
+                        "failover_used": active_llm is fallback_llm,
+                        "ttft_seconds": round(comp.ttft_seconds, 4),
+                        "total_seconds": round(time.perf_counter() - t0, 4),
+                    },
+                },
+            )
+
+        loop_msgs = [dict(m) for m in outbound_messages]
+        citations: list[str] = []
+        diagrams: list[str] = []
+        pdfs: list[str] = []
+        source_refs: list[SourcePageRef] = []
+        reasoning_parts: list[str] = [combined_note.strip()] if combined_note else []
+        first_ttft: float | None = None
+        tool_calls_executed = 0
+        last_comp = None
+
+        for step_idx in range(cfg.max_agent_steps + 1):
+            try:
+                step_comp = active_llm.chat_completion(
+                    loop_msgs,
+                    model=target_model,
+                    tools=AGENT_OPENAI_TOOLS if step_idx < cfg.max_agent_steps else None,
+                    stream=False,
+                    max_tokens=effective_max,
+                    prefer_max_completion_tokens=prefer_max_comp,
+                )
+            except httpx.HTTPError as exc:
+                if not is_failover_eligible_llm_error(exc):
+                    return _upstream_http_error_response(exc, code_tag="upstream_completion_failed")
+                if step_idx == 0 and active_llm is upstream_llm and fallback_llm is not None:
+                    fb_t, fb_vn, fb_e, _ = _resolve_client_safe_model(
+                        fallback_llm, req_model_str, has_images=has_imgs, ignore_requested_id=True
+                    )
+                    if fb_e is None and fb_t is not None:
+                        active_llm = fallback_llm
+                        target_model = fb_t
+                        reasoning_parts.insert(
+                            0, f"[Primary AI unreachable — failed over to fallback LLM: {fb_t}]"
+                        )
+                        if fb_vn:
+                            reasoning_parts.append(fb_vn.strip())
+                        try:
+                            step_comp = active_llm.chat_completion(
+                                loop_msgs,
+                                model=target_model,
+                                tools=AGENT_OPENAI_TOOLS if step_idx < cfg.max_agent_steps else None,
+                                stream=False,
+                                max_tokens=effective_max,
+                                prefer_max_completion_tokens=prefer_max_comp,
+                            )
+                        except httpx.HTTPError as fb_exc:
+                            if is_failover_eligible_llm_error(fb_exc) and cfg.offline_search_fallback:
+                                return _respond_deterministic_offline(
+                                    "Primary & fallback AI offline — showing offline library results.",
+                                    mode_tag="offline_fallback",
+                                )
+                            return _upstream_http_error_response(
+                                fb_exc, code_tag="upstream_completion_failed"
+                            )
+                    elif cfg.offline_search_fallback:
+                        return _respond_deterministic_offline(
+                            "Primary & fallback AI offline — showing offline library results.",
+                            mode_tag="offline_fallback",
+                        )
+                    else:
+                        return _upstream_http_error_response(
+                            exc, code_tag="upstream_completion_failed"
+                        )
+                elif step_idx == 0 and cfg.offline_search_fallback:
+                    return _respond_deterministic_offline(
+                        "AI server offline — showing instant offline manual & checklist results.",
+                        mode_tag="offline_fallback",
+                    )
+                else:
+                    return _upstream_http_error_response(exc, code_tag="upstream_completion_failed")
+            last_comp = step_comp
+            if first_ttft is None:
+                first_ttft = step_comp.ttft_seconds
+            if step_comp.reasoning_content:
+                reasoning_parts.append(step_comp.reasoning_content)
+
+            if not step_comp.tool_calls or step_idx >= cfg.max_agent_steps:
+                break
+
+            loop_msgs.append(
+                {
+                    "role": "assistant",
+                    "content": step_comp.content or "",
+                    "tool_calls": step_comp.tool_calls,
+                }
+            )
+            redact_cloud_nonstream = (
+                cfg.llm_mode in {"cloud", "hybrid"}
+                and active_llm is upstream_llm
+                and not cfg.allow_private_corpus_cloud_egress
+            )
+            for tc in step_comp.tool_calls:
+                tool_calls_executed += 1
+                fn = tc.get("function") or {}
+                fname = str(fn.get("name") or "")
+                fargs_raw = str(fn.get("arguments") or "{}")
+                tool_out, status_line = _execute_agent_tool_call(
+                    fname,
+                    fargs_raw,
+                    citations,
+                    diagrams,
+                    pdfs,
+                    source_refs=source_refs,
+                    redact_private_for_cloud=redact_cloud_nonstream,
+                )
+                reasoning_parts.append(status_line)
+                loop_msgs.append(
+                    {
+                        "role": "tool",
+                        "tool_call_id": str(tc.get("id") or f"call_{tool_calls_executed}"),
+                        "name": fname,
+                        "content": tool_out,
+                    }
+                )
+
+        assert last_comp is not None
+        final_content = last_comp.content
+        if last_comp.finish_reason == "length":
+            final_content = f"{final_content}{format_length_cutoff_suffix(final_content)}"
+        drawer_md = format_sources_drawer_markdown(source_refs)
+        if drawer_md:
+            final_content = f"{final_content}{drawer_md}"
+        assistant_msg: dict[str, Any] = {
+            "role": "assistant",
+            "content": final_content,
+        }
+        if reasoning_parts:
+            assistant_msg["reasoning_content"] = "\n\n".join(reasoning_parts)
+
+        return JSONResponse(
+            status_code=200,
+            content={
+                "id": completion_id,
+                "object": "chat.completion",
+                "created": created_ts,
+                "model": last_comp.model,
+                "choices": [
+                    {
+                        "index": 0,
+                        "message": assistant_msg,
+                        "finish_reason": last_comp.finish_reason,
+                    }
+                ],
+                "stormlamp": {
+                    "grounded": True,
+                    "auxiliary_task": False,
+                    "failover_used": active_llm is fallback_llm,
+                    "tool_calls_executed": tool_calls_executed,
+                    "citations_retrieved": citations,
+                    "diagram_urls_retrieved": diagrams,
+                    "pdf_urls_retrieved": pdfs,
+                    "ttft_seconds": round(first_ttft or last_comp.ttft_seconds, 4),
+                    "total_seconds": round(time.perf_counter() - t0, 4),
+                },
+            },
+        )
+
+    @app.get("/healthz")
+    def healthz() -> dict[str, Any]:
+        st = searcher.stats()
+        gaz = load_map_gazetteer(cfg.maps_dir)
+        pmtiles_list = [
+            item["filename"]
+            for item in discover_pmtiles_archives(
+                cfg.maps_dir,
+                public_base_url=cfg.public_base_url,
+                archive_views=gaz.archive_views,
+            )
+        ]
+        return {
+            "status": "ok",
+            "version": __version__,
+            "llm_mode": cfg.llm_mode,
+            "fallback_llm_configured": fallback_llm is not None,
+            "offline_search_fallback": cfg.offline_search_fallback,
+            "index_ready": searcher.is_ready(),
+            "embedder_model": emb.model_name,
+            "tier0_cards": len(cards),
+            "zim_loaded_archives": zim_mgr.archive_ids,
+            "pmtiles_archives": pmtiles_list,
+            "landmarks_count": len(gaz.landmarks),
+            "landmarks_error": gaz.last_error,
+            "corpus_stats": st,
+            "web_agent": {
+                "configured_api_provider": web_searcher.has_configured_provider,
+                "playwright_ws_configured": bool(os.environ.get("PLAYWRIGHT_WS_URL", "").strip()),
+            },
+            "offline_flags": {
+                "OFFLINE_MODE": cfg.offline_mode,
+                "HF_HUB_OFFLINE": os.environ.get("HF_HUB_OFFLINE", ""),
+                "TRANSFORMERS_OFFLINE": os.environ.get("TRANSFORMERS_OFFLINE", ""),
+            },
+        }
+
+    @app.get("/tools/golden_minute_cards", operation_id="list_golden_minute_cards")
+    def list_golden_minute_cards() -> dict[str, Any]:
+        return {"cards": [asdict(c) for c in cards]}
+
+    @app.post("/tools/search_library", operation_id="search_library")
+    def search_library_endpoint(req: SearchLibraryRequest) -> dict[str, Any]:
+        return _run_search_library(req)
+
+    @app.post("/tools/read_manual_page", operation_id="read_manual_page")
+    def read_manual_page_endpoint(req: ReadManualPageRequest) -> dict[str, Any]:
+        return _run_read_manual_page(req)
+
+    @app.post("/tools/read_zim_article", operation_id="read_zim_article")
+    def read_zim_article_endpoint(req: ReadZimArticleRequest) -> dict[str, Any]:
+        return _run_read_zim_article(req)
+
+    @app.post("/tools/web_search", operation_id="web_search")
+    def web_search_endpoint(req: WebSearchRequest) -> dict[str, Any]:
+        return _run_web_search(req)
+
+    @app.post("/tools/browse_webpage", operation_id="browse_webpage")
+    def browse_webpage_endpoint(req: BrowseWebpageRequest) -> dict[str, Any]:
+        return _run_browse_webpage(req)
+
+    @app.post("/tools/save_to_offgrid_library", operation_id="save_to_offgrid_library")
+    def save_to_offgrid_library_endpoint(req: SaveToOffgridLibraryRequest) -> dict[str, Any]:
+        return _run_save_to_offgrid_library(req)
+
+    @app.post("/tools/lookup_offline_map", operation_id="lookup_offline_map")
+    def lookup_offline_map_endpoint(req: LookupOfflineMapRequest) -> dict[str, Any]:
+        return _run_lookup_offline_map(req)
+
+    @app.post("/mcp")
+    async def streamable_http_mcp(request: Request) -> Response:
+        """Minimal zero-Node JSON-RPC 2.0 Streamable HTTP MCP server endpoint."""
+        try:
+            payload = await request.json()
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail="Invalid JSON-RPC body") from exc
+
+        if not isinstance(payload, dict):
+            raise HTTPException(status_code=400, detail="JSON-RPC request must be an object")
+
+        method = payload.get("method", "")
+        req_id = payload.get("id")
+        params = payload.get("params") or {}
+
+        # JSON-RPC notifications (no `id`) return 202 Accepted
+        if req_id is None and str(method).startswith("notifications/"):
+            return Response(status_code=202)
+
+        def _ok(result: dict[str, Any]) -> dict[str, Any]:
+            return {"jsonrpc": "2.0", "id": req_id, "result": result}
+
+        def _err(code: int, message: str) -> dict[str, Any]:
+            return {"jsonrpc": "2.0", "id": req_id, "error": {"code": code, "message": message}}
+
+        if method == "initialize":
+            return Response(
+                content=_json_bytes(
+                    _ok(
+                        {
+                            "protocolVersion": "2025-03-26",
+                            "capabilities": {"tools": {"listChanged": False}},
+                            "serverInfo": {"name": "stormlamp", "version": __version__},
+                        }
+                    )
+                ),
+                media_type="application/json",
+            )
+        if method == "ping":
+            return Response(content=_json_bytes(_ok({})), media_type="application/json")
+        if method == "tools/list":
+            return Response(
+                content=_json_bytes(_ok({"tools": MCP_TOOLS_SPEC})),
+                media_type="application/json",
+            )
+        if method == "tools/call":
+            tool_name = params.get("name")
+            tool_args = params.get("arguments") or {}
+            try:
+                if tool_name == "search_library":
+                    out = _run_search_library(SearchLibraryRequest(**tool_args))
+                    text_out = out["wrapped_context"] or "No matching corpus passages found."
+                elif tool_name == "read_manual_page":
+                    out = _run_read_manual_page(ReadManualPageRequest(**tool_args))
+                    text_out = out["wrapped_context"]
+                elif tool_name == "read_zim_article":
+                    out = _run_read_zim_article(ReadZimArticleRequest(**tool_args))
+                    text_out = out["wrapped_context"]
+                elif tool_name == "list_golden_minute_cards":
+                    out = {"cards": [asdict(c) for c in cards]}
+                    text_out = _json_str(out)
+                elif tool_name == "web_search":
+                    out = _run_web_search(WebSearchRequest(**tool_args))
+                    text_out = out["wrapped_context"] or _json_str(out)
+                elif tool_name == "browse_webpage":
+                    out = _run_browse_webpage(BrowseWebpageRequest(**tool_args))
+                    text_out = _json_str(out)
+                elif tool_name == "save_to_offgrid_library":
+                    out = _run_save_to_offgrid_library(SaveToOffgridLibraryRequest(**tool_args))
+                    text_out = _json_str(out)
+                elif tool_name == "lookup_offline_map":
+                    out = _run_lookup_offline_map(LookupOfflineMapRequest(**tool_args))
+                    text_out = _json_str(out)
+                else:
+                    return Response(
+                        content=_json_bytes(_err(-32602, f"Unknown tool: {tool_name!r}")),
+                        media_type="application/json",
+                    )
+                return Response(
+                    content=_json_bytes(
+                        _ok(
+                            {
+                                "content": [{"type": "text", "text": text_out}],
+                                "structuredContent": out,
+                                "isError": False,
+                            }
+                        )
+                    ),
+                    media_type="application/json",
+                )
+            except HTTPException as exc:
+                return Response(
+                    content=_json_bytes(
+                        _ok(
+                            {
+                                "content": [{"type": "text", "text": f"Tool error: {exc.detail}"}],
+                                "isError": True,
+                            }
+                        )
+                    ),
+                    media_type="application/json",
+                )
+            except Exception as exc:
+                return Response(
+                    content=_json_bytes(_err(-32602, f"Invalid tool parameters: {exc}")),
+                    media_type="application/json",
+                )
+
+        return Response(
+            content=_json_bytes(_err(-32601, f"Method not found: {method!r}")),
+            media_type="application/json",
+        )
+
+    @app.get("/", include_in_schema=False)
+    def root_redirect() -> RedirectResponse:
+        return RedirectResponse(url="/emergency", status_code=307)
+
+    @app.get("/emergency", response_class=HTMLResponse, include_in_schema=False)
+    def emergency_home() -> HTMLResponse:
+        html_doc = _render_emergency_portal_html(
+            query="",
+            cards=cards,
+            matched_cards=[],
+            tier1_hits=[],
+            zim_hits=[],
+            stats=searcher.stats(),
+        )
+        return HTMLResponse(content=html_doc)
+
+    @app.get("/emergency/search", response_class=HTMLResponse, include_in_schema=False)
+    def emergency_search(q: str = Query(default="", max_length=500)) -> HTMLResponse:
+        cleaned = q.strip()
+        tier1 = searcher.search(cleaned, top_k=8) if cleaned else []
+        matched = _match_golden_cards(cards, cleaned) if cleaned else []
+        zims = zim_mgr.search_all(cleaned, limit=4) if cleaned else []
+        html_doc = _render_emergency_portal_html(
+            query=cleaned,
+            cards=cards,
+            matched_cards=matched,
+            tier1_hits=tier1,
+            zim_hits=zims,
+            stats=searcher.stats(),
+        )
+        return HTMLResponse(content=html_doc)
+
+    @app.get("/emergency/manuals", response_class=HTMLResponse, include_in_schema=False)
+    def emergency_manuals_catalog() -> HTMLResponse:
+        docs = searcher.list_documents()
+        rows_html: list[str] = []
+        for d in docs:
+            badge = (
+                "<strong>[Custom Operator Doc]</strong> "
+                if d["pack_id"] == "local_custom_pdfs"
+                else ""
+            )
+            title_esc = html.escape(str(d["title"]))
+            did_str = str(d["doc_id"])
+            did_esc = html.escape(did_str)
+            cat_esc = html.escape(str(d["category"]))
+            url_esc = html.escape(str(d["url"]))
+            reader1_esc = html.escape(f"/emergency/reader/{urllib.parse.quote(did_str)}/1")
+            pages_txt = f"{d['page_count']} {'sections' if d['parser_backend'] == 'markdown' else 'pages'}"
+            rows_html.append(
+                f"<tr><td>{badge}<a href=\"{reader1_esc}\"><strong>{title_esc}</strong></a> "
+                f"(<a href=\"{url_esc}\" target=\"_blank\" rel=\"noopener\">Full PDF</a>)"
+                f"<br><small><code>{did_esc}</code></small></td>"
+                f"<td>{cat_esc}</td><td>{pages_txt}</td></tr>"
+            )
+        body = f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>All Indexed Manuals — Stormlamp</title>
+  <style>
+    body {{
+      font-family: system-ui, sans-serif; max-width: 980px; margin: 0 auto; padding: 1rem; color: #111827;
+    }}
+    header {{ border-bottom: 4px solid #991b1b; padding-bottom: 0.8rem; margin-bottom: 1rem; }}
+    h1 {{ margin: 0 0 0.35rem 0; color: #991b1b; font-size: 1.45rem; }}
+    .navlinks {{ display: flex; gap: 0.8rem; flex-wrap: wrap; margin-top: 0.6rem; }}
+    table {{ width: 100%; border-collapse: collapse; margin-top: 1rem; }}
+    th, td {{ border: 1px solid #d1d5db; padding: 0.55rem; text-align: left; vertical-align: top; }}
+    th {{ background: #f3f4f6; }}
+    .hint {{
+      background: #f9fafb; border: 1px solid #d1d5db; border-radius: 6px;
+      padding: 0.8rem; margin: 0.8rem 0; font-size: 0.92rem;
+    }}
+    code {{ background: #eff6ff; padding: 0.1rem 0.35rem; border-radius: 4px; }}
+  </style>
+</head>
+<body>
+  <header>
+    <h1>INDEXED MANUALS &amp; OPERATOR GUIDES ({len(docs)})</h1>
+    <div class="navlinks">
+      <a href="/"><strong>Off-Grid AI Assistant</strong></a>
+      <a href="/emergency/maps"><strong>Offline Maps (/maps)</strong></a>
+      <a href="/emergency/binder"><strong>Printable Prep Cards</strong></a>
+      <a href="/emergency">Emergency Search</a>
+      <a href="/emergency/upload"><strong>Upload PDF / Markdown</strong></a>
+      <a href="/kiwix/">Kiwix ZIMs (/kiwix/)</a>
+    </div>
+  </header>
+  <div class="hint">
+    <strong>Add your own manuals anytime:</strong> Use
+    <a href="/emergency/upload"><strong>Browser Drag-and-Drop Upload</strong></a>,
+    drop files into <code>$CORPUS_ROOT/pdfs/local_custom_pdfs/</code>, or run
+    <code>./stormlamp add-doc &lt;url-or-file&gt;</code>.
+  </div>
+  <table>
+    <thead><tr><th>Manual / Guide</th><th>Category</th><th>Length</th></tr></thead>
+    <tbody>{"".join(rows_html)}</tbody>
+  </table>
+</body>
+</html>"""
+        return HTMLResponse(content=body)
+
+    @app.get("/emergency/binder", response_class=HTMLResponse, include_in_schema=False)
+    def emergency_printable_binder(
+        preset: str = Query(default="", max_length=32),
+        layout: str = Query(default="full", max_length=16),
+    ) -> HTMLResponse:
+        live_modules, live_cards = load_binder_modules_and_cards(
+            cfg.binder_dir, custom_binder_dir=custom_binder_dir
+        )
+        html_doc = render_interactive_binder_html(
+            live_modules,
+            live_cards,
+            preset=preset,
+            layout=layout,
+        )
+        return HTMLResponse(content=html_doc)
+
+    @app.get(
+        "/emergency/reader/{doc_id}/{page_num}",
+        response_class=HTMLResponse,
+        include_in_schema=False,
+    )
+    def emergency_page_reader(doc_id: str, page_num: int) -> HTMLResponse:
+        if not re.fullmatch(r"[A-Za-z0-9._-]{1,128}", doc_id) or page_num < 1 or page_num > 10000:
+            raise HTTPException(status_code=400, detail="Invalid document ID or page number")
+        pages = searcher.read_pages(doc_id, page_num, page_num)
+        if not pages:
+            raise HTTPException(
+                status_code=404,
+                detail=f"Page {page_num} not found for document {doc_id!r}",
+            )
+        rec = pages[0]
+        doc_meta = next(
+            (d for d in searcher.list_documents() if str(d["doc_id"]) == doc_id),
+            None,
+        )
+        total_pages = max(
+            int(str(doc_meta["page_count"])) if doc_meta is not None else page_num,
+            page_num,
+        )
+        q_doc = urllib.parse.quote(doc_id)
+        prev_btn = (
+            f'<a class="btn" href="/emergency/reader/{q_doc}/{page_num - 1}">&larr; Prev Page</a>'
+            if page_num > 1
+            else '<span class="btn disabled">&larr; Prev Page</span>'
+        )
+        next_btn = (
+            f'<a class="btn" href="/emergency/reader/{q_doc}/{page_num + 1}">Next Page &rarr;</a>'
+            if page_num < total_pages
+            else '<span class="btn disabled">Next Page &rarr;</span>'
+        )
+        pdf_btn = (
+            f'<a class="btn secondary" href="{html.escape(rec.pdf_url)}" target="_blank" rel="noopener">'
+            f"Full PDF #page={page_num}</a>"
+            if rec.pdf_url
+            else ""
+        )
+        scan_html = (
+            f'<div class="scan-frame">'
+            f'<a href="{html.escape(rec.diagram_url)}" target="_blank" rel="noopener">'
+            f'<img src="{html.escape(rec.diagram_url)}" alt="{html.escape(rec.citation)} 200-DPI scan">'
+            f"</a></div>"
+            if rec.diagram_url
+            else ""
+        )
+        text_open_attr = " open" if not rec.diagram_url or rec.has_table else ""
+        extracted_html = _markdown_snippet_to_safe_html(rec.markdown_text)
+
+        reader_doc = f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{html.escape(rec.title)} — Page {page_num} ({html.escape(rec.citation)})</title>
+  <style>
+    body {{
+      font-family: system-ui, -apple-system, sans-serif;
+      max-width: 1020px; margin: 0 auto; padding: 0.9rem; color: #111827; background: #f8fafc;
+    }}
+    .verify-banner {{
+      background: #fffbeb; border: 2px solid #92400e; border-radius: 6px;
+      padding: 0.55rem 0.8rem; font-size: 0.9rem; margin-bottom: 0.75rem;
+    }}
+    .topbar {{
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+      gap: 0.6rem; background: #fff; border: 2px solid #cbd5e1; border-radius: 8px;
+      padding: 0.75rem 0.9rem; margin-bottom: 0.9rem;
+    }}
+    .title-blk h1 {{ margin: 0; font-size: 1.15rem; }}
+    .title-blk small {{ color: #475569; }}
+    .pager {{ display: flex; flex-wrap: wrap; gap: 0.45rem; align-items: center; }}
+    .btn {{
+      display: inline-block; padding: 0.45rem 0.8rem; background: #1e3a8a; color: #fff;
+      text-decoration: none; border-radius: 5px; font-size: 0.9rem; font-weight: 600;
+    }}
+    .btn.secondary {{ background: #334155; }}
+    .btn.disabled {{ background: #cbd5e1; color: #64748b; pointer-events: none; }}
+    .scan-frame {{
+      background: #fff; border: 2px solid #94a3b8; border-radius: 8px;
+      padding: 0.5rem; text-align: center; margin-bottom: 0.9rem;
+    }}
+    .scan-frame img {{ max-width: 100%; height: auto; border-radius: 4px; }}
+    details.extracted {{
+      background: #fff; border: 2px solid #cbd5e1; border-radius: 8px; padding: 0.8rem 1rem;
+    }}
+    details.extracted summary {{ cursor: pointer; font-weight: 700; }}
+    table {{ width: 100%; border-collapse: collapse; margin: 0.6rem 0; font-size: 0.9rem; }}
+    th, td {{ border: 1px solid #9ca3af; padding: 0.35rem 0.5rem; text-align: left; }}
+    th {{ background: #f1f5f9; }}
+  </style>
+</head>
+<body>
+  <div class="verify-banner">
+    <strong>Original Source Page ({html.escape(rec.citation)}):</strong>
+    AI models can misread tables or hallucinate dosages. Verify exact numbers, units, and
+    warnings directly on this manual page.
+  </div>
+  <div class="topbar">
+    <div class="title-blk">
+      <h1>{html.escape(rec.title)}</h1>
+      <small>Page <strong>{page_num}</strong> of <strong>{total_pages}</strong> &bull;
+      <a href="/emergency/manuals">All Manuals</a> &bull; <a href="/emergency">Search</a></small>
+    </div>
+    <div class="pager">
+      {prev_btn}
+      {next_btn}
+      {pdf_btn}
+    </div>
+  </div>
+  {scan_html}
+  <details class="extracted"{text_open_attr}>
+    <summary>Extracted Verbatim Text &amp; Tables (Page {page_num})</summary>
+    <div class="md-body">{extracted_html}</div>
+  </details>
+</body>
+</html>"""
+        return HTMLResponse(content=reader_doc)
+
+    @app.get("/emergency/upload", response_class=HTMLResponse, include_in_schema=False)
+    def emergency_upload_page() -> HTMLResponse:
+        needs_key = bool(cfg.tool_server_api_key)
+        key_input_html = (
+            '<label style="display:block;margin:0.75rem 0;">'
+            "<strong>Upload API Key (<code>TOOL_SERVER_API_KEY</code>):</strong><br>"
+            '<input id="api-key" type="password" placeholder="Enter TOOL_SERVER_API_KEY" '
+            'style="width:100%;max-width:420px;padding:0.5rem;margin-top:0.25rem;'
+            'border:2px solid #334155;border-radius:5px;">'
+            "</label>"
+            if needs_key
+            else ""
+        )
+        upload_html = f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Upload Household &amp; Equipment Manuals — Stormlamp</title>
+  <style>
+    body {{
+      font-family: system-ui, -apple-system, sans-serif;
+      max-width: 820px; margin: 0 auto; padding: 1rem; color: #111827; line-height: 1.45;
+    }}
+    header {{ border-bottom: 4px solid #0f172a; padding-bottom: 0.75rem; margin-bottom: 1rem; }}
+    h1 {{ margin: 0 0 0.3rem; font-size: 1.4rem; }}
+    .navlinks {{ display: flex; gap: 0.8rem; flex-wrap: wrap; font-size: 0.92rem; }}
+    .dropzone {{
+      border: 3px dashed #334155; border-radius: 10px; padding: 2rem 1.2rem;
+      text-align: center; background: #f8fafc; cursor: pointer; margin: 1rem 0;
+    }}
+    .dropzone.drag {{ background: #e0f2fe; border-color: #0284c7; }}
+    .status-item {{
+      border: 1px solid #cbd5e1; border-radius: 6px; padding: 0.6rem 0.8rem;
+      margin: 0.5rem 0; background: #fff; font-size: 0.92rem;
+    }}
+    .cli-box {{
+      background: #f1f5f9; border: 1px solid #cbd5e1; border-radius: 8px;
+      padding: 0.8rem 1rem; margin-top: 1.2rem; font-size: 0.9rem;
+    }}
+    code {{ background: #e2e8f0; padding: 0.1rem 0.35rem; border-radius: 4px; }}
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Add Household &amp; Equipment Manuals</h1>
+    <nav class="navlinks">
+      <a href="/emergency">Emergency Search</a>
+      <a href="/emergency/manuals">All Indexed Manuals</a>
+      <a href="/emergency/binder">Printable Prep Cards</a>
+      <a href="/">Grounded AI Chat</a>
+    </nav>
+  </header>
+  <p>
+    Drop your generator, solar inverter, water filter, radio, or local emergency plan
+    (<code>.pdf</code>, <code>.md</code>, or <code>.txt</code>, up to 150 MiB). Files stay strictly in your
+    private <code>$CORPUS_ROOT/pdfs/local_custom_pdfs/</code> directory.
+  </p>
+  {key_input_html}
+  <div id="dropzone" class="dropzone" tabindex="0">
+    <strong>Drag &amp; drop PDF / Markdown files here</strong><br>
+    <span>or click to choose files from your computer/phone</span>
+    <input id="file-input" type="file" accept=".pdf,.md,.txt" multiple style="display:none">
+  </div>
+  <div id="status-list"></div>
+  <div class="cli-box">
+    <strong>Prefer CLI or AI agent automation?</strong><br>
+    <code>./stormlamp add-doc ./inverter-manual.pdf</code><br>
+    <code>./stormlamp add-doc https://example.com/service-manual.pdf</code>
+  </div>
+<script>
+(function() {{
+  const dz = document.getElementById('dropzone');
+  const fi = document.getElementById('file-input');
+  const list = document.getElementById('status-list');
+  const keyInput = document.getElementById('api-key');
+
+  dz.addEventListener('click', () => fi.click());
+  dz.addEventListener('dragover', (e) => {{ e.preventDefault(); dz.classList.add('drag'); }});
+  dz.addEventListener('dragleave', () => dz.classList.remove('drag'));
+  dz.addEventListener('drop', (e) => {{
+    e.preventDefault();
+    dz.classList.remove('drag');
+    if (e.dataTransfer && e.dataTransfer.files) handleFiles(e.dataTransfer.files);
+  }});
+  fi.addEventListener('change', () => {{ if (fi.files) handleFiles(fi.files); }});
+
+  async function handleFiles(files) {{
+    for (const file of Array.from(files)) {{
+      const row = document.createElement('div');
+      row.className = 'status-item';
+      row.textContent = 'Uploading ' + file.name + ' (' + Math.round(file.size / 1024) + ' KB)...';
+      list.prepend(row);
+      const headers = {{
+        'X-Stormlamp-Upload': '1',
+        'X-Filename': encodeURIComponent(file.name)
+      }};
+      if (keyInput && keyInput.value.trim()) {{
+        headers['Authorization'] = 'Bearer ' + keyInput.value.trim();
+      }}
+      try {{
+        const resp = await fetch('/emergency/upload', {{ method: 'POST', headers, body: file }});
+        const data = await resp.json();
+        if (!resp.ok) {{
+          row.textContent = 'Error (' + file.name + '): ' + (data.detail || resp.statusText);
+          row.style.borderColor = '#dc2626';
+        }} else {{
+          row.textContent = 'Saved ' + data.filename + ' — ' + data.indexing_note;
+          row.style.borderColor = '#16a34a';
+        }}
+      }} catch (err) {{
+        row.textContent = 'Upload failed (' + file.name + '): ' + err;
+        row.style.borderColor = '#dc2626';
+      }}
+    }}
+  }}
+}})();
+</script>
+</body>
+</html>"""
+        return HTMLResponse(content=upload_html)
+
+    @app.post("/emergency/upload", include_in_schema=False)
+    async def emergency_upload_post(request: Request) -> JSONResponse:
+        if request.headers.get("sec-fetch-site", "").strip().lower() == "cross-site":
+            return JSONResponse(
+                status_code=403,
+                content={"detail": "Cross-site upload request blocked"},
+            )
+        if request.headers.get("x-stormlamp-upload", "").strip() != "1":
+            return JSONResponse(
+                status_code=403,
+                content={"detail": "Missing X-Stormlamp-Upload header"},
+            )
+        if cfg.tool_server_api_key:
+            auth_hdr = request.headers.get("authorization") or ""
+            scheme, _, bearer_tok = auth_hdr.partition(" ")
+            candidate_tok = (
+                bearer_tok.strip()
+                if scheme.lower() == "bearer"
+                else (request.headers.get("x-upload-key") or "").strip()
+            )
+            if not candidate_tok or not hmac.compare_digest(
+                candidate_tok, cfg.tool_server_api_key
+            ):
+                return JSONResponse(
+                    status_code=401,
+                    headers={"WWW-Authenticate": "Bearer"},
+                    content={"detail": "Valid TOOL_SERVER_API_KEY required to upload manuals"},
+                )
+
+        raw_fname_hdr = (request.headers.get("x-filename") or "").strip()
+        filename = urllib.parse.unquote(raw_fname_hdr).strip()
+        if not filename:
+            return JSONResponse(status_code=400, content={"detail": "Missing X-Filename header"})
+
+        cl_hdr = request.headers.get("content-length")
+        if cl_hdr and cl_hdr.isdigit() and int(cl_hdr) > MAX_CUSTOM_DOWNLOAD_BYTES:
+            return JSONResponse(
+                status_code=413,
+                content={"detail": "Uploaded file exceeds 150 MiB limit"},
+            )
+
+        chunks: list[bytes] = []
+        total = 0
+        async for chunk in request.stream():
+            total += len(chunk)
+            if total > MAX_CUSTOM_DOWNLOAD_BYTES:
+                return JSONResponse(
+                    status_code=413,
+                    content={"detail": "Uploaded file exceeds 150 MiB limit"},
+                )
+            chunks.append(chunk)
+        raw_bytes = b"".join(chunks)
+
+        try:
+            saved_info = save_uploaded_bytes_to_custom_library(
+                cfg.corpus_root,
+                filename=filename,
+                raw_bytes=raw_bytes,
+            )
+        except (ValueError, VerificationError) as exc:
+            return JSONResponse(status_code=400, content={"detail": str(exc)})
+        except OSError as exc:
+            return JSONResponse(
+                status_code=500,
+                content={"detail": f"local_custom_pdfs is not writable ({exc})"},
+            )
+
+        indexed_now = False
+        idx_dir = cfg.index_db_path.parent
+        corpus_writable = (
+            idx_dir.is_dir() and os.access(idx_dir, os.W_OK)
+        ) or (not idx_dir.exists() and os.access(cfg.corpus_root, os.W_OK))
+        pages_writable = (
+            cfg.pages_dir.is_dir() and os.access(cfg.pages_dir, os.W_OK)
+        ) or (not cfg.pages_dir.exists() and os.access(cfg.corpus_root, os.W_OK))
+
+        if corpus_writable and pages_writable and cfg.manifest_path.is_file():
+            try:
+                ingest_corpus(
+                    load_manifest(cfg.manifest_path),
+                    cfg.corpus_root,
+                    embedder=emb,
+                    pack_ids=["local_custom_pdfs"],
+                )
+                indexed_now = True
+            except Exception:
+                indexed_now = False
+
+        note = (
+            "Indexed immediately and ready for search!"
+            if indexed_now
+            else (
+                "Saved to local_custom_pdfs. Run './stormlamp ingest' (or wait ~15s if "
+                "stormlamp-watch is active) to index pages."
+            )
+        )
+        return JSONResponse(
+            status_code=200,
+            content={
+                **saved_info,
+                "indexed_now": indexed_now,
+                "indexing_note": note,
+            },
+        )
+
+    @app.get("/emergency/pdfs/{rel_path:path}", include_in_schema=False)
+    def emergency_serve_pdf(rel_path: str) -> FileResponse:
+        doc_file = _safe_static_file(cfg.pdfs_dir, rel_path, {".pdf", ".md", ".txt"})
+        media = (
+            "application/pdf"
+            if doc_file.suffix.lower() == ".pdf"
+            else "text/plain; charset=utf-8"
+        )
+        return FileResponse(doc_file, media_type=media)
+
+    @app.get("/emergency/pages/{rel_path:path}", include_in_schema=False)
+    def emergency_serve_page_webp(rel_path: str) -> FileResponse:
+        webp_file = _safe_static_file(cfg.pages_dir, rel_path, {".webp", ".png"})
+        media = "image/webp" if webp_file.suffix.lower() == ".webp" else "image/png"
+        return FileResponse(webp_file, media_type=media)
+
+    bundled_maps_dir = resolve_bundled_maps_static_dir()
+
+    @app.get("/maps", include_in_schema=False)
+    def maps_root_redirect() -> RedirectResponse:
+        return RedirectResponse(url="/emergency/maps", status_code=307)
+
+    @app.get("/emergency/maps", include_in_schema=False)
+    def emergency_maps_viewer() -> FileResponse:
+        viewer_html = _safe_static_file(bundled_maps_dir, "viewer.html", {".html"})
+        return FileResponse(viewer_html, media_type="text/html; charset=utf-8")
+
+    @app.get("/emergency/maps/catalog.json", include_in_schema=False)
+    def emergency_maps_catalog() -> dict[str, Any]:
+        return lookup_offline_map_landmarks(
+            maps_dir=cfg.maps_dir,
+            public_base_url=cfg.public_base_url,
+            limit=200,
+        )
+
+    @app.get("/emergency/maps/vendor/{asset_name}", include_in_schema=False)
+    def emergency_maps_vendor(asset_name: str) -> FileResponse:
+        if "/" in asset_name or not re.fullmatch(r"[A-Za-z0-9._-]{1,64}", asset_name):
+            raise HTTPException(status_code=400, detail="Invalid map vendor asset")
+        asset_file = _safe_static_file(bundled_maps_dir, asset_name, {".js", ".css"})
+        media = (
+            "application/javascript; charset=utf-8"
+            if asset_file.suffix.lower() == ".js"
+            else "text/css; charset=utf-8"
+        )
+        return FileResponse(asset_file, media_type=media)
+
+    @app.get("/emergency/maps/sprites/v4/{sprite_name}", include_in_schema=False)
+    def emergency_maps_sprite(sprite_name: str) -> FileResponse:
+        if not re.fullmatch(r"[a-z0-9@_-]{1,40}\.(?:json|png)", sprite_name):
+            raise HTTPException(status_code=400, detail="Invalid sprite name")
+        corpus_sprites = (cfg.maps_dir / "assets" / "sprites" / "v4").resolve()
+        if corpus_sprites.is_dir():
+            cand = (corpus_sprites / sprite_name).resolve()
+            if cand.is_relative_to(corpus_sprites) and cand.is_file():
+                media = "application/json" if cand.suffix == ".json" else "image/png"
+                return FileResponse(cand, media_type=media)
+        bundled_sprite = _safe_static_file(
+            bundled_maps_dir / "sprites" / "v4", sprite_name, {".json", ".png"}
+        )
+        media = "application/json" if bundled_sprite.suffix == ".json" else "image/png"
+        return FileResponse(bundled_sprite, media_type=media)
+
+    @app.get("/emergency/maps/fonts/{fontstack}/{range_pbf}", include_in_schema=False)
+    def emergency_maps_glyphs(fontstack: str, range_pbf: str) -> Response:
+        if not re.fullmatch(r"[A-Za-z0-9 _-]{1,64}", fontstack) or not re.fullmatch(
+            r"\d{1,6}-\d{1,6}\.pbf", range_pbf
+        ):
+            raise HTTPException(status_code=400, detail="Invalid glyph request")
+        corpus_fonts = (cfg.maps_dir / "assets" / "fonts").resolve()
+        if corpus_fonts.is_dir():
+            c_font = (corpus_fonts / fontstack / range_pbf).resolve()
+            if c_font.is_relative_to(corpus_fonts) and c_font.is_file():
+                return FileResponse(c_font, media_type="application/x-protobuf")
+        b_fonts = (bundled_maps_dir / "fonts").resolve()
+        b_font = (b_fonts / fontstack / range_pbf).resolve()
+        if b_font.is_relative_to(b_fonts) and b_font.is_file():
+            return FileResponse(b_font, media_type="application/x-protobuf")
+        return Response(content=b"", media_type="application/x-protobuf")
+
+    @app.get("/emergency/maps/tiles/{rel_path:path}", include_in_schema=False)
+    def emergency_maps_pmtiles(rel_path: str) -> FileResponse:
+        pmtiles_file = _safe_static_file(cfg.maps_dir, rel_path, {".pmtiles"})
+        return FileResponse(pmtiles_file, media_type="application/vnd.pmtiles")
+
+    return app
+
+
+def _json_str(obj: Any) -> str:
+    return json.dumps(obj, ensure_ascii=False)
+
+
+def _json_bytes(obj: Any) -> bytes:
+    return _json_str(obj).encode("utf-8")

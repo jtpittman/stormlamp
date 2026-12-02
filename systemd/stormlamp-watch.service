@@ -1,0 +1,17 @@
+[Unit]
+Description=Incrementally index new manuals in local_custom_pdfs for Stormlamp
+
+[Service]
+Type=oneshot
+TimeoutStartSec=15min
+MemoryMax=6G
+NoNewPrivileges=yes
+PrivateTmp=yes
+# Adjust WorkingDirectory and CORPUS_ROOT paths if installed outside /opt/stormlamp
+WorkingDirectory=/opt/stormlamp
+Environment=HF_HUB_OFFLINE=1
+Environment=TRANSFORMERS_OFFLINE=1
+Environment=CUDA_VISIBLE_DEVICES=
+ExecStart=/opt/stormlamp/.venv/bin/stormlamp ingest --pack local_custom_pdfs --parser poppler-xml
+ExecStartPost=/usr/bin/find /data/stormlamp-corpus/pdfs/local_custom_pdfs /data/stormlamp-corpus/pages /data/stormlamp-corpus/tables /data/stormlamp-corpus/index -type d ! -perm -a+rx -exec chmod a+rx {} +
+ExecStartPost=/usr/bin/find /data/stormlamp-corpus/pdfs/local_custom_pdfs /data/stormlamp-corpus/pages /data/stormlamp-corpus/tables /data/stormlamp-corpus/index -type f ! -perm -a+r -exec chmod a+r {} +

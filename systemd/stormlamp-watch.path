@@ -1,0 +1,10 @@
+[Unit]
+Description=Watch local_custom_pdfs drop folder for new .pdf/.md manuals
+
+[Path]
+# Adjust path to match CORPUS_ROOT in .env if different from /data/stormlamp-corpus
+PathChanged=/data/stormlamp-corpus/pdfs/local_custom_pdfs
+Unit=stormlamp-watch.service
+
+[Install]
+WantedBy=default.target

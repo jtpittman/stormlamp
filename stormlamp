@@ -1,0 +1,219 @@
+#!/usr/bin/env bash
+# Zero-Python-required launcher for Stormlamp.
+# Works on any macOS, Windows (WSL2), Linux, or NAS host with Docker installed,
+# while delegating directly to `.venv/bin/stormlamp` when a local venv exists
+# (pass `--docker` to force container execution or `--native` to force host venv).
+set -euo pipefail
+
+REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ENV_FILE="${REPO_DIR}/.env"
+IMAGE_TAG="${STORMLAMP_TOOL_IMAGE:-stormlamp/tool-server:0.1.0}"
+
+force_docker=0
+force_native=0
+if [[ "${1:-}" == "--docker" ]]; then
+  force_docker=1
+  shift
+elif [[ "${1:-}" == "--native" ]]; then
+  force_native=1
+  shift
+fi
+
+read_env_var() {
+  local key="$1"
+  local default_val="${2:-}"
+  if [[ -n "${!key+x}" && -n "${!key}" ]]; then
+    printf '%s' "${!key}"
+    return
+  fi
+  if [[ -f "$ENV_FILE" ]]; then
+    local val
+    val="$(awk -F= -v k="$key" '
+      /^[[:space:]]*#/ || NF < 2 { next }
+      {
+        lhs=$1
+        sub(/^[[:space:]]*export[[:space:]]+/, "", lhs)
+        gsub(/^[[:space:]]+|[[:space:]]+$/, "", lhs)
+        if (lhs == k) {
+          rhs=substr($0, index($0, "=") + 1)
+          gsub(/^[[:space:]]+|[[:space:]]+$/, "", rhs)
+          if ((rhs ~ /^".*"$/) || (rhs ~ /^'\''.*'\''$/)) {
+            rhs=substr(rhs, 2, length(rhs) - 2)
+          }
+          found=rhs
+        }
+      }
+      END { print found }
+    ' "$ENV_FILE")"
+    if [[ -n "$val" ]]; then
+      printf '%s' "$val"
+      return
+    fi
+  fi
+  printf '%s' "$default_val"
+}
+
+resolve_host_path() {
+  local raw="$1"
+  if [[ "$raw" == /* ]]; then
+    printf '%s' "$raw"
+  elif [[ "$raw" == ~/* ]]; then
+    printf '%s/%s' "$HOME" "${raw#~/}"
+  else
+    printf '%s/%s' "$REPO_DIR" "${raw#./}"
+  fi
+}
+
+ensure_dotenv_and_dirs() {
+  if [[ ! -f "$ENV_FILE" && -f "${REPO_DIR}/.env.example" ]]; then
+    cp "${REPO_DIR}/.env.example" "$ENV_FILE"
+    local rand_hex=""
+    if command -v openssl >/dev/null 2>&1; then
+      rand_hex="$(openssl rand -hex 32)"
+    elif [[ -r /dev/urandom ]]; then
+      rand_hex="$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')"
+    fi
+    if [[ -n "$rand_hex" ]]; then
+      local tmp_env="${ENV_FILE}.tmp.$$"
+      sed "s|WEBUI_SECRET_KEY=replace-with-local-random-32byte-hex-before-compose-up|WEBUI_SECRET_KEY=${rand_hex}|" "$ENV_FILE" > "$tmp_env"
+      mv "$tmp_env" "$ENV_FILE"
+    fi
+    printf 'Created %s with a fresh WEBUI_SECRET_KEY.\n' "$ENV_FILE" >&2
+  fi
+
+  local c_root m_root
+  c_root="$(resolve_host_path "$(read_env_var CORPUS_ROOT "./stormlamp-data/corpus")")"
+  m_root="$(resolve_host_path "$(read_env_var MODELS_EMBED_ROOT "./stormlamp-data/models/embeddings")")"
+  mkdir -p \
+    "${c_root}/pdfs/local_custom_pdfs" \
+    "${c_root}/pages" \
+    "${c_root}/tables" \
+    "${c_root}/index" \
+    "${c_root}/zims" \
+    "${c_root}/maps" \
+    "${c_root}/binder" \
+    "${m_root}"
+}
+
+compose_files_args() {
+  local args=("-f" "${REPO_DIR}/compose.yaml")
+  local mode llm_url
+  mode="$(read_env_var LLM_MODE "local" | tr '[:upper:]' '[:lower:]')"
+  llm_url="$(read_env_var LLM_BASE_URL "$(read_env_var UPSTREAM_LLM_ORIGIN "")")"
+  if [[ "$mode" == "none" ]]; then
+    args+=("-f" "${REPO_DIR}/compose.lite.yaml")
+  elif [[ "$(uname -s)" == "Linux" && "$llm_url" =~ ^http://(127\.0\.0\.1|localhost)(:|/|$) ]]; then
+    args+=("-f" "${REPO_DIR}/compose.linux-hostnet.yaml")
+  fi
+  printf '%s\n' "${args[@]}"
+}
+
+subcmd="${1:-}"
+case "$subcmd" in
+  up)
+    shift
+    ensure_dotenv_and_dirs
+    cfiles=()
+    while IFS= read -r line; do
+      [[ -n "$line" ]] && cfiles+=("$line")
+    done < <(compose_files_args)
+    exec docker compose --project-directory "$REPO_DIR" "${cfiles[@]}" up -d "$@"
+    ;;
+  down|ps|logs|stop|restart)
+    shift
+    cfiles=()
+    while IFS= read -r line; do
+      [[ -n "$line" ]] && cfiles+=("$line")
+    done < <(compose_files_args)
+    exec docker compose --project-directory "$REPO_DIR" "${cfiles[@]}" "$subcmd" "$@"
+    ;;
+esac
+
+if [[ "$force_docker" -eq 0 && ( "$force_native" -eq 1 || -x "${REPO_DIR}/.venv/bin/stormlamp" ) ]]; then
+  exec "${REPO_DIR}/.venv/bin/stormlamp" "$@"
+fi
+
+if ! command -v docker >/dev/null 2>&1; then
+  printf 'ERROR: Neither .venv/bin/stormlamp nor docker was found in PATH.\n' >&2
+  exit 1
+fi
+
+if ! docker image inspect "$IMAGE_TAG" >/dev/null 2>&1; then
+  printf 'Building %s (one-time setup)...\n' "$IMAGE_TAG" >&2
+  docker compose --project-directory "$REPO_DIR" -f "${REPO_DIR}/compose.yaml" build tool-server >&2
+fi
+
+corpus_raw="$(read_env_var CORPUS_ROOT "./stormlamp-data/corpus")"
+models_raw="$(read_env_var MODELS_EMBED_ROOT "./stormlamp-data/models/embeddings")"
+
+# Rewrite --corpus-root and local file arguments for container bind mounts
+rewritten_args=()
+extra_mounts=()
+mount_idx=0
+args_list=("$@")
+i=0
+while [[ $i -lt ${#args_list[@]} ]]; do
+  arg="${args_list[$i]}"
+  if [[ "$arg" == "--corpus-root" && $((i + 1)) -lt ${#args_list[@]} ]]; then
+    corpus_raw="${args_list[$((i + 1))]}"
+    rewritten_args+=("--corpus-root" "/corpus")
+    i=$((i + 2))
+    continue
+  elif [[ "$arg" == --corpus-root=* ]]; then
+    corpus_raw="${arg#--corpus-root=}"
+    rewritten_args+=("--corpus-root=/corpus")
+    i=$((i + 1))
+    continue
+  elif [[ "$arg" != -* && "$arg" != http://* && "$arg" != https://* && "$arg" != file://* ]]; then
+    # Map existing host files (add-doc, bundle import, --image) or bundle export targets
+    prev_arg=""
+    [[ $i -gt 0 ]] && prev_arg="${args_list[$((i - 1))]}"
+    if [[ -f "$arg" ]]; then
+      abs_file="$(cd "$(dirname "$arg")" && pwd)/$(basename "$arg")"
+      mount_idx=$((mount_idx + 1))
+      extra_mounts+=("-v" "${abs_file}:/tmp/host-in-${mount_idx}/$(basename "$arg"):ro")
+      rewritten_args+=("/tmp/host-in-${mount_idx}/$(basename "$arg")")
+      i=$((i + 1))
+      continue
+    elif [[ "$prev_arg" == "export" && ( "$arg" == *.tar.gz || "$arg" == *.tgz ) ]]; then
+      parent_dir="$(mkdir -p "$(dirname "$arg")" && cd "$(dirname "$arg")" && pwd)"
+      mount_idx=$((mount_idx + 1))
+      extra_mounts+=("-v" "${parent_dir}:/tmp/host-out-${mount_idx}:rw")
+      rewritten_args+=("/tmp/host-out-${mount_idx}/$(basename "$arg")")
+      i=$((i + 1))
+      continue
+    fi
+  fi
+  rewritten_args+=("$arg")
+  i=$((i + 1))
+done
+
+corpus_abs="$(resolve_host_path "$corpus_raw")"
+models_abs="$(resolve_host_path "$models_raw")"
+mkdir -p \
+  "${corpus_abs}/pdfs/local_custom_pdfs" \
+  "${corpus_abs}/pages" \
+  "${corpus_abs}/tables" \
+  "${corpus_abs}/index" \
+  "${corpus_abs}/zims" \
+  "${corpus_abs}/maps" \
+  "${corpus_abs}/binder" \
+  "${models_abs}"
+
+env_args=()
+[[ -f "$ENV_FILE" ]] && env_args+=("--env-file" "$ENV_FILE")
+
+exec docker run --rm \
+  --user "$(id -u):$(id -g)" \
+  --add-host=host.docker.internal:host-gateway \
+  "${env_args[@]}" \
+  -e HOME=/tmp \
+  -e CORPUS_ROOT=/corpus \
+  -e MODELS_EMBED_ROOT=/models/embeddings \
+  -e OFFLINE_MODE=false \
+  -v "${corpus_abs}:/corpus:rw" \
+  -v "${models_abs}:/models/embeddings:rw" \
+  -v "${REPO_DIR}/binder:/app/binder:rw" \
+  "${extra_mounts[@]}" \
+  "$IMAGE_TAG" \
+  "${rewritten_args[@]}"

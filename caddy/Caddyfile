@@ -1,0 +1,132 @@
+{
+	admin off
+	https_port 8443
+	auto_https disable_redirects
+	skip_install_trust
+}
+
+# 1. Plain-HTTP Zero-Setup Emergency Static Library (:8081)
+# Accessible from ANY unconfigured household phone/tablet without TLS certificate warnings,
+# and remains 100% functional even if the LLM engine is stopped or powered down.
+http://:8081 {
+	encode zstd gzip
+
+	@root path /
+	redir @root /emergency 307
+
+	@maps path /maps /maps/*
+	redir @maps /emergency{uri} 307
+
+	@upload81 {
+		method POST
+		path /emergency/upload
+	}
+	handle @upload81 {
+		respond "Upload disabled on plain-HTTP :8081 — open https://:443/emergency/upload or http://127.0.0.1:8083/emergency/upload" 403
+	}
+
+	handle /emergency* {
+		reverse_proxy tool-server:8090
+	}
+
+	handle /kiwix* {
+		reverse_proxy kiwix-serve:8082
+	}
+
+	handle /healthz {
+		reverse_proxy tool-server:8090
+	}
+
+	handle {
+		respond "Not Found — :8081 serves only /emergency, /maps, /kiwix, and /healthz" 404
+	}
+}
+
+# 1b. Loopback HTTP Gateway (:8083, bound strictly to 127.0.0.1 on host)
+# Allows optional host reverse proxies (Caddy, Nginx, Traefik, Tailscale) to front
+# Stormlamp cleanly without double-TLS or HTTP/2 WebSocket ALPN issues.
+http://:8083 {
+	encode zstd gzip
+	header Content-Security-Policy "img-src 'self' data: blob:; frame-ancestors 'self'"
+
+	@maps83 path /maps /maps/*
+	redir @maps83 /emergency{uri} 307
+
+	handle /emergency* {
+		reverse_proxy tool-server:8090
+	}
+
+	handle /kiwix* {
+		reverse_proxy kiwix-serve:8082
+	}
+
+	handle /healthz {
+		reverse_proxy tool-server:8090
+	}
+
+	@blocked83 path /tools /tools/* /mcp /mcp/* /docs /docs/* /redoc /openapi.json
+	handle @blocked83 {
+		respond "Not Found" 404
+	}
+
+	@lite_root83 {
+		expression "{$LITE_STATIC_ONLY:false}" == "true"
+		path /
+	}
+	redir @lite_root83 /emergency 307
+
+	@lite_other83 expression "{$LITE_STATIC_ONLY:false}" == "true"
+	handle @lite_other83 {
+		respond "Not Found — Lite mode serves only /emergency, /maps, /kiwix, and /healthz" 404
+	}
+
+	handle {
+		reverse_proxy {$WEBUI_UPSTREAM:open-webui:8080}
+	}
+}
+
+# 2. HTTPS Grounded Chat + Mobile Camera VLM Upload (:8443 in container)
+# Uses internal CA with on_demand issuance so LAN IPs, .local mDNS, localhost,
+# and portable battery-outage Wi-Fi APs all complete TLS cleanly.
+https://:8443 {
+	tls internal {
+		on_demand
+	}
+	encode zstd gzip
+	header Content-Security-Policy "img-src 'self' data: blob:; frame-ancestors 'self'"
+
+	@maps443 path /maps /maps/*
+	redir @maps443 /emergency{uri} 307
+
+	handle /emergency* {
+		reverse_proxy tool-server:8090
+	}
+
+	handle /kiwix* {
+		reverse_proxy kiwix-serve:8082
+	}
+
+	handle /healthz {
+		reverse_proxy tool-server:8090
+	}
+
+	@blocked443 path /tools /tools/* /mcp /mcp/* /docs /docs/* /redoc /openapi.json
+	handle @blocked443 {
+		respond "Not Found" 404
+	}
+
+	@lite_root443 {
+		expression "{$LITE_STATIC_ONLY:false}" == "true"
+		path /
+	}
+	redir @lite_root443 /emergency 307
+
+	@lite_other443 expression "{$LITE_STATIC_ONLY:false}" == "true"
+	handle @lite_other443 {
+		respond "Not Found — Lite mode serves only /emergency, /maps, /kiwix, and /healthz" 404
+	}
+
+	handle {
+		reverse_proxy {$WEBUI_UPSTREAM:open-webui:8080}
+	}
+}

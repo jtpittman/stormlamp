@@ -1,0 +1,695 @@
+"""Zero-CDN, zero-LLM interactive printable emergency card builder & cognitive-load linter.
+
+Synthesizes the 3-model blind design consensus:
+1. Single TOML source of truth (`binder/cards.toml` + optional `$CORPUS_ROOT/binder/custom_cards.toml`)
+   renders both `/emergency/binder` and the standalone `binder/golden-minute-binder.html` with zero drift.
+2. High-stress typography & B&W / red-headlamp resilience: pure black text, heavy solid/dashed borders,
+   module letter+shape tabs, `FIRST:` action box ABOVE `DO NOT:`, read-aloud verb-first steps,
+   and `>=8mm` fill-before-posting Sharpie boxes (also pre-fillable in browser before printing).
+3. Zero-LLM customization: 1-click household presets, module toggles, per-card checkboxes, and
+   Full-Page Wall/Binder vs. Compact Half-Sheet (2-up) print layout toggle.
+"""
+
+from __future__ import annotations
+
+import html
+import json
+import re
+from pathlib import Path
+
+from stormlamp.manifest import BinderModule, GoldenMinuteCard, load_binder_modules_and_cards
+
+PRESET_MODULES: dict[str, tuple[str, tuple[str, ...]]] = {
+    "starter": ("Default Core (9 cards)", ("core", "home", "grid", "local")),
+    "family": (
+        "Family w/ Infant & Kids",
+        ("core", "home", "grid", "infant", "medical", "local"),
+    ),
+    "expecting": (
+        "Expecting / Birth",
+        ("core", "home", "grid", "infant", "birth", "local"),
+    ),
+    "apartment": (
+        "Apartment / High-Rise",
+        ("core", "home", "grid", "housing", "climate", "local"),
+    ),
+    "offgrid": (
+        "Rural / Off-Grid Power",
+        ("core", "home", "grid", "power", "climate", "local"),
+    ),
+    "pets": (
+        "Household w/ Pets",
+        ("core", "home", "grid", "pets", "local"),
+    ),
+    "all": (
+        "All Modules (23 cards)",
+        (
+            "core",
+            "home",
+            "grid",
+            "infant",
+            "birth",
+            "medical",
+            "housing",
+            "power",
+            "climate",
+            "pets",
+            "local",
+        ),
+    ),
+}
+
+_LEAD_VERB_RE = re.compile(r"^([A-Z0-9][A-Z0-9 /()&'<>+.-]{1,42}:|[A-Z]{2,}(?:\s+[A-Z0-9/&+-]+){0,3})")
+
+
+def _bold_lead_phrase(step_text: str) -> str:
+    escaped = html.escape(step_text)
+    m = _LEAD_VERB_RE.match(step_text)
+    if m is None:
+        return escaped
+    lead = html.escape(m.group(1))
+    rest = html.escape(step_text[len(m.group(1)) :])
+    return f"<strong>{lead}</strong>{rest}"
+
+
+def lint_binder_cards(cards: list[GoldenMinuteCard]) -> list[str]:
+    """Validate cognitive-load limits on built-in printable emergency cards."""
+    issues: list[str] = []
+    for card in cards:
+        if card.origin != "builtin":
+            continue
+        if len(card.title.split()) > 12:
+            issues.append(f"{card.id}: title exceeds 12 words ({len(card.title.split())})")
+        if len(card.first_action.split()) > 22:
+            issues.append(
+                f"{card.id}: first_action exceeds 22 words ({len(card.first_action.split())})"
+            )
+        if len(card.steps) > 7:
+            issues.append(f"{card.id}: has {len(card.steps)} steps (max 7)")
+        if len(card.never_do) > 4:
+            issues.append(f"{card.id}: has {len(card.never_do)} DO NOT bullets (max 4)")
+    return issues
+
+
+def render_interactive_binder_html(
+    modules: list[BinderModule],
+    cards: list[GoldenMinuteCard],
+    *,
+    preset: str = "",
+    selected_modules: set[str] | None = None,
+    layout: str = "full",
+) -> str:
+    """Render self-contained zero-CDN printable HTML binder with interactive zero-LLM selector."""
+    clean_preset = preset.strip().lower()
+    if selected_modules is not None:
+        active_mods = set(selected_modules)
+    elif clean_preset in PRESET_MODULES:
+        active_mods = set(PRESET_MODULES[clean_preset][1])
+    else:
+        active_mods = {m.id for m in modules if m.default_on}
+
+    clean_layout = "half" if layout.strip().lower() == "half" else "full"
+    mod_by_id = {m.id: m for m in modules}
+
+    preset_buttons_html = "\n".join(
+        f'<button type="button" class="preset-btn" data-preset="{html.escape(pid)}" '
+        f'data-mods="{html.escape(",".join(mids))}">{html.escape(plabel)}</button>'
+        for pid, (plabel, mids) in PRESET_MODULES.items()
+    )
+
+    module_checks_html: list[str] = []
+    for mod in modules:
+        mod_count = sum(1 for c in cards if c.module == mod.id)
+        if mod_count == 0:
+            continue
+        checked_attr = " checked" if mod.id in active_mods else ""
+        module_checks_html.append(
+            f'<label class="mod-chip">'
+            f'<input type="checkbox" class="mod-toggle" value="{html.escape(mod.id)}"{checked_attr}> '
+            f'<span class="mod-tab">{html.escape(mod.tab)}</span> '
+            f'{html.escape(mod.label)} <span class="mod-cnt">({mod_count})</span>'
+            f"</label>"
+        )
+
+    card_toggles_html: list[str] = []
+    cards_html: list[str] = []
+
+    for card in cards:
+        is_on = (
+            card.module in active_mods
+            if (selected_modules is not None or clean_preset in PRESET_MODULES)
+            else (card.default_selected or card.module in active_mods)
+        )
+        chk = " checked" if is_on else ""
+        hidden_cls = "" if is_on else " card-hidden"
+        mod_meta = mod_by_id.get(card.module)
+        tab_txt = mod_meta.tab if mod_meta is not None else card.module.upper()[:2]
+        origin_badge = (
+            '<span class="origin-badge">HOUSEHOLD PLAN</span>'
+            if card.origin == "household"
+            else ""
+        )
+
+        card_toggles_html.append(
+            f'<label class="card-pick" data-mod="{html.escape(card.module)}">'
+            f'<input type="checkbox" class="card-toggle" value="{html.escape(card.id)}" '
+            f'data-mod="{html.escape(card.module)}"{chk}> '
+            f"<strong>{html.escape(card.code)}</strong> {html.escape(card.title)} "
+            f'<span class="pick-place">[{html.escape(card.placement)}]</span>'
+            f"</label>"
+        )
+
+        table_block = ""
+        if card.table_headers and card.table_rows:
+            ths = "".join(f"<th>{html.escape(h)}</th>" for h in card.table_headers)
+            trs = "".join(
+                "<tr>" + "".join(f"<td>{html.escape(cell)}</td>" for cell in row) + "</tr>"
+                for row in card.table_rows
+            )
+            table_block = (
+                '<table class="ref-table">'
+                f"<thead><tr>{ths}</tr></thead><tbody>{trs}</tbody></table>"
+            )
+
+        steps_li = "\n".join(f"<li>{_bold_lead_phrase(s)}</li>" for s in card.steps)
+        dont_block = ""
+        if card.never_do:
+            dont_li = "\n".join(f"<li>{html.escape(n)}</li>" for n in card.never_do)
+            dont_block = (
+                '<div class="dont-box">'
+                '<div class="dont-hdr">&#10005; DO NOT:</div>'
+                f"<ul>{dont_li}</ul>"
+                "</div>"
+            )
+
+        fill_block = ""
+        if card.fill_in_fields:
+            boxes = "".join(
+                f'<div class="fill-item">'
+                f'<span class="fill-lbl">{html.escape(flbl)}:</span>'
+                f'<span class="fill-val" data-fill-label="{html.escape(flbl.lower())}"></span>'
+                f"</div>"
+                for flbl in card.fill_in_fields
+            )
+            fill_block = (
+                '<div class="fill-grid">'
+                '<div class="fill-hdr">WRITE IN BEFORE POSTING (OR PRE-FILL ABOVE):</div>'
+                f"{boxes}</div>"
+            )
+
+        ref_parts = [f"[{s}]" for s in card.sources]
+        ref_parts.extend(card.deeper_refs)
+        footer_txt = " · ".join(ref_parts) if ref_parts else "Stormlamp Offline Binder"
+
+        cards_html.append(
+            f'<section class="prep-card{hidden_cls}" id="card-{html.escape(card.id)}" '
+            f'data-card-id="{html.escape(card.id)}" data-mod="{html.escape(card.module)}">'
+            f'<header class="card-hdr">'
+            f'<div class="hdr-left">'
+            f'<span class="code-badge">{html.escape(card.code)}</span>'
+            f'<span class="mod-shape">{html.escape(tab_txt)}</span>'
+            f"<h2>{html.escape(card.title)}</h2>"
+            f"</div>"
+            f'<div class="hdr-right">{origin_badge}'
+            f'<span class="place-badge">POST AT: {html.escape(card.placement)}</span>'
+            f"</div>"
+            f"</header>"
+            f'<p class="use-when"><strong>USE WHEN:</strong> {html.escape(card.use_when)}</p>'
+            f'<div class="first-box"><span class="first-tag">FIRST:</span> '
+            f"{html.escape(card.first_action)}</div>"
+            f"{table_block}"
+            f'<ol class="step-list">{steps_li}</ol>'
+            f"{dont_block}"
+            f"{fill_block}"
+            f'<footer class="card-ftr">'
+            f"<span>Sources &amp; deeper manuals: {html.escape(footer_txt)}</span>"
+            f"<span>0-Watt Physical Prep Card · Verify local numbers yearly</span>"
+            f"</footer>"
+            f"</section>"
+        )
+
+    full_chk = " checked" if clean_layout == "full" else ""
+    half_chk = " checked" if clean_layout == "half" else ""
+    presets_json = json.dumps({k: list(v[1]) for k, v in PRESET_MODULES.items()})
+
+    return f"""<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stormlamp Printable 0-Watt Emergency Cards</title>
+<style>
+  :root {{
+    --fg: #000000;
+    --bg: #ffffff;
+    --muted: #222222;
+    --ui-bg: #f4f5f7;
+    --ui-border: #cbd5e1;
+  }}
+  * {{ box-sizing: border-box; }}
+  body {{
+    margin: 0;
+    padding: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    color: var(--fg);
+    background: var(--ui-bg);
+    line-height: 1.38;
+  }}
+  /* Screen-only builder toolbar (never printed) */
+  .builder-bar {{
+    max-width: 980px;
+    margin: 1rem auto;
+    background: #ffffff;
+    border: 2px solid #0f172a;
+    border-radius: 8px;
+    padding: 1rem 1.2rem;
+  }}
+  .builder-top {{
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.75rem;
+    border-bottom: 2px solid #e2e8f0;
+    padding-bottom: 0.75rem;
+    margin-bottom: 0.75rem;
+  }}
+  .builder-top h1 {{ margin: 0; font-size: 1.3rem; }}
+  .builder-sub {{ margin: 0.2rem 0 0; font-size: 0.9rem; color: #334155; }}
+  .print-btn {{
+    background: #0f172a;
+    color: #ffffff;
+    border: 2px solid #0f172a;
+    border-radius: 6px;
+    padding: 0.6rem 1.1rem;
+    font-size: 1rem;
+    font-weight: 700;
+    cursor: pointer;
+  }}
+  .preset-row {{ display: flex; flex-wrap: wrap; gap: 0.4rem; margin-bottom: 0.75rem; }}
+  .preset-btn {{
+    background: #f8fafc;
+    color: #0f172a;
+    border: 1.5px solid #475569;
+    border-radius: 999px;
+    padding: 0.3rem 0.75rem;
+    font-size: 0.85rem;
+    font-weight: 600;
+    cursor: pointer;
+  }}
+  .preset-btn:hover {{ background: #e2e8f0; }}
+  .mod-grid {{
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+    gap: 0.4rem;
+    margin-bottom: 0.75rem;
+  }}
+  .mod-chip {{
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    font-size: 0.88rem;
+    padding: 0.3rem 0.5rem;
+    border: 1px solid var(--ui-border);
+    border-radius: 5px;
+    background: #f8fafc;
+    cursor: pointer;
+  }}
+  .mod-tab {{
+    font-weight: 800;
+    border: 1.5px solid #000;
+    padding: 0.05rem 0.35rem;
+    border-radius: 3px;
+    font-size: 0.78rem;
+    background: #fff;
+  }}
+  .mod-cnt {{ color: #475569; font-size: 0.8rem; }}
+  .layout-row {{
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1rem;
+    align-items: center;
+    font-size: 0.9rem;
+    padding: 0.5rem 0;
+    border-top: 1px solid #e2e8f0;
+  }}
+  details.adv-panel {{
+    margin-top: 0.5rem;
+    border-top: 1px solid #e2e8f0;
+    padding-top: 0.5rem;
+    font-size: 0.88rem;
+  }}
+  details.adv-panel summary {{ cursor: pointer; font-weight: 700; }}
+  .card-pick-grid {{
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+    gap: 0.35rem;
+    margin-top: 0.5rem;
+  }}
+  .card-pick {{ font-size: 0.83rem; display: block; }}
+  .pick-place {{ color: #475569; font-size: 0.78rem; }}
+  .prefill-grid {{
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    gap: 0.5rem;
+    margin-top: 0.5rem;
+  }}
+  .prefill-grid label {{ display: flex; flex-direction: column; font-size: 0.8rem; font-weight: 600; }}
+  .prefill-grid input {{
+    margin-top: 0.2rem;
+    padding: 0.35rem 0.5rem;
+    border: 1px solid #64748b;
+    border-radius: 4px;
+    font-size: 0.88rem;
+  }}
+
+  /* Printable Card Container — Pure Black & White / Red-Headlamp Safe */
+  .binder-sheet-wrap {{
+    max-width: 980px;
+    margin: 0 auto 2.5rem;
+    padding: 0 0.5rem;
+  }}
+  .prep-card {{
+    background: #ffffff;
+    color: #000000;
+    border: 3px solid #000000;
+    padding: 0.9rem 1.05rem;
+    margin-bottom: 1.1rem;
+    page-break-inside: avoid;
+    break-inside: avoid;
+  }}
+  .card-hidden {{ display: none !important; }}
+  .card-hdr {{
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 0.6rem;
+    border-bottom: 3px solid #000000;
+    padding-bottom: 0.4rem;
+    margin-bottom: 0.45rem;
+  }}
+  .hdr-left {{ display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }}
+  .code-badge {{
+    background: #000000;
+    color: #ffffff;
+    font-weight: 900;
+    font-size: 1.2rem;
+    padding: 0.12rem 0.5rem;
+    letter-spacing: 0.03em;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }}
+  .mod-shape {{
+    border: 2px solid #000000;
+    font-weight: 800;
+    font-size: 0.85rem;
+    padding: 0.1rem 0.38rem;
+  }}
+  .card-hdr h2 {{
+    margin: 0;
+    font-size: 1.35rem;
+    line-height: 1.15;
+    font-weight: 900;
+  }}
+  .hdr-right {{ display: flex; gap: 0.35rem; align-items: center; flex-shrink: 0; }}
+  .place-badge, .origin-badge {{
+    border: 1.5px solid #000000;
+    font-size: 0.76rem;
+    font-weight: 800;
+    padding: 0.12rem 0.4rem;
+    text-transform: uppercase;
+  }}
+  .use-when {{
+    margin: 0.35rem 0 0.45rem;
+    font-size: 0.95rem;
+  }}
+  .first-box {{
+    border: 3px solid #000000;
+    padding: 0.48rem 0.65rem;
+    font-size: 1.12rem;
+    font-weight: 800;
+    margin-bottom: 0.55rem;
+  }}
+  .first-tag {{
+    background: #000000;
+    color: #ffffff;
+    padding: 0.08rem 0.38rem;
+    margin-right: 0.35rem;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }}
+  .ref-table {{
+    width: 100%;
+    border-collapse: collapse;
+    margin: 0.45rem 0 0.55rem;
+    font-size: 0.92rem;
+  }}
+  .ref-table th, .ref-table td {{
+    border: 1.5px solid #000000;
+    padding: 0.28rem 0.45rem;
+    text-align: left;
+  }}
+  .ref-table th {{ font-weight: 800; }}
+  .step-list {{
+    margin: 0.4rem 0 0.55rem;
+    padding-left: 1.45rem;
+    font-size: 0.98rem;
+  }}
+  .step-list li {{ margin-bottom: 0.34rem; }}
+  .dont-box {{
+    border: 2.5px dashed #000000;
+    padding: 0.4rem 0.65rem;
+    margin-top: 0.45rem;
+    font-size: 0.92rem;
+  }}
+  .dont-hdr {{ font-weight: 900; margin-bottom: 0.18rem; letter-spacing: 0.02em; }}
+  .dont-box ul {{ margin: 0; padding-left: 1.2rem; }}
+  .dont-box li {{ margin-bottom: 0.16rem; font-weight: 600; }}
+  .fill-grid {{
+    margin-top: 0.5rem;
+    border-top: 1.5px solid #000000;
+    padding-top: 0.35rem;
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 0.35rem 0.7rem;
+  }}
+  .fill-hdr {{
+    grid-column: 1 / -1;
+    font-size: 0.74rem;
+    font-weight: 800;
+    letter-spacing: 0.03em;
+  }}
+  .fill-item {{
+    display: flex;
+    flex-direction: column;
+    font-size: 0.78rem;
+  }}
+  .fill-lbl {{ font-weight: 700; margin-bottom: 0.1rem; }}
+  .fill-val {{
+    min-height: 8.5mm;
+    border-bottom: 1.5px solid #000000;
+    background: #fafafa;
+    padding: 0.15rem 0.3rem;
+    font-weight: 700;
+    font-size: 0.88rem;
+  }}
+  .card-ftr {{
+    margin-top: 0.45rem;
+    padding-top: 0.25rem;
+    border-top: 1px solid #000000;
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    font-size: 0.73rem;
+    color: var(--muted);
+  }}
+
+  /* Half-sheet 2-up kit mode */
+  body.layout-half .prep-card {{
+    padding: 0.58rem 0.72rem;
+    margin-bottom: 0.55rem;
+  }}
+  body.layout-half .card-hdr h2 {{ font-size: 1.05rem; }}
+  body.layout-half .first-box {{ font-size: 0.94rem; padding: 0.32rem 0.48rem; }}
+  body.layout-half .step-list {{ font-size: 0.84rem; }}
+  body.layout-half .dont-box {{ font-size: 0.8rem; }}
+  body.layout-half .fill-val {{ min-height: 6mm; }}
+
+  @media print {{
+    body {{ background: #ffffff; }}
+    .builder-bar {{ display: none !important; }}
+    .binder-sheet-wrap {{ max-width: none; margin: 0; padding: 0; }}
+    body.layout-full .prep-card {{
+      page-break-after: always;
+      break-after: page;
+      margin-bottom: 0;
+    }}
+    body.layout-full .prep-card:last-of-type {{
+      page-break-after: auto;
+      break-after: auto;
+    }}
+    .fill-val {{ background: transparent; }}
+  }}
+</style>
+</head>
+<body class="layout-{clean_layout}">
+  <div class="builder-bar">
+    <div class="builder-top">
+      <div>
+        <h1>Stormlamp Zero-Watt Printable Prep Cards</h1>
+        <p class="builder-sub">
+          In a 60-second emergency, nobody waits for a computer to boot. Pick the modules that fit your
+          household, optionally pre-fill local numbers/shutoffs, and print
+          (<strong id="sel-count">0</strong> cards selected).
+          <a href="/emergency">Back to /emergency</a>
+        </p>
+      </div>
+      <button type="button" class="print-btn" onclick="window.print()">Print / Save PDF</button>
+    </div>
+
+    <div class="preset-row">
+      {preset_buttons_html}
+    </div>
+
+    <div class="mod-grid">
+      {"".join(module_checks_html)}
+    </div>
+
+    <div class="layout-row">
+      <strong>Print Size:</strong>
+      <label><input type="radio" name="layout_mode" value="full"{full_chk}>
+        Full-Page Wall / Fridge / Binder (1 card per sheet, largest text)</label>
+      <label><input type="radio" name="layout_mode" value="half"{half_chk}>
+        Compact Kit / Go-Bag Mode (2 cards per sheet)</label>
+    </div>
+
+    <details class="adv-panel">
+      <summary>Pre-Fill Household Numbers &amp; Shutoffs Before Printing (Stays 100% in Browser)</summary>
+      <div class="prefill-grid">
+        <label>Home Address &amp; Cross-Street
+          <input type="text" data-prefill="address" placeholder="e.g. 742 Evergreen Ter (at Oak St)">
+        </label>
+        <label>Local Emergency &amp; Poison #
+          <input type="text" data-prefill="emergency|poison"
+            placeholder="e.g. 911 / Poison: 1-800-222-1222">
+        </label>
+        <label>Nearest 24/7 Trauma / Burn / Peds ER
+          <input type="text" data-prefill="trauma|burn|er|hospital"
+            placeholder="e.g. County General ER — 2.4 mi N">
+        </label>
+        <label>Gas / Water / Breaker Shutoffs
+          <input type="text" data-prefill="gas|breaker|water"
+            placeholder="e.g. Gas: East alley; Breaker: Garage">
+        </label>
+        <label>First-Aid / Tourniquet / EpiPen Location
+          <input type="text" data-prefill="kit|tourniquet|epipen|naloxone|aed"
+            placeholder="e.g. Hall closet top red pouch">
+        </label>
+        <label>24/7 Emergency Vet &amp; Radio Channel
+          <input type="text" data-prefill="vet|radio|channel|meeting"
+            placeholder="e.g. Valley Vet 555-0199 / GMRS Ch 1">
+        </label>
+      </div>
+    </details>
+
+    <details class="adv-panel">
+      <summary>Pick or Exclude Individual Cards</summary>
+      <div class="card-pick-grid">
+        {"".join(card_toggles_html)}
+      </div>
+    </details>
+  </div>
+
+  <main class="binder-sheet-wrap">
+    {"".join(cards_html)}
+  </main>
+
+<script>
+(function() {{
+  const PRESETS = {presets_json};
+  const modBoxes = Array.from(document.querySelectorAll('.mod-toggle'));
+  const cardBoxes = Array.from(document.querySelectorAll('.card-toggle'));
+  const countEl = document.getElementById('sel-count');
+
+  function syncCardsFromUI() {{
+    let visible = 0;
+    for (const cb of cardBoxes) {{
+      const el = document.getElementById('card-' + cb.value);
+      if (!el) continue;
+      if (cb.checked) {{
+        el.classList.remove('card-hidden');
+        visible += 1;
+      }} else {{
+        el.classList.add('card-hidden');
+      }}
+    }}
+    if (countEl) countEl.textContent = String(visible);
+  }}
+
+  for (const mb of modBoxes) {{
+    mb.addEventListener('change', function() {{
+      for (const cb of cardBoxes) {{
+        if (cb.dataset.mod === mb.value) cb.checked = mb.checked;
+      }}
+      syncCardsFromUI();
+    }});
+  }}
+
+  for (const cb of cardBoxes) {{
+    cb.addEventListener('change', syncCardsFromUI);
+  }}
+
+  for (const btn of document.querySelectorAll('.preset-btn')) {{
+    btn.addEventListener('click', function() {{
+      const mods = new Set(PRESETS[btn.dataset.preset] || []);
+      for (const mb of modBoxes) mb.checked = mods.has(mb.value);
+      for (const cb of cardBoxes) cb.checked = mods.has(cb.dataset.mod);
+      syncCardsFromUI();
+    }});
+  }}
+
+  for (const rb of document.querySelectorAll('input[name="layout_mode"]')) {{
+    rb.addEventListener('change', function() {{
+      document.body.classList.toggle('layout-half', rb.value === 'half');
+      document.body.classList.toggle('layout-full', rb.value !== 'half');
+    }});
+  }}
+
+  for (const inp of document.querySelectorAll('input[data-prefill]')) {{
+    inp.addEventListener('input', function() {{
+      const keys = (inp.dataset.prefill || '').split('|').filter(Boolean);
+      for (const span of document.querySelectorAll('.fill-val')) {{
+        const lbl = span.dataset.fillLabel || '';
+        if (keys.some(function(k) {{ return lbl.indexOf(k) !== -1; }})) {{
+          span.textContent = inp.value;
+        }}
+      }}
+    }});
+  }}
+
+  syncCardsFromUI();
+}})();
+</script>
+</body>
+</html>
+"""
+
+
+def write_static_binder_html(
+    binder_dir: Path,
+    *,
+    output_path: Path | None = None,
+    custom_binder_dir: Path | None = None,
+) -> Path:
+    """Regenerate `binder/golden-minute-binder.html` (or `output_path`) from `cards.toml`."""
+    modules, cards = load_binder_modules_and_cards(
+        binder_dir, custom_binder_dir=custom_binder_dir
+    )
+    issues = lint_binder_cards(cards)
+    if issues:
+        raise ValueError("Binder lint failed:\n" + "\n".join(issues))
+    out_path = output_path if output_path is not None else (binder_dir / "golden-minute-binder.html")
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(render_interactive_binder_html(modules, cards), encoding="utf-8")
+    return out_path

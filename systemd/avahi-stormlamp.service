@@ -1,0 +1,17 @@
+<?xml version="1.0" standalone='no'?><!--*-nxml-*-->
+<!DOCTYPE service-group SYSTEM "avahi-service.dtd">
+<!-- Copy to /etc/avahi/services/stormlamp.service on Linux so <hostname>.local
+     advertises both the :8081 emergency library and :8443 grounded chat when DNS is dead -->
+<service-group>
+  <name replace-wildcards="yes">Stormlamp Emergency Library on %h</name>
+  <service>
+    <type>_http._tcp</type>
+    <port>8081</port>
+    <txt-record>path=/emergency</txt-record>
+  </service>
+  <service>
+    <type>_https._tcp</type>
+    <port>8443</port>
+    <txt-record>path=/</txt-record>
+  </service>
+</service-group>

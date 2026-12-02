@@ -1,0 +1,66 @@
+{
+  "schema_version": 1,
+  "default_view": {
+    "lat": 39.7392,
+    "lon": -104.9903,
+    "zoom": 11.0
+  },
+  "quick_jumps": [
+    { "label": "Metro Area", "lat": 39.7392, "lon": -104.9903, "zoom": 11.2 },
+    { "label": "Regional Corridor", "lat": 39.50, "lon": -98.35, "zoom": 4.2 }
+  ],
+  "archive_views": {
+    "regional-metro": { "lat": 39.7392, "lon": -104.9903, "zoom": 11.2, "priority": 1 },
+    "north-america": { "lat": 39.7392, "lon": -104.9903, "zoom": 11.0, "priority": 0 }
+  },
+  "categories": {
+    "trauma_hospital": { "label": "Trauma / ER", "color": "#ef4444" },
+    "obstetrics_hospital": { "label": "OB / NICU", "color": "#ec4899" },
+    "emergency_vet": { "label": "24/7 Vet", "color": "#f59e0b" },
+    "fire_refuge": { "label": "Refuge / Staging", "color": "#22c55e" },
+    "water_comms": { "label": "Radio / Water", "color": "#a855f7" },
+    "regional_hub": { "label": "Regional Hub", "color": "#14b8a6" }
+  },
+  "landmarks": [
+    {
+      "id": "example-level1-trauma",
+      "name": "Example Regional Level 1 Trauma & Burn Center",
+      "category": "trauma_hospital",
+      "region": "metro",
+      "lat": 39.7275,
+      "lon": -104.9905,
+      "default_zoom": 15.0,
+      "summary": "Replace with your nearest verified Level 1/2 Adult & Pediatric Trauma Center street address and approach notes."
+    },
+    {
+      "id": "example-ob-nicu",
+      "name": "Example Labor & Delivery + NICU Hospital",
+      "category": "obstetrics_hospital",
+      "region": "metro",
+      "lat": 39.7458,
+      "lon": -104.9698,
+      "default_zoom": 15.0,
+      "summary": "Replace with your nearest 24/7 Labor & Delivery and neonatal intensive care hospital."
+    },
+    {
+      "id": "example-emergency-vet",
+      "name": "Example 24/7 Emergency Veterinary Hospital",
+      "category": "emergency_vet",
+      "region": "metro",
+      "lat": 39.6890,
+      "lon": -104.9405,
+      "default_zoom": 15.0,
+      "summary": "Replace with your nearest 24/7 critical-care veterinary ER and disaster animal staging shelter."
+    },
+    {
+      "id": "example-refuge-repeater",
+      "name": "Example Open-Space Refuge & VHF/GMRS Repeater Peak",
+      "category": "water_comms",
+      "region": "metro",
+      "lat": 39.7505,
+      "lon": -105.2211,
+      "default_zoom": 13.5,
+      "summary": "Replace with local VHF/UHF/GMRS emergency repeater frequencies, CTCSS/DCS tones, and high-ground staging."
+    }
+  ]
+}

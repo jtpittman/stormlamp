@@ -1,0 +1,8 @@
+[Unit]
+Description=Suspend Stormlamp host during battery outage after 20m of LAN/SSH inactivity
+ConditionPathExists=/run/stormlamp-battery-saver
+
+[Service]
+Type=oneshot
+# Adjust path if Stormlamp is cloned outside /opt/stormlamp
+ExecStart=/opt/stormlamp/scripts/power-idle-check.sh --suspend-if-idle

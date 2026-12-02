@@ -1,0 +1,73 @@
+{
+	admin off
+	auto_https off
+}
+
+# Bridges primary /v1 inference (local HTTP or cloud HTTPS such as OpenRouter/OpenAI)
+# onto the isolated internal Docker bridge (:28001) while blocking non-/v1 management
+# paths (such as Ollama /api/delete or /api/pull) and bounding WAN dial/probe latency.
+:{$INTERNAL_LLM_GATEWAY_PORT:28001} {
+	bind {$LLM_GATEWAY_BIND:0.0.0.0}
+
+	@models path /v1/models
+	handle @models {
+		rewrite * {$UPSTREAM_LLM_BASE_PATH:}{uri}
+		reverse_proxy {$UPSTREAM_LLM_ORIGIN:http://host.docker.internal:11434} {
+			header_up Host {upstream_hostport}
+			transport http {
+				dial_timeout 2s
+				response_header_timeout {$LLM_PROBE_HEADER_TIMEOUT:2200ms}
+			}
+		}
+	}
+
+	@v1 path /v1 /v1/*
+	handle @v1 {
+		rewrite * {$UPSTREAM_LLM_BASE_PATH:}{uri}
+		reverse_proxy {$UPSTREAM_LLM_ORIGIN:http://host.docker.internal:11434} {
+			header_up Host {upstream_hostport}
+			transport http {
+				dial_timeout 2s
+				response_header_timeout {$LLM_GATEWAY_HEADER_TIMEOUT:120s}
+			}
+		}
+	}
+
+	handle {
+		respond "Forbidden — llm-gateway forwards /v1/* only" 403
+	}
+}
+
+# Optional secondary /v1 bridge (:28002) used when LLM_MODE=hybrid fails over
+# from a cloud provider to a local Ollama / llama.cpp / vLLM model during an outage.
+:{$INTERNAL_FALLBACK_GATEWAY_PORT:28002} {
+	bind {$LLM_GATEWAY_BIND:0.0.0.0}
+
+	@fb_models path /v1/models
+	handle @fb_models {
+		rewrite * {$FALLBACK_LLM_BASE_PATH:}{uri}
+		reverse_proxy {$FALLBACK_LLM_ORIGIN:http://host.docker.internal:11434} {
+			header_up Host {upstream_hostport}
+			transport http {
+				dial_timeout 2s
+				response_header_timeout 4s
+			}
+		}
+	}
+
+	@fb_v1 path /v1 /v1/*
+	handle @fb_v1 {
+		rewrite * {$FALLBACK_LLM_BASE_PATH:}{uri}
+		reverse_proxy {$FALLBACK_LLM_ORIGIN:http://host.docker.internal:11434} {
+			header_up Host {upstream_hostport}
+			transport http {
+				dial_timeout 2s
+				response_header_timeout {$LLM_GATEWAY_HEADER_TIMEOUT:120s}
+			}
+		}
+	}
+
+	handle {
+		respond "Forbidden — llm-gateway forwards /v1/* only" 403
+	}
+}

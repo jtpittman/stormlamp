@@ -1,0 +1,325 @@
+services:
+  # Bridges primary and optional fallback /v1 endpoints onto the isolated internal bridge
+  # (:28001 / :28002) so tool-server and open-webui stay on `internal: true` by default.
+  # Works out of the box on macOS/Windows Docker Desktop (`host.docker.internal`) and Cloud HTTPS;
+  # add `-f compose.linux-hostnet.yaml` on Linux hosts where Ollama binds strictly to 127.0.0.1.
+  llm-gateway:
+    image: caddy:2.11.2-alpine
+    container_name: stormlamp-llm-gateway
+    restart: unless-stopped
+    user: "65534:65534"
+    read_only: true
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+    security_opt:
+      - no-new-privileges:true
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      - tool-server
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        split_url() {
+          u="$${1%/}"
+          case "$$u" in
+            */v1) u="$${u%/v1}" ;;
+          esac
+          proto="$${u%%://*}://"
+          rest="$${u#*://}"
+          case "$$rest" in
+            */*)
+              orig="$${proto}$${rest%%/*}"
+              bpath="/$${rest#*/}"
+              ;;
+            *)
+              orig="$${proto}$${rest}"
+              bpath=""
+              ;;
+          esac
+          if [ "$${LLM_GATEWAY_BIND:-0.0.0.0}" != "0.0.0.0" ]; then
+            orig="$$(printf '%s' "$$orig" | sed 's|//host\.docker\.internal|//127.0.0.1|')"
+          fi
+          printf '%s\n%s\n' "$$orig" "$$bpath"
+        }
+        if [ -n "$${LLM_BASE_URL:-}" ]; then
+          parsed="$$(split_url "$$LLM_BASE_URL")"
+          export UPSTREAM_LLM_ORIGIN="$$(printf '%s\n' "$$parsed" | sed -n '1p')"
+          export UPSTREAM_LLM_BASE_PATH="$$(printf '%s\n' "$$parsed" | sed -n '2p')"
+        fi
+        if [ -n "$${FALLBACK_LLM_BASE_URL:-}" ]; then
+          parsed_fb="$$(split_url "$$FALLBACK_LLM_BASE_URL")"
+          export FALLBACK_LLM_ORIGIN="$$(printf '%s\n' "$$parsed_fb" | sed -n '1p')"
+          export FALLBACK_LLM_BASE_PATH="$$(printf '%s\n' "$$parsed_fb" | sed -n '2p')"
+        fi
+        exec caddy run --config /etc/caddy/Caddyfile --adapter caddyfile
+    environment:
+      LLM_BASE_URL: "${LLM_BASE_URL:-}"
+      FALLBACK_LLM_BASE_URL: "${FALLBACK_LLM_BASE_URL:-}"
+      LLM_GATEWAY_BIND: "${LLM_GATEWAY_BIND:-0.0.0.0}"
+      INTERNAL_LLM_GATEWAY_PORT: "${INTERNAL_LLM_GATEWAY_PORT:-28001}"
+      INTERNAL_FALLBACK_GATEWAY_PORT: "${INTERNAL_FALLBACK_GATEWAY_PORT:-28002}"
+      LLM_PROBE_HEADER_TIMEOUT: "${LLM_PROBE_HEADER_TIMEOUT:-2200ms}"
+      LLM_GATEWAY_HEADER_TIMEOUT: "${LLM_GATEWAY_HEADER_TIMEOUT:-120s}"
+      UPSTREAM_LLM_ORIGIN: "${UPSTREAM_LLM_ORIGIN:-http://${UPSTREAM_LLM_HOST:-host.docker.internal}:${UPSTREAM_LLM_PORT:-11434}}"
+      UPSTREAM_LLM_BASE_PATH: "${UPSTREAM_LLM_BASE_PATH:-}"
+      FALLBACK_LLM_ORIGIN: "${FALLBACK_LLM_ORIGIN:-http://${FALLBACK_LLM_HOST:-host.docker.internal}:${FALLBACK_LLM_PORT:-11434}}"
+      FALLBACK_LLM_BASE_PATH: "${FALLBACK_LLM_BASE_PATH:-}"
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,mode=1777,size=16m
+      - /data:rw,noexec,nosuid,mode=1777,size=16m
+      - /config:rw,noexec,nosuid,mode=1777,size=16m
+    volumes:
+      - ./caddy/llm-gateway.Caddyfile:/etc/caddy/Caddyfile:ro
+    networks:
+      - stormlamp_internal
+      - stormlamp_llm_egress
+
+  # Grounded Tier 0/1/2 clinical & survival OpenAPI + Streamable HTTP MCP + :8081 static portal
+  tool-server:
+    build:
+      context: .
+      dockerfile: Dockerfile.tool-server
+    image: stormlamp/tool-server:0.1.0
+    container_name: stormlamp-tool-server
+    restart: unless-stopped
+    user: "65534:65534"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      CORPUS_ROOT: /corpus
+      MODELS_EMBED_ROOT: /models/embeddings
+      PUBLIC_BASE_URL: "${PUBLIC_BASE_URL:-}"
+      LLM_MODE: "${LLM_MODE:-local}"
+      OPENAI_BASE_URL: "http://${INTERNAL_LLM_GATEWAY_HOST:-llm-gateway}:${INTERNAL_LLM_GATEWAY_PORT:-28001}/v1"
+      OPENAI_API_KEY: "${OPENAI_API_KEY:-local-stormlamp}"
+      OPENAI_MODEL: "${OPENAI_MODEL:-}"
+      OPENAI_VISION_MODEL: "${OPENAI_VISION_MODEL:-}"
+      FALLBACK_OPENAI_BASE_URL: "${CONTAINER_FALLBACK_OPENAI_BASE_URL:-http://${INTERNAL_LLM_GATEWAY_HOST:-llm-gateway}:${INTERNAL_FALLBACK_GATEWAY_PORT:-28002}/v1}"
+      FALLBACK_OPENAI_API_KEY: "${FALLBACK_OPENAI_API_KEY:-local-stormlamp}"
+      FALLBACK_OPENAI_MODEL: "${FALLBACK_OPENAI_MODEL:-}"
+      TOOL_SERVER_API_KEY: "${TOOL_SERVER_API_KEY:-${WEBUI_SECRET_KEY:-}}"
+      OFFLINE_SEARCH_FALLBACK: "${OFFLINE_SEARCH_FALLBACK:-true}"
+      LLM_CONNECT_TIMEOUT_SECONDS: "${LLM_CONNECT_TIMEOUT_SECONDS:-2.5}"
+      LLM_PROBE_TIMEOUT_SECONDS: "${LLM_PROBE_TIMEOUT_SECONDS:-2.5}"
+      ALLOW_UNSAFE_MODELS: "${ALLOW_UNSAFE_MODELS:-false}"
+      ALLOW_UNSAFE_VISION_MODEL: "${ALLOW_UNSAFE_VISION_MODEL:-false}"
+      ALLOW_PRIVATE_CORPUS_CLOUD_EGRESS: "${ALLOW_PRIVATE_CORPUS_CLOUD_EGRESS:-false}"
+      CLINICAL_TEMPERATURE: "${CLINICAL_TEMPERATURE:-0.40}"
+      CLINICAL_TOP_P: "${CLINICAL_TOP_P:-0.95}"
+      CLINICAL_REASONING_EFFORT: "${CLINICAL_REASONING_EFFORT:-medium}"
+      CLINICAL_MAX_TOKENS: "${CLINICAL_MAX_TOKENS:-32768}"
+      CLINICAL_TIMEOUT_SECONDS: "${CLINICAL_TIMEOUT_SECONDS:-300.0}"
+      CLINICAL_TTFT_WARN_SECONDS: "${CLINICAL_TTFT_WARN_SECONDS:-8.0}"
+      CLINICAL_TTFT_MAX_SECONDS: "${CLINICAL_TTFT_MAX_SECONDS:-30.0}"
+      MAX_AGENT_STEPS: "${MAX_AGENT_STEPS:-5}"
+      EMBED_MODEL_NAME: "${EMBED_MODEL_NAME:-BAAI/bge-m3}"
+      RERANK_MODEL_NAME: "${RERANK_MODEL_NAME:-BAAI/bge-reranker-v2-m3}"
+      EXA_API_KEY: "${EXA_API_KEY:-}"
+      KAGI_API_KEY: "${KAGI_API_KEY:-}"
+      BRAVE_API_KEY: "${BRAVE_API_KEY:-}"
+      PLAYWRIGHT_WS_URL: "${PLAYWRIGHT_WS_URL:-}"
+      OPPORTUNISTIC_WEB_SEARCH: "${OPPORTUNISTIC_WEB_SEARCH:-true}"
+      OFFLINE_MODE: "true"
+      HF_HUB_OFFLINE: "1"
+      TRANSFORMERS_OFFLINE: "1"
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    volumes:
+      - "${CORPUS_ROOT:-/data/stormlamp-corpus}:/corpus:ro"
+      - "${CORPUS_ROOT:-/data/stormlamp-corpus}/pdfs/local_custom_pdfs:/corpus/pdfs/local_custom_pdfs:rw"
+      - "${MODELS_EMBED_ROOT:-/data/models/embeddings}:/models/embeddings:ro"
+    networks:
+      - stormlamp_internal
+
+  # Native C++ ZIM server for Tier 2 archives (WikiMed, Wikipedia, iFixit, StackExchange)
+  kiwix-serve:
+    image: ghcr.io/kiwix/kiwix-tools:3.7.0
+    container_name: stormlamp-kiwix
+    restart: unless-stopped
+    user: "65534:65534"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        warned=0
+        while :; do
+          set --
+          for f in /corpus/zims/*.zim /corpus/zims/*/*.zim; do
+            if [ -f "$$f" ]; then
+              set -- "$$@" "$$f"
+            fi
+          done
+          if [ "$$#" -gt 0 ]; then
+            exec kiwix-serve --port=8082 --urlRootLocation=/kiwix "$$@"
+          fi
+          if [ "$$warned" -eq 0 ]; then
+            printf 'stormlamp kiwix-serve: no .zim archives present in /corpus/zims yet; waiting cleanly.\n' >&2
+            warned=1
+          fi
+          sleep 5
+        done
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=32m
+    volumes:
+      - "${CORPUS_ROOT:-/data/stormlamp-corpus}:/corpus:ro"
+    networks:
+      - stormlamp_internal
+
+  # Blackout-safe Open WebUI (HF/Transformers strictly offline; routed via grounded tool-server;
+  # never receives upstream cloud OPENAI_API_KEY)
+  open-webui:
+    image: ghcr.io/open-webui/open-webui:v0.9.4
+    container_name: stormlamp-open-webui
+    restart: unless-stopped
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      - llm-gateway
+      - tool-server
+    entrypoint:
+      - /bin/bash
+      - -ec
+      - |
+        has_hf_weights() {
+          local d="$$1"
+          [ -f "$$d/config.json" ] && compgen -G "$$d/*.safetensors" > /dev/null
+        }
+        if [ -z "$${RAG_EMBEDDING_MODEL:-}" ]; then
+          if has_hf_weights /models/embeddings/bge-m3; then
+            export RAG_EMBEDDING_MODEL="/models/embeddings/bge-m3"
+          elif has_hf_weights /models/embeddings/BAAI--bge-m3; then
+            export RAG_EMBEDDING_MODEL="/models/embeddings/BAAI--bge-m3"
+          elif has_hf_weights /models/embeddings/BAAI--bge-large-en-v1.5; then
+            export RAG_EMBEDDING_MODEL="/models/embeddings/BAAI--bge-large-en-v1.5"
+          else
+            export RAG_EMBEDDING_MODEL="sentence-transformers/all-MiniLM-L6-v2"
+          fi
+        fi
+        if [ -z "$${RAG_RERANKING_MODEL:-}" ]; then
+          if has_hf_weights /models/embeddings/bge-reranker-v2-m3; then
+            export RAG_RERANKING_MODEL="/models/embeddings/bge-reranker-v2-m3"
+          elif has_hf_weights /models/embeddings/BAAI--bge-reranker-v2-m3; then
+            export RAG_RERANKING_MODEL="/models/embeddings/BAAI--bge-reranker-v2-m3"
+          fi
+        fi
+        if [ -f start.sh ]; then
+          if [ -z "$${WEBUI_SECRET_KEY:-}" ] || [ "$${WEBUI_SECRET_KEY}" = "change-me" ]; then
+            printf 'ERROR: set a strong random WEBUI_SECRET_KEY in .env before starting open-webui\n' >&2
+            exit 1
+          fi
+        fi
+        exec bash start.sh
+    environment:
+      WEBUI_NAME: "${WEBUI_NAME:-Stormlamp}"
+      OFFLINE_MODE: "${OPEN_WEBUI_OFFLINE_MODE:-false}"
+      HF_HUB_OFFLINE: "1"
+      TRANSFORMERS_OFFLINE: "1"
+      ENABLE_PERSISTENT_CONFIG: "false"
+      USE_OLLAMA_DOCKER: "false"
+      ENABLE_OLLAMA_API: "false"
+      ENABLE_OPENAI_API: "true"
+      OPENAI_API_BASE_URL: "http://tool-server:8090/v1"
+      OPENAI_API_KEY: "${TOOL_SERVER_API_KEY:-${WEBUI_SECRET_KEY:-local-stormlamp}}"
+      ENABLE_WEB_SEARCH: "${ENABLE_WEB_SEARCH:-false}"
+      WEB_SEARCH_ENGINE: "${WEB_SEARCH_ENGINE:-exa}"
+      WEB_SEARCH_RESULT_COUNT: "${WEB_SEARCH_RESULT_COUNT:-5}"
+      EXA_API_KEY: "${EXA_API_KEY:-}"
+      KAGI_SEARCH_API_KEY: "${KAGI_API_KEY:-}"
+      BRAVE_SEARCH_TOKEN: "${BRAVE_API_KEY:-}"
+      WEB_LOADER_ENGINE: "playwright"
+      PLAYWRIGHT_WS_URL: "${PLAYWRIGHT_WS_URL:-}"
+      RAG_EMBEDDING_ENGINE: ""
+      RAG_EMBEDDING_MODEL: "${OPEN_WEBUI_RAG_EMBEDDING_MODEL:-}"
+      RAG_RERANKING_MODEL: "${OPEN_WEBUI_RAG_RERANKING_MODEL:-}"
+      ENABLE_COMMUNITY_SHARING: "false"
+      ENABLE_VERSION_UPDATE_CHECK: "false"
+      ENABLE_EVALUATION_ARENA_MODELS: "false"
+      SCARF_NO_ANALYTICS: "true"
+      DO_NOT_TRACK: "true"
+      ANONYMIZED_TELEMETRY: "false"
+      WEBUI_SECRET_KEY: "${WEBUI_SECRET_KEY:-}"
+    volumes:
+      - stormlamp-webui-data:/app/backend/data
+      - "${MODELS_EMBED_ROOT:-/data/models/embeddings}:/models/embeddings:ro"
+    networks:
+      - stormlamp_internal
+
+  # Publishes ONLY explicit BIND_IP ports:
+  #   - HTTPS (:8443 / :443) for grounded chat + mobile camera VLM uploads
+  #   - Plain HTTP (:8081) zero-TLS emergency static library, offline maps & Kiwix
+  edge-proxy:
+    image: caddy:2.11.2-alpine
+    container_name: stormlamp-edge-proxy
+    restart: unless-stopped
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      - open-webui
+      - tool-server
+      - kiwix-serve
+    environment:
+      STORMLAMP_HOSTNAME: "${STORMLAMP_HOSTNAME:-stormlamp.local}"
+      BIND_IP: "${BIND_IP:-127.0.0.1}"
+      WEBUI_UPSTREAM: "${WEBUI_UPSTREAM:-open-webui:8080}"
+      LITE_STATIC_ONLY: "${LITE_STATIC_ONLY:-false}"
+    ports:
+      - "${BIND_IP:-127.0.0.1}:${HTTPS_PORT:-8443}:8443"
+      - "${BIND_IP:-127.0.0.1}:${EMERGENCY_HTTP_PORT:-8081}:8081"
+      - "127.0.0.1:${LOOPBACK_HTTP_PORT:-8083}:8083"
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - stormlamp-caddy-data:/data
+      - stormlamp-caddy-config:/config
+    networks:
+      - stormlamp_ingress
+      - stormlamp_internal
+
+volumes:
+  stormlamp-webui-data:
+    name: "${STORMLAMP_WEBUI_VOLUME:-stormlamp-webui-data}"
+  stormlamp-caddy-data:
+    name: "${STORMLAMP_CADDY_DATA_VOLUME:-stormlamp-caddy-data}"
+  stormlamp-caddy-config:
+    name: "${STORMLAMP_CADDY_CONFIG_VOLUME:-stormlamp-caddy-config}"
+
+networks:
+  # Internal network for local/cloud LLM gateway (:28001/:28002), kiwix-serve, and edge-proxy routing.
+  # Uses 172.31.240.0/24 by default to avoid colliding with Docker's 172.17-172.30 /16 auto-pools.
+  stormlamp_internal:
+    name: "${STORMLAMP_INTERNAL_NETWORK:-stormlamp-internal}"
+    driver: bridge
+    internal: true
+    ipam:
+      config:
+        - subnet: "${STORMLAMP_INTERNAL_SUBNET:-172.31.240.0/24}"
+          gateway: "${STORMLAMP_INTERNAL_GATEWAY:-172.31.240.1}"
+
+  # Outbound /v1 inference bridge attached ONLY to llm-gateway (never tool-server/kiwix/open-webui)
+  stormlamp_llm_egress:
+    name: "${STORMLAMP_LLM_EGRESS_NETWORK:-stormlamp-llm-egress}"
+    driver: bridge
+
+  # Inbound port-publishing network attached ONLY to edge-proxy
+  stormlamp_ingress:
+    name: "${STORMLAMP_INGRESS_NETWORK:-stormlamp-ingress}"
+    driver: bridge
+    driver_opts:
+      com.docker.network.bridge.name: "${STORMLAMP_INGRESS_BRIDGE:-br-stormlamp-in}"

@@ -1,0 +1,102 @@
+---
+name: stormlamp-onboard
+description: "Interactive household & regional onboarding workflow for Stormlamp. Interviews the user on operating mode (none/navigator/local/cloud/hybrid), disk preset (starter/standard/full), cloud privacy opt-in, region, household medical/pet needs, hazards, and equipment models; configures .env with single LLM_BASE_URL; extracts regional .pmtiles basemaps; generates $CORPUS_ROOT/maps/landmarks.json and optional $CORPUS_ROOT/binder/custom_cards.toml; fetches verified PDF manuals & custom Markdown guides into local_custom_pdfs/; and runs ./stormlamp ingest + ./stormlamp up."
+---
+
+# Stormlamp Household & Regional Onboarding Skill
+
+Use this workflow whenever a user asks to set up, customize, or tailor Stormlamp for their home, clinic, cabin, boat, or region.
+
+## Privacy & Cloud Egress Boundary (Mandatory)
+
+- **Never write personal addresses, medical notes, pet profiles, radio frequencies, or custom landmarks into tracked Git files.**
+- All household-specific artifacts live strictly inside `$CORPUS_ROOT` (default `./stormlamp-data/corpus` or user-chosen path in `.env`):
+  - Regional vector basemaps: `$CORPUS_ROOT/maps/*.pmtiles`
+  - Regional emergency pins & quick-jumps: `$CORPUS_ROOT/maps/landmarks.json`
+  - Custom equipment PDFs & tailored Markdown guides: `$CORPUS_ROOT/pdfs/local_custom_pdfs/`
+  - Optional household printable prep cards: `$CORPUS_ROOT/binder/custom_cards.toml`
+- **Cloud Egress Consent (`ALLOW_PRIVATE_CORPUS_CLOUD_EGRESS`):** Before enabling `LLM_MODE=cloud` or `hybrid`, explain clearly that public manuals/ZIMs ground cloud queries, whereas private `$CORPUS_ROOT/pdfs/local_custom_pdfs/` notes and `$CORPUS_ROOT/maps/landmarks.json` pins stay strictly local (`ALLOW_PRIVATE_CORPUS_CLOUD_EGRESS=false`) unless the user explicitly asks to share them with their cloud LLM provider.
+- Keep the Git working tree 100% clean so `git pull` updates upstream Stormlamp without merge conflicts or accidental privacy leaks.
+
+---
+
+## Step 1: Probe the Host Environment First
+
+Before interviewing the user, run a fast read-only check so your recommendations fit their actual machine:
+
+1. Check OS/arch (`uname -sm`), available disk space (`df -h`), RAM, `docker` (`./stormlamp` works with Docker alone!), optional `uv`/Poppler, and optional `pmtiles` CLI.
+2. Probe common local `/v1` ports (`127.0.0.1:11434` Ollama, `127.0.0.1:1234` LM Studio, `127.0.0.1:8080` llama.cpp, `127.0.0.1:8000` vLLM) to see if a local LLM is already running.
+
+---
+
+## Step 2: Conduct a Concise Household & Regional Interview
+
+Ask the user concise, grouped questions (skipping anything they already stated):
+
+1. **Operating Mode & Storage Preset:**
+   - Disk preset for `./stormlamp fetch --preset`:
+     - `starter` (`~1 GB`): Printable binder + 20 clinical/survival PDFs (+ regional `.pmtiles` & gear manuals).
+     - `standard` (`~35 GB`): Adds core WikiMed, iFixit, survival, and StackExchange ZIMs.
+     - `full` (`~170 GB`): Adds full illustrated English Wikipedia (`opt_wikipedia_en_all_maxi`) + continental `.pmtiles`.
+   - Which AI mode (`LLM_MODE` in `.env`) fits their hardware and trust preference?
+     - `none`: Read-only 3-container Lite mode (`~73 MiB` RAM with `EMBED_MODEL_NAME=hashed`, `RERANK_MODEL_NAME=none`), zero LLM.
+     - `navigator`: LLM translates lay questions into search terms only; returns verbatim manual pages & scans with zero AI-generated prose.
+     - `local`: Local Ollama / LM Studio / llama.cpp / vLLM with lightweight ~8-line prompt and automatic `Sources & Original Manual Pages` drawers.
+     - `hybrid` / `cloud`: OpenRouter or OpenAI when online, failing over in `<=2.5s` to `FALLBACK_LLM_BASE_URL` (`hybrid`) or offline search (`cloud`) during blackouts.
+2. **Primary Region & Secondary Evacuation Corridor:**
+   - City/metro/county (no exact street address needed!) plus any secondary evacuation region for `.pmtiles` bounding boxes and `landmarks.json`.
+3. **Household Life-Safety Modules (for `/emergency/binder` & custom guides):**
+   - Infants/children (`infant`), pregnancy/birth (`birth`), chronic meds/devices like insulin/EpiPen/asthma/CPAP (`medical`), apartment/elevator building (`housing`), generator/solar/LiFePO4 (`power`), extreme heat/cold/wildfire/fallout (`climate`), or pets (`pets`).
+4. **Exact Household Equipment & Gear Models:**
+   - Portable power stations / solar inverters / LiFePO4 batteries + solar panels (**always check max solar input `Voc` vs. series/parallel wiring!**), generators, water filters, radios (`Meshtastic`, VHF/UHF/GMRS/HF transceivers), vehicles, or stoves.
+
+---
+
+## Step 3: Configure `.env`
+
+Copy `.env.example` to `.env` (or run `./stormlamp up` once) and set `CORPUS_ROOT`, `BIND_IP`, `LLM_MODE`, and the single `LLM_BASE_URL`:
+- **macOS / Windows Docker Desktop:** `LLM_BASE_URL=http://host.docker.internal:11434/v1`
+- **Linux host with `127.0.0.1` Ollama / `llama.cpp`:** `LLM_BASE_URL=http://127.0.0.1:11434/v1` (`./stormlamp up` auto-selects `compose.linux-hostnet.yaml`).
+- **Lite / No-LLM mode (`LLM_MODE=none`):** Set `EMBED_MODEL_NAME=hashed` and `RERANK_MODEL_NAME=none` in `.env` BEFORE running `./stormlamp ingest`.
+- **AI modes:** Ensure `WEBUI_SECRET_KEY` is a fresh random 32-byte hex string.
+
+---
+
+## Step 4: Extract Regional Offline Vector Maps (`maps/*.pmtiles` & `maps/landmarks.json`)
+
+1. **Extract Regional `.pmtiles` Basemap(s):**
+   ```bash
+   pmtiles extract https://build.protomaps.com/20261128.pmtiles \
+     "$CORPUS_ROOT/maps/<region-slug>.pmtiles" \
+     --bbox="<west_lon>,<south_lat>,<east_lon>,<north_lat>"
+   ```
+   Verify the file starts with magic bytes `PMTiles`.
+2. **Generate `$CORPUS_ROOT/maps/landmarks.json`:**
+   Follow [`examples/landmarks.example.json`](../../../examples/landmarks.example.json) and verify coordinates/addresses carefully for nearest Level 1/2 Trauma Centers, 24/7 Labor & Delivery / NICU hospitals, 24/7 Emergency Vets, fire/flood refuges, and local VHF/UHF/GMRS repeaters (with frequency, offset, and PL/DCS tone).
+
+---
+
+## Step 5: Fetch Preset Packs, Gear Manuals & Optional Custom Prep Cards
+
+1. Fetch the chosen preset:
+   ```bash
+   ./stormlamp fetch --preset starter --trust-first-use
+   ```
+   *(Or `standard` / `full`, plus `--pack opt_zim_veterinary_pets` when household has pets.)*
+2. **Fetch Official `%PDF-` Hardware Manuals & Tailored `.md` Guides:**
+   ```bash
+   ./stormlamp add-doc --filename "<clean-slug>.pdf" "https://..."
+   ```
+   Author concise Markdown guides into `$CORPUS_ROOT/pdfs/local_custom_pdfs/` when helpful, and optionally add household-specific equipment/shutoff cards to `$CORPUS_ROOT/binder/custom_cards.toml` (`module = "local"`), then run `./stormlamp ingest`.
+
+---
+
+## Step 6: Launch, Export Backup & Verify End-to-End
+
+1. Run `./scripts/check-security.sh` and `./stormlamp up`.
+2. Verify live endpoints:
+   - `curl -fsS http://127.0.0.1:8083/healthz`
+   - `curl -fsS http://127.0.0.1:8083/emergency/maps/catalog.json`
+   - `./stormlamp binder lint`
+   - `./stormlamp eval --mode retrieval`
+3. Give the user their URLs (`http://<lan-ip>:8081/emergency`, `http://<lan-ip>:8081/emergency/binder?preset=<matching-preset>`, `http://<lan-ip>:8081/maps`, and `https://<lan-ip>:8443`), show them `./stormlamp bundle export ./household-backup.tar.gz`, and remind them to **print their selected `/emergency/binder` cards** (0 watts) right away.

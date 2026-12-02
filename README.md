@@ -1,0 +1,126 @@
+# Stormlamp
+
+**Self-hosted emergency medical manuals, zero-CDN offline vector maps, Kiwix encyclopedias, printable 0-watt prep cards, and resilient AI — built to keep working when power, cell towers, and the internet go dark.**
+
+Stormlamp scales gracefully across whatever hardware and connectivity you have left:
+
+> **Cloud AI** *(when internet works)* $\rightarrow$ **Local LLM** *(Ollama / LM Studio / llama.cpp / vLLM)* $\rightarrow$ **Offline Library + Exact Page Scans + Maps + Kiwix** *(any Pi 5 / mini-PC / laptop, `~73 MiB` RAM, no LLM)* $\rightarrow$ **0-Watt Printable Prep Cards** *(no power at all)*
+
+> [!WARNING]
+> **Life-Safety & AI Hallucination Notice:** *Every* AI model—from a 4B laptop model to a frontier cloud model—can misread tables or hallucinate dangerous medical, electrical, or food-safety instructions. Never treat AI prose as a standalone source of truth. Whenever Stormlamp searches your library, it attaches a deterministic **`Sources & Original Manual Pages`** drawer linking to the exact 200-DPI manual page scan (`/emergency/reader/<doc>/<page>`). Always verify dosages, units, pressures, and wiring directly on the original manual page—or set `LLM_MODE=navigator` / `LLM_MODE=none` to return verbatim manual pages with zero AI-generated prose.
+
+---
+
+## Why Stormlamp Exists
+
+During multi-day storms, earthquakes, wildfires, or telecom blackouts, cloud apps and CDNs fail right when households need exact answers—severe bleeding, infant choking, unexpected childbirth, pediatric `mg/kg` dosing tables, safe water chlorination, pressure-canning PSI/altitude tables, solar/battery `Voc` wiring limits, radio repeaters, and offline hospital routing.
+
+1. **Zero-Watt Prep Cards $\rightarrow$ Plain HTTP `:8081` $\rightarrow$ Grounded HTTPS AI (`:8443`):**
+   - **Modular Printable Prep Cards ([`binder/`](binder/golden-minute-binder.html) & `/emergency/binder`)**: 23 print-beforehand, zero-watt cards across 10 household modules (`Core Trauma`, `Home Shutoffs`, `Water/CO`, `Infant/Child`, `Unexpected Birth`, `Chronic Meds`, `Apartment/High-Rise`, `Off-Grid Power/Radio`, `Climate/Fallout`, `Pets`) with 1-click household presets, Full-Page vs. Half-Sheet print layouts, pure B&W / red-headlamp-safe borders, `FIRST:` action above `DO NOT:`, and Sharpie/browser pre-fill boxes.
+   - **Plain-HTTP `:8081` (`/emergency`, `/maps`, `/kiwix/`)**: Zero-TLS, zero-CDN portal that opens instantly on **any** household phone or tablet without self-signed certificate warnings—even when no LLM is running.
+   - **Page-Exact Mobile Reader (`/emergency/reader/<doc_id>/<page_num>`)**: Mobile browsers like iOS Safari often ignore `#page=N` on 400-page PDFs. Stormlamp's page reader opens directly to the exact 200-DPI `.webp` page scan + verbatim Markdown table with `← Prev` / `Next →` controls.
+   - **HTTPS `:8443`**: Blackout-safe Open WebUI wired to `tool-server`'s lightweight ~8-line `/v1` agent loop (`search_library`, `read_manual_page`, `read_zim_article`, `lookup_offline_map`, plus `<2.5s` fast-failing opportunistic `web_search`) with automatic deterministic source-page drawers and VLM camera routing.
+2. **Table-Preserving PDFs + Browser Drag-and-Drop Upload (`/emergency/upload`):**
+   - `stormlamp ingest` verifies SHA-256 digests, extracts verbatim Markdown pipe tables (`Docling` or coordinate-clustered `pdftohtml -xml`), and renders every page to a 200-DPI `.webp` scan.
+   - Add your own generator, solar inverter, radio, or household PDFs/notes anytime via drag-and-drop at `/emergency/upload` or `./stormlamp add-doc <file-or-url>`.
+3. **Zero-CDN Offline Vector Maps (`/maps`):**
+   - Vendored MapLibre GL JS + PMTiles + Protomaps v4 dark/light styles + local Unicode PBF fonts/sprites with HTTP `206` byte-range streaming, GPS locator, custom `$CORPUS_ROOT/maps/landmarks.json` pins, and a two-click distance / HF-VHF antenna azimuth / walking & cargo-bike ETA ruler.
+
+---
+
+## Operating Modes
+
+Stormlamp has **no NVIDIA/CUDA container dependency** (`linux/amd64` + `linux/arm64` CPU containers) and never blocks your chosen model checkpoint with `403` refusals. Pick the mode that matches your hardware and trust preference in `.env`:
+
+| Mode (`LLM_MODE`) | Hardware Needed | How It Works |
+| :--- | :--- | :--- |
+| **`none`** *(Offline Library Only)* | Any Raspberry Pi 5, `$150` N100 mini-PC, NAS, Mac, or old laptop (`~73 MiB` measured RSS across 3 containers with `compose.lite.yaml`) | Read-only 3-container stack serving `:8081`/`:8443` manuals, SQLite FTS5 BM25 + clinical-synonym + vector search, 200-DPI page scans, `/maps`, and `/kiwix/` with zero LLM. |
+| **`navigator`** *(LLM Search Rewriter Only)* | Any 3B–8B local model or cloud API | Uses the LLM strictly to translate lay phrasing into manual index terms, then returns **only** verbatim manual excerpts, exact page scans, and checklists—zero AI-generated prose. |
+| **`local`** *(100% Self-Hosted AI)* | Any Mac (`Ollama` / `LM Studio`) or Linux/Windows box (`Ollama`, `llama.cpp`, `vLLM`) | Unhandicapped multi-step `/v1` agent with live `<think>` reasoning, VLM image routing, and deterministic `Sources & Original Manual Pages` drawers. Stopping the LLM to save battery automatically falls back to offline search. |
+| **`hybrid` / `cloud`** *(Online AI $\rightarrow$ Blackout Failover)* | Any tiny PC/Pi/Mac + OpenRouter or OpenAI API key (+ optional local `Ollama` fallback) | Uses cloud models grounded in curated public manuals & ZIMs while internet works (`ALLOW_PRIVATE_CORPUS_CLOUD_EGRESS=false` keeps private household notes & landmarks off cloud servers by default). Fails over in `<=2.5s` to your local LLM (`hybrid`) or offline search (`cloud`) when internet drops. |
+
+---
+
+## Quickstart (Docker Is All You Need)
+
+### Option A: One-Prompt Setup with an AI Coding Agent
+
+Clone the repository, open **Claude Code, Codex, OpenCode, Cursor, or Antigravity** inside the directory, and paste:
+
+> **`Read CUSTOMIZE_WITH_AI.md and onboard Stormlamp for my household.`**
+
+The onboarding skill ([`CUSTOMIZE_WITH_AI.md`](CUSTOMIZE_WITH_AI.md)) interviews you on your region, household priorities, local hazards, and gear models, configures `.env`, slices your regional `.pmtiles` basemap, builds `$CORPUS_ROOT/maps/landmarks.json`, fetches official `%PDF-` device manuals, indexes everything, and starts the stack.
+
+---
+
+### Option B: 3-Command Docker Quickstart (`./stormlamp`)
+
+You only need **Docker** installed (macOS, Windows WSL2, Linux, or NAS—no local Python, `uv`, or Poppler installation required; `./stormlamp` runs inside `stormlamp/tool-server:0.1.0` automatically when `.venv` is absent):
+
+```bash
+git clone https://github.com/jtpittman/stormlamp.git && cd stormlamp
+
+# 1. Download verified manuals by disk budget:
+#    --preset starter  (~1 GB: printable binder + 20 clinical/survival PDFs)
+#    --preset standard (~35 GB: starter + WikiMed, iFixit, survival & StackExchange ZIMs)
+#    --preset full     (~170 GB: standard + full English Wikipedia & continental maps)
+./stormlamp fetch --preset starter --trust-first-use
+
+# 2. Build the table-preserving FTS5 + vector index & 200-DPI page scans
+./stormlamp ingest
+
+# 3. Auto-create .env (with random WEBUI_SECRET_KEY) and start containers
+./stormlamp up
+```
+
+#### Single-URL LLM Configuration (`.env`)
+
+Edit `.env` to point `LLM_BASE_URL` at any OpenAI-compatible `/v1` endpoint:
+
+- **macOS / Windows (`Ollama` or `LM Studio`):** Works out of the box (`LLM_MODE=local`, `LLM_BASE_URL=http://host.docker.internal:11434/v1`, or `:1234/v1` for LM Studio).
+- **Linux with `127.0.0.1` Ollama / `llama.cpp`:** Set `LLM_BASE_URL=http://127.0.0.1:11434/v1` (`./stormlamp up` automatically enables `compose.linux-hostnet.yaml`).
+- **No LLM (`~73 MiB` RAM Lite mode):** Set `LLM_MODE=none`, `EMBED_MODEL_NAME=hashed`, `RERANK_MODEL_NAME=none` before `./stormlamp ingest`, then `./stormlamp up` (automatically enables `compose.lite.yaml`).
+- **OpenRouter / OpenAI + Local Blackout Failover:** Set `LLM_MODE=hybrid`, `LLM_BASE_URL=https://openrouter.ai/api/v1`, `OPENAI_API_KEY=sk-or-v1-...`, `OPENAI_MODEL=anthropic/claude-sonnet-4`, and optional `FALLBACK_LLM_BASE_URL=http://host.docker.internal:11434/v1`. Open WebUI never receives your cloud `OPENAI_API_KEY`.
+
+#### Open Your Appliance
+
+- **Zero-cert plain-HTTP emergency portal (any phone/tablet):** `http://127.0.0.1:8081/emergency` (or `http://<lan-ip>:8081/emergency`)
+- **Customize & print 0-watt prep cards:** `http://127.0.0.1:8081/emergency/binder`
+- **Offline vector maps & distance/azimuth ruler:** `http://127.0.0.1:8081/maps`
+- **Kiwix illustrated ZIM encyclopedias:** `http://127.0.0.1:8081/kiwix/`
+- **Drag-and-drop manual uploader:** `http://127.0.0.1:8083/emergency/upload` (or `https://127.0.0.1:8443/emergency/upload`)
+- **Grounded HTTPS AI chat + mobile camera VLM:** `https://127.0.0.1:8443`
+- **Loopback health check:** `http://127.0.0.1:8083/healthz`
+
+#### Add Custom Manuals & Export Household Backups
+
+```bash
+# Add a local PDF/Markdown file or public URL via CLI:
+./stormlamp add-doc ./solar-inverter-manual.pdf
+
+# Back up or migrate all private household files (landmarks.json, custom_cards.toml, local_custom_pdfs):
+./stormlamp bundle export ./my-household-pack.tar.gz
+./stormlamp bundle import ./my-household-pack.tar.gz
+```
+
+#### Run the 54-Case Retrieval & Safety Evaluation Suite
+
+```bash
+# Offline retrieval, table & diagram check (no LLM required):
+./stormlamp eval --mode retrieval
+
+# Full end-to-end /v1 model answer, citation & latency check:
+./stormlamp eval --mode e2e
+```
+
+---
+
+## Off-Grid LiFePO4 Power Conservation (Linux Hosts)
+
+1. Open `/emergency/binder`, pick your household preset, pre-fill local emergency numbers and shutoffs, and print/laminate your cards (**0 watts**).
+2. Copy [`systemd/avahi-stormlamp.service`](systemd/avahi-stormlamp.service) to `/etc/avahi/services/stormlamp.service` so `<hostname>.local` resolves over mDNS when router/ISP DNS fails.
+3. During extended solar/battery outages, `sudo touch /run/stormlamp-battery-saver` and enable [`systemd/stormlamp-idle-suspend.timer`](systemd/stormlamp-idle-suspend.timer) to suspend the server after 20 minutes of inactivity, stretching a 1–2 kWh LiFePO4 pack across **1–2+ weeks**.
+
+## License
+
+Code in this repository is licensed under the [MIT License](LICENSE). Third-party redistribution notices for vendored zero-CDN map viewer assets (MapLibre GL JS, PMTiles, Protomaps basemaps/sprites, and Google Noto Sans PBF glyphs) are included in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md). Downloaded clinical, agency, and encyclopedia packs retain their respective upstream terms documented in [`SOURCES.md`](SOURCES.md).

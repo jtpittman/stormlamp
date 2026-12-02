@@ -1,0 +1,75 @@
+# SOURCES.md — Corpus Provenance, Clinical Scope & Licensing
+
+`Stormlamp` separates **authoritative procedural protocols (Tier 0 & Tier 1)** from **encyclopedic & community archives (Tier 2)**. Encyclopedia dumps explain pathophysiology, whereas emergency childbirth, shoulder dystocia, neonatal resuscitation, prolonged tourniquet management, pediatric `mg/kg` drug dosing, and low-acid pressure canning require verbatim tables and anatomical line drawings from primary clinical/agency manuals.
+
+> [!IMPORTANT]
+> **Redistribution vs. Personal Local Storage:**
+> Several Tier 1 clinical manuals (MSF Medical Guidelines, Hesperian Health Guides, AAP/WHO Helping Babies Breathe, WHO IMPAC) are published free of charge for personal/humanitarian download and offline clinical reference under non-commercial terms. Do **not** mirror or redistribute downloaded PDFs commercially; keep `CORPUS_ROOT` (`/data/stormlamp-corpus`) outside Git.
+
+---
+
+## Tier 0: Zero-Watt Printable "Golden Minute" Action Binder (`binder/`)
+
+| Card ID | Title | Primary Clinical Basis | Why Zero-Watt First |
+| :--- | :--- | :--- | :--- |
+| `ob-normal-delivery` | Uncomplicated Emergency Childbirth & 3rd Stage | MSF EONC, Hesperian *A Book for Midwives* | Immediate crowning leaves zero time to boot a server. |
+| `ob-shoulder-dystocia` | Shoulder Dystocia ("Turtle Sign") | MSF EONC Ch. 7, WHO IMPAC | Enforces **McRoberts + Suprapubic Pressure** and forbids **Fundal Pressure**. |
+| `ob-pph` | Postpartum Hemorrhage (PPH) | MSF EONC Ch. 8 | Uterine massage, bladder emptying, uterotonics, bimanual compression. |
+| `ob-newborn-hbb` | Newborn Not Breathing (`<= 60s` Golden Minute) | AAP / WHO *Helping Babies Breathe (2nd Ed.)* | Bag-mask room-air ventilation at 40–60 breaths/min within 60 seconds. |
+| `ob-cord-breech` | Umbilical Cord Prolapse & Breech Delivery | MSF EONC Ch. 6–7, US DoD SOF Medical Handbook | Knee-chest cord decompression; hands-off breech until scapulae. |
+| `trauma-hemorrhage-pcc` | CoTCCC Tourniquet & JTS >2h Prolonged Casualty Care | CoTCCC / JTS PCC CPG ID: 91 | Immediate limb tourniquet; 2–6h conversion window; **never release >6h**. |
+| `grid-hazards-water-peds` | Downed Power Lines, CO, Water Chlorination & WHO ORS | CDC, EPA, FEMA, WHO Pocket Pediatrics | `>=35 ft` downed wire rule, `>=20 ft` generator CO rule, exact 6 tsp sugar + 1/2 tsp salt / 1L ORS. |
+| `offgrid-power-wol` | Blackout Battery Conservation & On-Demand Server Wake | Stormlamp operational runbook | Stretches 1–2 kWh LiFePO4 battery across 1–2+ weeks via on-demand wake + `:8081` fallback. |
+
+---
+
+## Tier 1: Layout-Aware Hybrid RAG + Full PDFs & 200-DPI Page WebPs
+
+| Pack ID | Document ID | Publisher & Title | License / Terms | Key Safety Content Preserved |
+| :--- | :--- | :--- | :--- | :--- |
+| `tier1_obstetrics_midwifery` | `msf-eonc` | Médecins Sans Frontières — *Essential Obstetric and Newborn Care* | Free personal/humanitarian download | Obstetric maneuvers, PPH algorithms, eclampsia `MgSO4` tables, maternal sepsis. |
+| `tier1_obstetrics_midwifery` | `hesperian-midwives` | Hesperian Health Guides — *A Book for Midwives* | Hesperian Open Copyright (Non-Commercial) | Step-by-step anatomical hand-position drawings for lay/austere attendants. |
+| `tier1_obstetrics_midwifery` | `hesperian-wwhnd` | Hesperian Health Guides — *Where Women Have No Doctor* | Hesperian Open Copyright (Non-Commercial) | Pregnancy danger signs, postpartum care, mastitis/infection management. |
+| `tier1_obstetrics_midwifery` | `aap-who-hbb-2e` | AAP / WHO — *Helping Babies Breathe (2nd Ed.)* | Free educational/clinical use | Illustrated 60-second neonatal resuscitation flowchart & ventilation checks. |
+| `tier1_obstetrics_midwifery` | `dod-sof-medical-obgyn` | US DoD — *Special Operations Forces Medical Handbook* | US Gov Public Domain | Written specifically for isolated medical personnel unable to evacuate patients (emergency OB/GYN, neonatal, trauma). |
+| `tier1_obstetrics_midwifery` | `who-impac-pregnancy` | WHO — *Managing Complications in Pregnancy and Childbirth (2nd Ed.)* | CC BY-NC-SA 3.0 IGO | Comprehensive hospital-level emergency obstetric management tables. |
+| `tier1_prolonged_casualty_trauma` | `jts-pcc-cpg-91` | US DoD Joint Trauma System — *Prolonged Casualty Care (CPG ID: 91)* | US Gov Public Domain | Care beyond hour 2 when EMS will not come: airway, shock, nursing, tourniquet conversion. |
+| `tier1_prolonged_casualty_trauma` | `jts-burn-care` | US DoD JTS — *Burn Care CPG* | US Gov Public Domain | Rule of Tens & oral burn resuscitation without infusion pumps. |
+| `tier1_prolonged_casualty_trauma` | `jts-crush-syndrome` | US DoD JTS — *Crush Syndrome PFC CPG* | US Gov Public Domain | Pre-extrication fluid loading & fatal hyperkalemia prevention before lifting rubble. |
+| `tier1_prolonged_casualty_trauma` | `jts-austere-resuscitative` | US DoD JTS — *Austere Resuscitative and Surgical Care CPG* | US Gov Public Domain | Resource-constrained wound, infection, and damage-control protocols. |
+| `tier1_clinical_pharmacology_peds_dental` | `msf-clinical-guidelines` | MSF — *Clinical Guidelines: Diagnosis and Treatment Manual* | Free personal/humanitarian download | Syndrome-based outpatient/inpatient clinical protocols & antibiotic choices. |
+| `tier1_clinical_pharmacology_peds_dental` | `msf-essential-drugs` | MSF — *Essential Drugs* | Free personal/humanitarian download | Multi-column adult & pediatric `mg/kg` dosing, reconstitution, contraindications. |
+| `tier1_clinical_pharmacology_peds_dental` | `who-pocket-pediatrics` | WHO — *Pocket Book of Hospital Care for Children (2nd Ed.)* | CC BY-NC-SA 3.0 IGO | Weight-band pediatric drug tables, severe dehydration Plan C, pneumonia/croup/meningitis. |
+| `tier1_clinical_pharmacology_peds_dental` | `hesperian-wtind` | Hesperian — *Where There Is No Doctor* | Hesperian Open Copyright (Non-Commercial) | Foundational austere primary care, wound care, ORS, sanitation. |
+| `tier1_clinical_pharmacology_peds_dental` | `hesperian-dentist` | Hesperian — *Where There Is No Dentist* | Hesperian Open Copyright (Non-Commercial) | Avulsed teeth, temporary fillings, abscess drainage, extraction red flags. |
+| `tier1_clinical_pharmacology_peds_dental` | `usphs-ships-medicine-chest` | USPHS — *The Ship's Medicine Chest and Medical Aid at Sea* | US Gov Public Domain | Isolated non-hospital trauma, orthopedic splinting, and acute illness care. |
+| `tier1_water_food_canning_comms` | `usda-home-canning-539` | USDA — *Complete Guide to Home Canning (Bull. 539)* | US Gov Public Domain | Exact dial-gauge & weighted-gauge PSI/altitude/minute tables preventing *C. botulinum*. |
+| `tier1_water_food_canning_comms` | `fema-food-water-emergency` | FEMA — *Food and Water in an Emergency* | US Gov Public Domain | Outage refrigerator/freezer hold times and household water storage. |
+| `tier1_water_food_canning_comms` | `epa-emergency-water` | US EPA — *Emergency Disinfection of Drinking Water* | US Gov Public Domain | `5%–6%` vs `8.25%` sodium hypochlorite bleach drop tables & boiling altitudes. |
+| `tier1_water_food_canning_comms` | `dhs-nifog` | DHS CISA — *National Interoperability Field Operations Guide* | US Gov Public Domain | Nationwide VHF/UHF/HF emergency interoperability channels & CTCSS tones. |
+
+---
+
+## Tier 2: Bulk `.ZIM` Archives (`kiwix-serve` + Direct `python-libzim` Xapian Search)
+
+Queried natively via Xapian full-text/title search in `python-libzim` and served with full images via `kiwix-serve` (never dumped into vector DBs). Retrieved passages are tagged `trust="community_zim"` inside `<retrieved_reference>` wrappers so Tier 1 clinical guidelines always take precedence on medical/dosing conflicts.
+
+* **`tier2_zim_wikimed`**: `mdwiki_en_all_maxi` (CC BY-SA 4.0, ~2.1 GB)
+* **`tier2_zim_survival_collections`**: `zimgit-medicine`, `zimgit-post-disaster`, `zimgit-water`, `zimgit-food-preparation` (~3.8 GB)
+* **`tier2_zim_repair_and_stackexchange`**: `ifixit_en_all` (CC BY-NC-SA 3.0), `wikibooks_en_all_maxi`, and StackExchange dumps (`medicalsciences`, `ham`, `electronics`, `diy`, `outdoors`, `gardening`, `cooking`) (~24.5 GB)
+* **Optional additive packs (`default_enabled = false`)**:
+  * `opt_wikipedia_en_all_maxi` (~109 GB, CC BY-SA 4.0)
+  * `opt_pmtiles_north_america` (~18.5 GB, ODbL 1.0 — served via zero-CDN `/maps` / `/emergency/maps` MapLibre + PMTiles viewer)
+  * `opt_zim_veterinary_pets` (~140 MB — `wikivet.net_en_all_maxi`, `pets.stackexchange`)
+  * `opt_zim_clinical_civil_defense` (~3.9 GB — `medlineplus.gov_en_all`, `ready.gov_en_all`, `irp.fas.org_en_military-medicine`)
+  * `opt_zim_appropedia_field_engineering` (~2.4 GB — `appropedia_en_all_maxi`, plus `bicycles`, `engineering`, `biology`, `chemistry`, `woodworking`, `sustainability`, `earthscience`, and `lifehacks` StackExchange)
+  * `opt_zim_linux_sysadmin_dev` (~5.5 GB — `archlinux_en_all_maxi`, `unix.stackexchange`, `askubuntu.com`, `serverfault.com`, `devdocs_en_python`, `devdocs_en_bash`)
+  * `local_custom_pdfs` (operator-supplied hardware/radio/solar/firearms/foraging manuals in `pdfs/local_custom_pdfs/`)
+
+---
+
+## Checksum Verification & Lockfile Policy
+
+ Upstream Kiwix ZIM URLs rotate monthly (`YYYY-MM`) and agency PDFs occasionally receive errata updates.
+1. On initial host download (`stormlamp fetch --trust-first-use`), each file is streamed via atomic `.part` download, inspected for valid PDF/ZIM magic headers, and recorded in `${CORPUS_ROOT}/corpus-lock.json` with its exact 64-hex SHA-256 digest and byte size.
+2. Once pinned in `manifest.toml` or `corpus-lock.json`, `stormlamp verify` and `stormlamp ingest` strictly reject any digest or size mismatch before indexing or serving.

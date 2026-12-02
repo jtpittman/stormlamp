@@ -1,0 +1,17 @@
+# Optional overlay attaching an existing host-fenced external WAN bridge (e.g. DOCKER-USER LAN-blocked bridge)
+# Usage: set `COMPOSE_FILE=compose.yaml:compose.ext-wan.yaml` and `EXTERNAL_WAN_NETWORK=<bridge>` in .env
+services:
+  tool-server:
+    networks:
+      - stormlamp_internal
+      - external_wan_egress
+
+  open-webui:
+    networks:
+      - stormlamp_internal
+      - external_wan_egress
+
+networks:
+  external_wan_egress:
+    name: "${EXTERNAL_WAN_NETWORK:?set EXTERNAL_WAN_NETWORK in .env}"
+    external: true

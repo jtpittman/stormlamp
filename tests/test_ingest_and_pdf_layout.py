@@ -1,0 +1,328 @@
+"""Tests for table-preserving PDF parsing, 200-DPI WebP rendering, and additive ingestion."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from pdf_helpers import PdfPageSpec, PdfTextItem, write_real_pdf
+from PIL import Image
+
+from stormlamp.config import repo_root
+from stormlamp.ingest import ingest_corpus, split_page_into_table_safe_chunks
+from stormlamp.manifest import load_manifest
+from stormlamp.pdf_layout import ParsedPage, parse_pdf_poppler_xml, render_pdf_pages_webp
+from stormlamp.search import HashedClinicalEmbedder, HybridCorpusSearcher
+
+
+def test_poppler_xml_reconstructs_multicolumn_dosing_and_canning_tables(
+    sample_clinical_corpus: Path,
+) -> None:
+    rx_pdf = (
+        sample_clinical_corpus
+        / "pdfs"
+        / "tier1_clinical_pharmacology_peds_dental"
+        / "msf-essential-drugs.pdf"
+    )
+    parsed_rx = parse_pdf_poppler_xml(rx_pdf)
+    assert parsed_rx.page_count == 1
+    page = parsed_rx.pages[0]
+    assert page.has_table is True
+    assert "| Weight Band | Dose (mg) | 250 mg/5 mL Susp | Frequency |" in page.markdown
+    assert "| 10 - 13.9 kg | 500 mg | 10 mL | Every 12 hours |" in page.markdown
+
+    can_pdf = (
+        sample_clinical_corpus
+        / "pdfs"
+        / "tier1_water_food_canning_comms"
+        / "usda-complete-guide-to-home-canning-539.pdf"
+    )
+    parsed_can = parse_pdf_poppler_xml(can_pdf)
+    cpage = parsed_can.pages[0]
+    assert cpage.has_table is True
+    assert "| Green Beans | Pints | 20 min | 12 PSI | 15 PSI |" in cpage.markdown
+
+
+def test_two_column_prose_does_not_interleave_across_gutter(sample_clinical_corpus: Path) -> None:
+    pcc_pdf = (
+        sample_clinical_corpus
+        / "pdfs"
+        / "tier1_prolonged_casualty_trauma"
+        / "jts-prolonged-casualty-care-cpg-91.pdf"
+    )
+    parsed = parse_pdf_poppler_xml(pcc_pdf)
+    md = parsed.pages[0].markdown
+    # Entire left column must precede the right column rather than mixing same-y lines
+    left_end_idx = md.index("lethal hyperkalemia and acidosis cardiac arrest.")
+    right_start_idx = md.index("Crush syndrome entrapment requires fluid loading")
+    assert left_end_idx < right_start_idx
+
+
+def test_render_pdf_pages_webp_produces_valid_200dpi_images(
+    sample_clinical_corpus: Path,
+    tmp_path: Path,
+) -> None:
+    ob_pdf = (
+        sample_clinical_corpus
+        / "pdfs"
+        / "tier1_obstetrics_midwifery"
+        / "msf-essential-obstetric-and-newborn-care.pdf"
+    )
+    out_dir = sample_clinical_corpus / "pages" / "msf-eonc"
+    rel_map = render_pdf_pages_webp(
+        ob_pdf,
+        out_dir,
+        corpus_root=sample_clinical_corpus,
+        dpi=200,
+    )
+    assert set(rel_map.keys()) == {1, 2}
+    webp_1 = sample_clinical_corpus / rel_map[1]
+    assert webp_1.is_file()
+    with Image.open(webp_1) as im:
+        assert im.format == "WEBP"
+        # 8.5x11 inch at 200 DPI = ~1700x2200 pixels
+        assert im.width >= 1600
+        assert im.height >= 2100
+    # Batched multi-page rendering (`page_count > batch_size`) renders all pages via `-f`/`-l`
+    multi_pdf = tmp_path / "four-page.pdf"
+    write_real_pdf(
+        multi_pdf,
+        [PdfPageSpec(items=[PdfTextItem(72, 700, f"Page {i}")]) for i in range(1, 5)],
+    )
+    multi_out = sample_clinical_corpus / "pages" / "multi-test"
+    batched_map = render_pdf_pages_webp(
+        multi_pdf,
+        multi_out,
+        corpus_root=sample_clinical_corpus,
+        dpi=120,
+        page_count=4,
+        batch_size=2,
+    )
+    assert set(batched_map.keys()) == {1, 2, 3, 4}
+    for pnum in range(1, 5):
+        assert (sample_clinical_corpus / batched_map[pnum]).is_file()
+
+
+def test_table_safe_chunker_never_splits_large_markdown_table() -> None:
+    rows = ["| Weight | Dose | Volume |", "| --- | --- | --- |"]
+    for kg in range(3, 45):
+        rows.append(f"| {kg} kg | {kg * 20} mg | {kg * 0.8:.1f} mL |")
+    huge_table = "\n".join(rows)
+    page = ParsedPage(
+        page_num=5,
+        markdown=f"## Pediatric Dosing Schedule\n\n{huge_table}\n\nMonitor hydration closely.",
+        has_table=True,
+        has_diagram=False,
+        section_heading="Pediatric Dosing Schedule",
+    )
+    chunks = split_page_into_table_safe_chunks("msf-drugs", page, max_prose_chars=800)
+    table_chunks = [c for c in chunks if "| 3 kg |" in c[1]]
+    assert len(table_chunks) == 1
+    assert "| 44 kg |" in table_chunks[0][1]
+    assert table_chunks[0][2] is True
+
+
+def test_additive_incremental_ingestion_skips_unchanged_and_adds_custom_pdf(
+    sample_clinical_corpus: Path,
+) -> None:
+    manifest = load_manifest(repo_root() / "manifest.toml")
+    embedder = HashedClinicalEmbedder()
+
+    first_run = ingest_corpus(
+        manifest,
+        sample_clinical_corpus,
+        embedder=embedder,
+        parser_backend="poppler-xml",
+        dpi=150,
+    )
+    indexed_first = [r.doc_id for r in first_run if r.status == "indexed"]
+    assert set(indexed_first) == {
+        "msf-eonc",
+        "msf-essential-drugs",
+        "usda-home-canning-539",
+        "jts-pcc-cpg-91",
+    }
+
+    # Second run without changes MUST skip all 4 docs as "unchanged"
+    second_run = ingest_corpus(
+        manifest,
+        sample_clinical_corpus,
+        embedder=embedder,
+        parser_backend="poppler-xml",
+        dpi=150,
+    )
+    unchanged = [r.doc_id for r in second_run if r.status == "unchanged"]
+    assert set(unchanged) == set(indexed_first)
+    assert [r for r in second_run if r.status == "indexed"] == []
+
+    # Drop a custom hardware PDF into local_custom_pdfs and index ONLY that pack
+    custom_pdf = sample_clinical_corpus / "pdfs" / "local_custom_pdfs" / "vhf-hf-transceiver-manual.pdf"
+    write_real_pdf(
+        custom_pdf,
+        [
+            PdfPageSpec(
+                items=[
+                    PdfTextItem(72, 720, "VHF HF Transceiver ATU Operation", size=14, bold=True),
+                    PdfTextItem(
+                        72,
+                        695,
+                        "Internal lithium battery charges at 12V DC; "
+                        "press ATU button to tune 40m dipole antenna.",
+                    ),
+                ]
+            )
+        ],
+    )
+    add_run = ingest_corpus(
+        manifest,
+        sample_clinical_corpus,
+        embedder=embedder,
+        pack_ids=["local_custom_pdfs"],
+        parser_backend="poppler-xml",
+        dpi=150,
+    )
+    assert len(add_run) == 1
+    assert add_run[0].doc_id == "custom-vhf-hf-transceiver-manual"
+    assert add_run[0].status == "indexed"
+
+    # Both original obstetric manual AND new radio manual must be searchable!
+    searcher = HybridCorpusSearcher(
+        sample_clinical_corpus / "index" / "catalog.sqlite",
+        public_base_url="http://192.168.1.50:8081",
+        embedder=embedder,
+    )
+    assert searcher.stats()["documents"] == 5
+    radio_hits = searcher.search("HF Transceiver 40m dipole ATU")
+    assert radio_hits and radio_hits[0].doc_id == "custom-vhf-hf-transceiver-manual"
+    ob_hits = searcher.search("baby's head pulled back like a turtle")
+    assert ob_hits and ob_hits[0].doc_id == "msf-eonc"
+    assert ob_hits[0].has_diagram is True
+    assert ob_hits[0].diagram_url.endswith("/emergency/pages/msf-eonc/page-0001.webp")
+    assert ob_hits[0].pdf_url.endswith("#page=1")
+
+    # Adversarial FTS5 punctuation / operator / empty queries MUST never crash SQLite
+    for hostile_query in (
+        "",
+        "   ",
+        '??!! --- () * NEAR/5 "unclosed quote : column:attack',
+        "AND OR NOT",
+        "mg/kg >= 35 ft <0C 1:1000",
+    ):
+        _ = searcher.search(hostile_query, top_k=5)
+
+
+def test_blank_page_and_pipe_escaped_sparse_table_cells(tmp_path: Path) -> None:
+    corpus_root = tmp_path / "edge-corpus"
+    edge_pdf = corpus_root / "pdfs" / "local_custom_pdfs" / "edge-table-and-blank.pdf"
+    write_real_pdf(
+        edge_pdf,
+        [
+            # Page 1: zero text spans (diagram-only / blank scan)
+            PdfPageSpec(items=[], draw_diagram_box=True),
+            # Page 2: literal pipe char inside cell + missing middle cell on row 2
+            PdfPageSpec(
+                items=[
+                    PdfTextItem(72, 700, "Drug | Form", bold=True),
+                    PdfTextItem(240, 700, "Child Dose", bold=True),
+                    PdfTextItem(410, 700, "Adult Dose", bold=True),
+                    PdfTextItem(72, 680, "Amox | Clav"),
+                    # Intentionally omit middle column (x=240) to test sparse column alignment!
+                    PdfTextItem(410, 680, "875 mg"),
+                    PdfTextItem(72, 660, "Doxycycline"),
+                    PdfTextItem(240, 660, "2.2 mg/kg"),
+                    PdfTextItem(410, 660, "100 mg"),
+                ]
+            ),
+        ],
+    )
+    parsed = parse_pdf_poppler_xml(edge_pdf)
+    assert parsed.page_count == 2
+    assert parsed.pages[0].markdown == ""
+    md2 = parsed.pages[1].markdown
+    assert r"Amox \| Clav" in md2
+    # Row 2 must keep middle column empty and place 875 mg in column 3!
+    assert r"| Amox \| Clav |  | 875 mg |" in md2
+
+    manifest = load_manifest(repo_root() / "manifest.toml")
+    embedder = HashedClinicalEmbedder()
+    res = ingest_corpus(
+        manifest,
+        corpus_root,
+        embedder=embedder,
+        pack_ids=["local_custom_pdfs"],
+        parser_backend="poppler-xml",
+        dpi=120,
+    )
+    assert res[0].pages_indexed == 2
+    assert (corpus_root / "zims" / "library.xml").is_file()
+
+
+def test_two_column_page_with_left_table_and_right_prose_plus_wrapped_cells_and_custom_filenames(
+    tmp_path: Path,
+) -> None:
+    corpus_root = tmp_path / "epa-style-corpus"
+    # Uppercase .PDF with parentheses, brackets, and spaces to exercise custom_dir slug sanitizer
+    mixed_pdf = corpus_root / "pdfs" / "local_custom_pdfs" / "EPA Water & Bleach Guide (v2.1) [EN].PDF"
+    write_real_pdf(
+        mixed_pdf,
+        [
+            PdfPageSpec(
+                items=[
+                    PdfTextItem(
+                        140, 745, "Emergency Bleach Disinfection & Alt Methods", size=14, bold=True
+                    ),
+                    # Left column: 3-column bleach table (x=55..275, left of x=306 center gutter)
+                    PdfTextItem(55, 705, "Volume", bold=True),
+                    PdfTextItem(135, 705, "6% Bleach", bold=True),
+                    PdfTextItem(215, 705, "8.25%", bold=True),
+                    PdfTextItem(55, 685, "1 liter"),
+                    PdfTextItem(135, 685, "2 drops"),
+                    PdfTextItem(215, 685, "2 drops"),
+                    PdfTextItem(55, 665, "1 gallon"),
+                    PdfTextItem(135, 665, "8 drops"),
+                    PdfTextItem(215, 665, "6 drops"),
+                    # Wrapped continuation cell on row 2 before row 3!
+                    PdfTextItem(135, 653, "(1/8 tsp)"),
+                    PdfTextItem(55, 633, "2 gallons"),
+                    PdfTextItem(135, 633, "16 drops"),
+                    PdfTextItem(215, 633, "12 drops"),
+                    # Right column: running prose (x=325..550, right of x=306 center gutter)
+                    PdfTextItem(325, 705, "If liquid bleach is unavailable during a flood,"),
+                    PdfTextItem(325, 685, "granular calcium hypochlorite can disinfect water"),
+                    PdfTextItem(325, 665, "safely when mixed in a ventilated outdoor area."),
+                    PdfTextItem(325, 645, "Never use scented or color-safe laundry bleach."),
+                ]
+            )
+        ],
+    )
+    parsed = parse_pdf_poppler_xml(mixed_pdf)
+    p1 = parsed.pages[0]
+    assert p1.has_table is True
+    # Left-column 3-column table must NOT absorb right-column prose, and wrapped cell stays merged!
+    assert "| Volume | 6% Bleach | 8.25% |" in p1.markdown
+    assert "| 1 gallon | 8 drops (1/8 tsp) | 6 drops |" in p1.markdown
+    assert "| 2 gallons | 16 drops | 12 drops |" in p1.markdown
+    assert p1.markdown.index("| 2 gallons |") < p1.markdown.index("granular calcium hypochlorite")
+
+    # Docling compact `|---|---|` pipe table format must also be recognized by chunker
+    docling_page = ParsedPage(
+        page_num=1,
+        markdown="## Docling Table\n\n|Drug|Dose|\n|---|---|\n|Amox|500 mg|",
+        has_table=True,
+        has_diagram=False,
+        section_heading="Docling Table",
+    )
+    d_chunks = split_page_into_table_safe_chunks("docling-test", docling_page)
+    assert len(d_chunks) == 1 and d_chunks[0][2] is True
+
+    # Ingest custom_dir with `.PDF` + punctuation in filename
+    manifest = load_manifest(repo_root() / "manifest.toml")
+    res = ingest_corpus(
+        manifest,
+        corpus_root,
+        embedder=HashedClinicalEmbedder(),
+        pack_ids=["local_custom_pdfs"],
+        parser_backend="poppler-xml",
+        dpi=120,
+    )
+    assert len(res) == 1 and res[0].status == "indexed"
+    assert res[0].doc_id.startswith("custom-epa-water-bleach-guide")

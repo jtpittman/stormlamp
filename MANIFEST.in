@@ -1,0 +1,2 @@
+include LICENSE THIRD_PARTY_NOTICES.md README.md SOURCES.md CUSTOMIZE_WITH_AI.md manifest.toml
+recursive-include src/stormlamp/static *

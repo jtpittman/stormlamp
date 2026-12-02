@@ -1,0 +1,10 @@
+[Unit]
+Description=Periodic idle check for Stormlamp off-grid LiFePO4 battery conservation
+
+[Timer]
+OnBootSec=20min
+OnUnitActiveSec=5min
+AccuracySec=30s
+
+[Install]
+WantedBy=timers.target
