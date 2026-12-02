@@ -437,3 +437,56 @@ def test_fetch_presets_household_bundle_roundtrip_zipslip_and_wrapper(
     )
     assert wproc.returncode == 0, wproc.stderr
     assert json.loads(wproc.stdout)["pack_count"] >= 8
+
+
+def test_fetch_retries_transient_disconnect_and_succeeds(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("stormlamp.fetcher.time.sleep", lambda _: None)
+    calls = {"n": 0}
+    pdf_bytes = b"%PDF-1.7\n1 0 obj\n<<>>\nendobj\n%%EOF\n"
+
+    def flaky_handler(req: httpx.Request) -> httpx.Response:
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise httpx.RemoteProtocolError("peer closed connection without sending complete message body")
+        return httpx.Response(200, content=pdf_bytes)
+
+    flaky_manifest = CorpusManifest(
+        schema_version=1,
+        profile_name="test",
+        description="test",
+        packs=(
+            ManifestPack(
+                id="pack_flaky",
+                title="Flaky Pack",
+                tier=1,
+                kind="pdf",
+                category="obstetrics",
+                trust_level="curated_clinical",
+                default_enabled=True,
+                estimated_size_mb=1,
+                publisher="Test",
+                license="Free",
+                description="desc",
+                artifacts=(
+                    ManifestArtifact(
+                        doc_id="flaky-doc",
+                        filename="flaky.pdf",
+                        url="https://example.org/flaky.pdf",
+                        sha256="",
+                    ),
+                ),
+            ),
+        ),
+    )
+    res = fetch_packs(
+        flaky_manifest,
+        tmp_path / "corpus",
+        repo_base=repo_root(),
+        trust_first_use=True,
+        http_client=httpx.Client(transport=httpx.MockTransport(flaky_handler)),
+    )
+    assert calls["n"] == 2
+    assert res[0].status == "fetched"
+    assert res[0].size_bytes == len(pdf_bytes)

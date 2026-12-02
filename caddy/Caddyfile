@@ -22,7 +22,7 @@ http://:8081 {
 		path /emergency/upload
 	}
 	handle @upload81 {
-		respond "Upload disabled on plain-HTTP :8081 — open https://:443/emergency/upload or http://127.0.0.1:8083/emergency/upload" 403
+		respond "Upload disabled on plain-HTTP :8081 — open https://<host>:{$HTTPS_PORT:8443}/emergency/upload or http://127.0.0.1:8083/emergency/upload" 403
 	}
 
 	handle /emergency* {
@@ -35,6 +35,17 @@ http://:8081 {
 
 	handle /healthz {
 		reverse_proxy tool-server:8090
+	}
+
+	handle_errors {
+		@kiwix_empty {
+			path /kiwix*
+			expression `{err.status_code} == 502 || {err.status_code} == 503`
+		}
+		handle @kiwix_empty {
+			header Content-Type "text/html; charset=utf-8"
+			respond "<!doctype html><html><head><meta charset='utf-8'><title>No Kiwix ZIMs Installed — Stormlamp</title></head><body style='font-family:system-ui,sans-serif;max-width:680px;margin:2rem auto;padding:0 1rem;line-height:1.5'><h1>No Kiwix ZIM Archives Installed Yet</h1><p>This appliance is running without Tier 2 offline encyclopedias (such as the Starter preset). Your Tier 1 emergency manuals, printable cards, and offline search remain live at <a href='/emergency'>/emergency</a>.</p><p>To add WikiMed and offline survival encyclopedias, run:</p><pre style='background:#f1f5f9;padding:.75rem;border-radius:6px'>./stormlamp fetch --preset standard --trust-first-use &amp;&amp; ./stormlamp ingest</pre></body></html>" 503
+		}
 	}
 
 	handle {
@@ -62,6 +73,17 @@ http://:8083 {
 
 	handle /healthz {
 		reverse_proxy tool-server:8090
+	}
+
+	handle_errors {
+		@kiwix_empty83 {
+			path /kiwix*
+			expression `{err.status_code} == 502 || {err.status_code} == 503`
+		}
+		handle @kiwix_empty83 {
+			header Content-Type "text/html; charset=utf-8"
+			respond "<!doctype html><html><head><meta charset='utf-8'><title>No Kiwix ZIMs Installed — Stormlamp</title></head><body style='font-family:system-ui,sans-serif;max-width:680px;margin:2rem auto;padding:0 1rem;line-height:1.5'><h1>No Kiwix ZIM Archives Installed Yet</h1><p>This appliance is running without Tier 2 offline encyclopedias (such as the Starter preset). Your Tier 1 emergency manuals, printable cards, and offline search remain live at <a href='/emergency'>/emergency</a>.</p><p>To add WikiMed and offline survival encyclopedias, run:</p><pre style='background:#f1f5f9;padding:.75rem;border-radius:6px'>./stormlamp fetch --preset standard --trust-first-use &amp;&amp; ./stormlamp ingest</pre></body></html>" 503
+		}
 	}
 
 	@blocked83 path /tools /tools/* /mcp /mcp/* /docs /docs/* /redoc /openapi.json
@@ -108,6 +130,17 @@ https://:8443 {
 
 	handle /healthz {
 		reverse_proxy tool-server:8090
+	}
+
+	handle_errors {
+		@kiwix_empty443 {
+			path /kiwix*
+			expression `{err.status_code} == 502 || {err.status_code} == 503`
+		}
+		handle @kiwix_empty443 {
+			header Content-Type "text/html; charset=utf-8"
+			respond "<!doctype html><html><head><meta charset='utf-8'><title>No Kiwix ZIMs Installed — Stormlamp</title></head><body style='font-family:system-ui,sans-serif;max-width:680px;margin:2rem auto;padding:0 1rem;line-height:1.5'><h1>No Kiwix ZIM Archives Installed Yet</h1><p>This appliance is running without Tier 2 offline encyclopedias (such as the Starter preset). Your Tier 1 emergency manuals, printable cards, and offline search remain live at <a href='/emergency'>/emergency</a>.</p><p>To add WikiMed and offline survival encyclopedias, run:</p><pre style='background:#f1f5f9;padding:.75rem;border-radius:6px'>./stormlamp fetch --preset standard --trust-first-use &amp;&amp; ./stormlamp ingest</pre></body></html>" 503
+		}
 	}
 
 	@blocked443 path /tools /tools/* /mcp /mcp/* /docs /docs/* /redoc /openapi.json

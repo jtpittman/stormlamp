@@ -89,6 +89,22 @@ OFFGRID_AGENT_SYSTEM_PROMPT = (
 # Backwards-compatible alias for existing imports.
 CLINICAL_LIBRARIAN_SYSTEM_PROMPT = OFFGRID_AGENT_SYSTEM_PROMPT
 
+FINAL_SYNTHESIS_NUDGE = (
+    "Tool calls are now closed for this turn. Synthesize your complete, direct answer for the "
+    "user now using the retrieved reference passages above; do not emit any <tool_call> tags."
+)
+STRAY_TOOL_CALL_BLOCK_RE = re.compile(
+    r"<tool_call>.*?(?:</tool_call>|$)",
+    re.DOTALL | re.IGNORECASE,
+)
+
+
+def strip_stray_tool_call_tags(text: str) -> str:
+    """Remove leaked raw `<tool_call>...</tool_call>` markup if a model emits it with tools closed."""
+    if not text or "<tool_call>" not in text.lower():
+        return text
+    return STRAY_TOOL_CALL_BLOCK_RE.sub("", text).strip()
+
 
 @dataclass(frozen=True, slots=True)
 class SourcePageRef:
@@ -1240,8 +1256,13 @@ class ClinicalLLMClient:
         max_steps = self._cfg.max_agent_steps
         last_step: CompletionResponse | None = None
         for step_idx in range(max_steps + 1):
+            step_messages = (
+                [*messages, {"role": "user", "content": FINAL_SYNTHESIS_NUDGE}]
+                if step_idx == max_steps
+                else messages
+            )
             step = self.chat_completion(
-                messages,
+                step_messages,
                 model=target_model,
                 tools=OPENAI_CORPUS_TOOLS if step_idx < max_steps else None,
                 stream=True,
@@ -1294,7 +1315,8 @@ class ClinicalLLMClient:
                 )
 
         assert last_step is not None
-        final_ans = last_step.content + format_sources_drawer_markdown(source_refs)
+        final_body = strip_stray_tool_call_tags(last_step.content)
+        final_ans = final_body + format_sources_drawer_markdown(source_refs)
         return GroundedAnswer(
             question=question,
             answer=final_ans,

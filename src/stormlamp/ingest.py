@@ -17,6 +17,7 @@ import fcntl
 import hashlib
 import re
 import sqlite3
+import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -709,6 +710,9 @@ def ingest_corpus(
                         )
                         continue
                     exp_sha = expected_sha256_for(art, locks)
+                    doc_t0 = time.monotonic()
+                    sys.stderr.write(f"[stormlamp ingest] {art.doc_id} ({art.filename})...\n")
+                    sys.stderr.flush()
                     res = ingest_single_pdf(
                         conn,
                         corpus_root=corpus_root,
@@ -725,6 +729,18 @@ def ingest_corpus(
                         dpi=dpi,
                         force=force,
                     )
+                    elapsed_s = time.monotonic() - doc_t0
+                    sys.stderr.write(
+                        f"[stormlamp ingest] {res.doc_id}: {res.status} "
+                        f"({res.pages_indexed} pages, {res.chunks_indexed} chunks, {elapsed_s:.1f}s)\n"
+                    )
+                    if res.pages_indexed > 0 and res.chunks_indexed == 0:
+                        sys.stderr.write(
+                            f"[stormlamp ingest] WARN: {res.doc_id} extracted 0 text chunks "
+                            f"(scanned image-only PDF; pages remain browsable at "
+                            f"/emergency/reader/{res.doc_id}/1)\n"
+                        )
+                    sys.stderr.flush()
                     results.append(res)
 
             elif pack.kind == "custom_dir":
@@ -751,6 +767,9 @@ def ingest_corpus(
                     nice_title = doc_file.stem.replace("-", " ").replace("_", " ").title()
                     doc_kind = "pdf" if doc_file.suffix.lower() == ".pdf" else "markdown"
                     try:
+                        doc_t0 = time.monotonic()
+                        sys.stderr.write(f"[stormlamp ingest] {doc_id} ({doc_file.name})...\n")
+                        sys.stderr.flush()
                         if doc_kind == "pdf":
                             res = ingest_single_pdf(
                                 conn,
@@ -781,6 +800,18 @@ def ingest_corpus(
                                 embedder=embedder,
                                 force=force,
                             )
+                        elapsed_s = time.monotonic() - doc_t0
+                        sys.stderr.write(
+                            f"[stormlamp ingest] {res.doc_id}: {res.status} "
+                            f"({res.pages_indexed} pages, {res.chunks_indexed} chunks, {elapsed_s:.1f}s)\n"
+                        )
+                        if doc_kind == "pdf" and res.pages_indexed > 0 and res.chunks_indexed == 0:
+                            sys.stderr.write(
+                                f"[stormlamp ingest] WARN: {res.doc_id} extracted 0 text chunks "
+                                f"(scanned image-only PDF; pages remain browsable at "
+                                f"/emergency/reader/{res.doc_id}/1)\n"
+                            )
+                        sys.stderr.flush()
                     except Exception as exc:
                         res = IngestItemResult(
                             doc_id=doc_id,

@@ -15,6 +15,12 @@ DEFAULT_CORPUS_ROOT = Path("/data/stormlamp-corpus")
 DEFAULT_MODELS_EMBED_ROOT = Path("/data/models/embeddings")
 MAX_CLINICAL_TEMPERATURE = 0.85
 VALID_LLM_MODES = frozenset({"local", "none", "cloud", "hybrid", "navigator"})
+PLACEHOLDER_API_KEYS = frozenset(
+    {
+        "replace-with-local-random-32byte-hex-before-compose-up",
+        "change-me",
+    }
+)
 
 
 def split_llm_base_url(raw_url: str) -> tuple[str, str, str]:
@@ -248,6 +254,11 @@ def load_settings(
     allow_unsafe_vision_model = get_bool("ALLOW_UNSAFE_VISION_MODEL", False)
     allow_private_corpus_cloud_egress = get_bool("ALLOW_PRIVATE_CORPUS_CLOUD_EGRESS", False)
     tool_server_api_key = merged.get("TOOL_SERVER_API_KEY", "").strip()
+    if tool_server_api_key in PLACEHOLDER_API_KEYS:
+        raise ValueError(
+            "TOOL_SERVER_API_KEY / WEBUI_SECRET_KEY is still set to the example placeholder; "
+            "run './stormlamp up' or generate a random 32-byte hex secret in .env."
+        )
 
     manifest_path = Path(get_str("STORMLAMP_MANIFEST", str(root / "manifest.toml"))).resolve()
     binder_dir = Path(get_str("STORMLAMP_BINDER_DIR", str(root / "binder"))).resolve()

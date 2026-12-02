@@ -65,13 +65,6 @@ url = "https://archive.org/download/where-women-have-no-doctor-11zon/Where%20wom
 sha256 = ""
 
 [[packs.artifacts]]
-doc_id = "aap-who-hbb-2e"
-title = "AAP / WHO Helping Babies Breathe (2nd Ed.) Implementation & Action Guide"
-filename = "helping-babies-breathe-2nd-ed-provider-guide.pdf"
-url = "https://downloads.aap.org/AAP/PDF/hbs_2ndedition_implementation_reformat.pdf"
-sha256 = ""
-
-[[packs.artifacts]]
 doc_id = "dod-sof-medical-obgyn"
 title = "US DoD Special Operations Forces Medical Handbook (Isolated OB/GYN & Austere Care)"
 filename = "us-dod-sof-medical-handbook-isolated-obgyn.pdf"

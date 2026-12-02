@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -635,3 +636,30 @@ def test_live_five_service_compose_boot_and_grounded_sse(sample_clinical_corpus:
             check=False,
         )
         srv.shutdown()
+
+
+def test_placeholder_api_key_rejected_and_launcher_replaces_existing_env(tmp_path: Path) -> None:
+    from stormlamp.config import load_settings
+
+    for bad_key in ("replace-with-local-random-32byte-hex-before-compose-up", "change-me"):
+        with pytest.raises(ValueError, match="placeholder"):
+            load_settings(overrides={"TOOL_SERVER_API_KEY": bad_key})
+
+    # Verify ./stormlamp replaces placeholder WEBUI_SECRET_KEY in an already-existing .env
+    fake_repo = tmp_path / "repo"
+    fake_repo.mkdir()
+    root = repo_root()
+    shutil.copy2(root / "stormlamp", fake_repo / "stormlamp")
+    shutil.copy2(root / ".env.example", fake_repo / ".env")
+    # Run the helper function from the copied launcher in isolation
+    script = (
+        f'source <(sed "/^subcmd=/,\\$d" "{fake_repo / "stormlamp"}" | '
+        'sed "s|^REPO_DIR=.*|REPO_DIR=\'' + str(fake_repo) + '\'|"); '
+        'ENV_FILE="${REPO_DIR}/.env"; '
+        "ensure_dotenv_and_dirs"
+    )
+    proc = subprocess.run(["bash", "-c", script], capture_output=True, text=True, check=False)
+    assert proc.returncode == 0, proc.stderr
+    env_text = (fake_repo / ".env").read_text(encoding="utf-8")
+    assert "replace-with-local-random-32byte-hex-before-compose-up" not in env_text
+    assert re.search(r"^WEBUI_SECRET_KEY=[0-9a-f]{64}$", env_text, re.MULTILINE)

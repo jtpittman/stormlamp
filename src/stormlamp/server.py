@@ -8,6 +8,7 @@ and `internal: true` bridge networking (`OFFLINE_MODE=true`, `HF_HUB_OFFLINE=1`)
 from __future__ import annotations
 
 import contextlib
+import errno
 import hmac
 import html
 import json
@@ -38,6 +39,7 @@ from stormlamp.config import OffgridSettings, load_settings
 from stormlamp.fetcher import VerificationError
 from stormlamp.ingest import ingest_corpus
 from stormlamp.llm_client import (
+    FINAL_SYNTHESIS_NUDGE,
     OFFGRID_AGENT_SYSTEM_PROMPT,
     ClinicalLLMClient,
     SourcePageRef,
@@ -51,6 +53,7 @@ from stormlamp.llm_client import (
     is_failover_eligible_llm_error,
     merge_streamed_tool_call_deltas,
     select_vision_model_id,
+    strip_stray_tool_call_tags,
     strip_think_blocks,
 )
 from stormlamp.manifest import (
@@ -826,7 +829,7 @@ def _render_emergency_portal_html(
     <nav class="navlinks">
       <a href="/"><strong>Off-Grid AI Assistant (Grounded Chat)</strong></a>
       <a href="/emergency/maps"><strong>Offline Maps (/maps)</strong></a>
-      <a href="/emergency/binder"><strong>Printable Prep Cards (22 Modular)</strong></a>
+      <a href="/emergency/binder"><strong>Printable Prep Cards ({len(cards)} Modular)</strong></a>
       <a href="/emergency/manuals">All Indexed Manuals ({stats["documents"]})</a>
       <a href="/emergency/upload">Add / Upload Manuals</a>
       <a href="/kiwix/">Kiwix ZIM Encyclopedia (/kiwix/)</a>
@@ -836,7 +839,7 @@ def _render_emergency_portal_html(
   <section>
     <h2>
       Tier 0: Immediate 0-Watt Prep Cards
-      (<a href="/emergency/binder">Customize &amp; Print All 22 &rarr;</a>)
+      (<a href="/emergency/binder">Customize &amp; Print All {len(cards)} &rarr;</a>)
     </h2>
     {"".join(cards_html)}
   </section>
@@ -1782,8 +1785,13 @@ def create_app(
                     step_tools = (
                         AGENT_OPENAI_TOOLS if (not passthrough_mode and step_idx < max_steps) else None
                     )
+                    step_messages = (
+                        [*loop_messages, {"role": "user", "content": FINAL_SYNTHESIS_NUDGE}]
+                        if (not passthrough_mode and step_idx == max_steps)
+                        else loop_messages
+                    )
                     step_payload = active_llm.build_safe_completion_payload(
-                        loop_messages,
+                        step_messages,
                         model=target_model,
                         stream=True,
                         max_tokens=effective_max,
@@ -2594,9 +2602,14 @@ def create_app(
         last_comp = None
 
         for step_idx in range(cfg.max_agent_steps + 1):
+            step_msgs = (
+                [*loop_msgs, {"role": "user", "content": FINAL_SYNTHESIS_NUDGE}]
+                if step_idx == cfg.max_agent_steps
+                else loop_msgs
+            )
             try:
                 step_comp = active_llm.chat_completion(
-                    loop_msgs,
+                    step_msgs,
                     model=target_model,
                     tools=AGENT_OPENAI_TOOLS if step_idx < cfg.max_agent_steps else None,
                     stream=False,
@@ -2698,7 +2711,7 @@ def create_app(
                 )
 
         assert last_comp is not None
-        final_content = last_comp.content
+        final_content = strip_stray_tool_call_tags(last_comp.content)
         if last_comp.finish_reason == "length":
             final_content = f"{final_content}{format_length_cutoff_suffix(final_content)}"
         drawer_md = format_sources_drawer_markdown(source_refs)
@@ -3162,8 +3175,76 @@ def create_app(
 </html>"""
         return HTMLResponse(content=reader_doc)
 
+    def _is_custom_upload_writable() -> bool:
+        custom_dir = cfg.pdfs_dir / "local_custom_pdfs"
+        target = (
+            custom_dir
+            if custom_dir.exists()
+            else (cfg.pdfs_dir if cfg.pdfs_dir.exists() else cfg.corpus_root)
+        )
+        if not target.exists() or not os.access(target, os.W_OK):
+            return False
+        if hasattr(os, "statvfs") and hasattr(os, "ST_RDONLY"):
+            try:
+                if os.statvfs(target).f_flag & os.ST_RDONLY:
+                    return False
+            except OSError:
+                return False
+        return True
+
     @app.get("/emergency/upload", response_class=HTMLResponse, include_in_schema=False)
     def emergency_upload_page() -> HTMLResponse:
+        can_upload = _is_custom_upload_writable()
+        ai_nav = "" if cfg.llm_mode == "none" else '<a href="/">Grounded AI Chat</a>'
+        if not can_upload:
+            ro_html = f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Upload Disabled (Read-Only Mode) — Stormlamp</title>
+  <style>
+    body {{
+      font-family: system-ui, -apple-system, sans-serif;
+      max-width: 820px; margin: 0 auto; padding: 1rem; color: #111827; line-height: 1.5;
+    }}
+    header {{ border-bottom: 4px solid #0f172a; padding-bottom: 0.75rem; margin-bottom: 1rem; }}
+    h1 {{ margin: 0 0 0.3rem; font-size: 1.4rem; }}
+    .navlinks {{ display: flex; gap: 0.8rem; flex-wrap: wrap; font-size: 0.92rem; }}
+    .notice {{
+      background: #fef3c7; border: 2px solid #d97706; border-radius: 8px;
+      padding: 1rem 1.1rem; margin: 1rem 0; color: #78350f;
+    }}
+    .cli-box {{
+      background: #f1f5f9; border: 1px solid #cbd5e1; border-radius: 8px;
+      padding: 0.85rem 1rem; margin-top: 1rem; font-size: 0.92rem;
+    }}
+    code {{ background: #e2e8f0; padding: 0.1rem 0.35rem; border-radius: 4px; }}
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Household &amp; Equipment Manuals (Read-Only Mode)</h1>
+    <nav class="navlinks">
+      <a href="/emergency">Emergency Search</a>
+      <a href="/emergency/manuals">All Indexed Manuals</a>
+      <a href="/emergency/binder">Printable Prep Cards</a>
+      {ai_nav}
+    </nav>
+  </header>
+  <div class="notice">
+    <strong>Browser uploads are disabled in read-only / Lite mode.</strong><br>
+    <code>$CORPUS_ROOT/pdfs/local_custom_pdfs/</code> is mounted strictly read-only for
+    maximum appliance hardening.
+  </div>
+  <div class="cli-box">
+    <strong>Add manuals from the host CLI instead:</strong><br>
+    <code>./stormlamp add-doc ./inverter-manual.pdf</code><br>
+    <code>./stormlamp ingest</code>
+  </div>
+</body>
+</html>"""
+            return HTMLResponse(content=ro_html)
         needs_key = bool(cfg.tool_server_api_key)
         key_input_html = (
             '<label style="display:block;margin:0.75rem 0;">'
@@ -3212,7 +3293,7 @@ def create_app(
       <a href="/emergency">Emergency Search</a>
       <a href="/emergency/manuals">All Indexed Manuals</a>
       <a href="/emergency/binder">Printable Prep Cards</a>
-      <a href="/">Grounded AI Chat</a>
+      {ai_nav}
     </nav>
   </header>
   <p>
@@ -3313,6 +3394,17 @@ def create_app(
                     content={"detail": "Valid TOOL_SERVER_API_KEY required to upload manuals"},
                 )
 
+        if not _is_custom_upload_writable():
+            return JSONResponse(
+                status_code=403,
+                content={
+                    "detail": (
+                        "Uploads are disabled in read-only / Lite mode. Copy manuals into "
+                        "$CORPUS_ROOT/pdfs/local_custom_pdfs/ on the host and run './stormlamp ingest'."
+                    )
+                },
+            )
+
         raw_fname_hdr = (request.headers.get("x-filename") or "").strip()
         filename = urllib.parse.unquote(raw_fname_hdr).strip()
         if not filename:
@@ -3346,8 +3438,9 @@ def create_app(
         except (ValueError, VerificationError) as exc:
             return JSONResponse(status_code=400, content={"detail": str(exc)})
         except OSError as exc:
+            is_ro = exc.errno in {errno.EROFS, errno.EACCES, errno.EPERM}
             return JSONResponse(
-                status_code=500,
+                status_code=403 if is_ro else 500,
                 content={"detail": f"local_custom_pdfs is not writable ({exc})"},
             )
 

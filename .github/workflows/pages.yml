@@ -1,0 +1,48 @@
+name: Deploy 0-Watt Printable Binder to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "binder/cards.toml"
+      - "binder/golden-minute-binder.html"
+      - "src/stormlamp/binder.py"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build-and-deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Package standalone 0-watt printable binder
+        run: |
+          mkdir -p _site
+          cp binder/golden-minute-binder.html _site/index.html
+          touch _site/.nojekyll
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

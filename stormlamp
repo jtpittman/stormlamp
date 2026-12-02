@@ -64,21 +64,45 @@ resolve_host_path() {
   fi
 }
 
+generate_secret_hex() {
+  if command -v openssl >/dev/null 2>&1; then
+    openssl rand -hex 32
+  elif [[ -r /dev/urandom ]]; then
+    od -An -N32 -tx1 /dev/urandom | tr -d ' \n'
+  fi
+}
+
 ensure_dotenv_and_dirs() {
+  local created_env=0
   if [[ ! -f "$ENV_FILE" && -f "${REPO_DIR}/.env.example" ]]; then
     cp "${REPO_DIR}/.env.example" "$ENV_FILE"
-    local rand_hex=""
-    if command -v openssl >/dev/null 2>&1; then
-      rand_hex="$(openssl rand -hex 32)"
-    elif [[ -r /dev/urandom ]]; then
-      rand_hex="$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')"
+    created_env=1
+  fi
+
+  if [[ -f "$ENV_FILE" ]]; then
+    local cur_key=""
+    cur_key="$(read_env_var WEBUI_SECRET_KEY "")"
+    if [[ -z "$cur_key" || "$cur_key" == "change-me" || "$cur_key" == "replace-with-local-random-32byte-hex-before-compose-up" ]]; then
+      local rand_hex=""
+      rand_hex="$(generate_secret_hex)"
+      if [[ -n "$rand_hex" ]]; then
+        local tmp_env="${ENV_FILE}.tmp.$$"
+        if grep -Eq '^[[:space:]]*(export[[:space:]]+)?WEBUI_SECRET_KEY=' "$ENV_FILE"; then
+          sed -E "s|^([[:space:]]*(export[[:space:]]+)?WEBUI_SECRET_KEY=).*|\1${rand_hex}|" "$ENV_FILE" > "$tmp_env"
+        else
+          cat "$ENV_FILE" > "$tmp_env"
+          printf '\nWEBUI_SECRET_KEY=%s\n' "$rand_hex" >> "$tmp_env"
+        fi
+        mv "$tmp_env" "$ENV_FILE"
+        if [[ "$created_env" -eq 1 ]]; then
+          printf 'Created %s with a fresh WEBUI_SECRET_KEY.\n' "$ENV_FILE" >&2
+        else
+          printf 'Replaced placeholder WEBUI_SECRET_KEY in %s with a fresh random secret.\n' "$ENV_FILE" >&2
+        fi
+      fi
+    elif [[ "$created_env" -eq 1 ]]; then
+      printf 'Created %s.\n' "$ENV_FILE" >&2
     fi
-    if [[ -n "$rand_hex" ]]; then
-      local tmp_env="${ENV_FILE}.tmp.$$"
-      sed "s|WEBUI_SECRET_KEY=replace-with-local-random-32byte-hex-before-compose-up|WEBUI_SECRET_KEY=${rand_hex}|" "$ENV_FILE" > "$tmp_env"
-      mv "$tmp_env" "$ENV_FILE"
-    fi
-    printf 'Created %s with a fresh WEBUI_SECRET_KEY.\n' "$ENV_FILE" >&2
   fi
 
   local c_root m_root

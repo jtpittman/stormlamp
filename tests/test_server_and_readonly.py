@@ -1480,3 +1480,107 @@ def test_binder_zero_drift_custom_cards_and_drag_drop_upload(
         json={"query": "145V open-circuit voltage"},
     ).json()
     assert s_hit["tier1_hits"][0]["doc_id"] == "custom-solar-voc-guide"
+
+    # Read-only custom dir (e.g., Lite static mode) renders notice on GET and returns 403 on POST
+    custom_dir = sample_clinical_corpus / "pdfs" / "local_custom_pdfs"
+    custom_dir.chmod(0o555)
+    try:
+        ro_get = tc.get("/emergency/upload")
+        assert ro_get.status_code == 200
+        assert "Read-Only Mode" in ro_get.text
+        assert 'id="dropzone"' not in ro_get.text
+
+        ro_post = tc.post(
+            "/emergency/upload",
+            headers={
+                "X-Stormlamp-Upload": "1",
+                "X-Filename": "blocked.md",
+                "Authorization": "Bearer secret-upload-passcode",
+            },
+            content=b"# blocked\n",
+        )
+        assert ro_post.status_code == 403
+        assert "read-only" in ro_post.json()["detail"].lower()
+    finally:
+        custom_dir.chmod(0o755)
+
+
+def test_final_step_synthesis_nudge_and_stray_tool_call_stripping(
+    sample_clinical_corpus: Path,
+) -> None:
+    from stormlamp.llm_client import (
+        FINAL_SYNTHESIS_NUDGE,
+        ClinicalLLMClient,
+        strip_stray_tool_call_tags,
+    )
+    from stormlamp.manifest import load_golden_minute_cards
+    from stormlamp.search import HybridCorpusSearcher
+    from stormlamp.zim_search import ZimCorpusManager
+
+    assert (
+        strip_stray_tool_call_tags(
+            "<tool_call><function=read_manual_page><parameter=doc_id>x</parameter></function></tool_call>\n"
+            "Final pressure is 12 PSI."
+        )
+        == "Final pressure is 12 PSI."
+    )
+
+    embedder = HashedClinicalEmbedder()
+    manifest = load_manifest(repo_root() / "manifest.toml")
+    ingest_corpus(
+        manifest, sample_clinical_corpus, embedder=embedder, parser_backend="poppler-xml", dpi=150
+    )
+    cfg = load_settings(
+        overrides={
+            "CORPUS_ROOT": str(sample_clinical_corpus),
+            "OPENAI_BASE_URL": "http://127.0.0.1:11434/v1",
+            "OPENAI_MODEL": "Qwen3.8-27B",
+            "MAX_AGENT_STEPS": "1",
+        }
+    )
+
+    seen_payloads: list[dict[str, Any]] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        if req.url.path.endswith("/models"):
+            return httpx.Response(200, json={"data": [{"id": "Qwen3.8-27B"}]})
+        body = json.loads(req.content.decode("utf-8"))
+        seen_payloads.append(body)
+        if body.get("tools"):
+            sse = (
+                'data: {"model":"Qwen3.8-27B","choices":[{"delta":{"tool_calls":'
+                '[{"index":0,"id":"c1","type":"function","function":{"name":"search_library",'
+                '"arguments":"{\\"query\\":\\"amoxicillin\\"}"}}]},"finish_reason":null}]}\n\n'
+                'data: {"model":"Qwen3.8-27B","choices":[{"delta":{},"finish_reason":"tool_calls"}]}\n\n'
+                "data: [DONE]\n\n"
+            )
+            return httpx.Response(200, text=sse, headers={"content-type": "text/event-stream"})
+        # Final step (tools closed)
+        sse = (
+            'data: {"model":"Qwen3.8-27B","choices":[{"delta":{"content":'
+            '"<tool_call><function=search_library></function></tool_call>Use 12 PSI at 3000 ft."},'
+            '"finish_reason":null}]}\n\n'
+            'data: {"model":"Qwen3.8-27B","choices":[{"delta":{},"finish_reason":"stop"}]}\n\n'
+            "data: [DONE]\n\n"
+        )
+        return httpx.Response(200, text=sse, headers={"content-type": "text/event-stream"})
+
+    client = ClinicalLLMClient(
+        cfg, http_client=httpx.Client(transport=httpx.MockTransport(handler))
+    )
+    ans = client.answer_grounded_query(
+        "Pressure canning altitude?",
+        searcher=HybridCorpusSearcher(
+            cfg.index_db_path, embedder=embedder, public_base_url=cfg.public_base_url
+        ),
+        cards=load_golden_minute_cards(cfg.binder_dir / "cards.toml"),
+        zim_manager=ZimCorpusManager(cfg.zims_dir, public_base_url=cfg.public_base_url),
+    )
+    assert len(seen_payloads) == 2
+    assert "tools" not in seen_payloads[1]
+    assert seen_payloads[1]["messages"][-1] == {
+        "role": "user",
+        "content": FINAL_SYNTHESIS_NUDGE,
+    }
+    assert "<tool_call>" not in ans.answer
+    assert "Use 12 PSI at 3000 ft." in ans.answer

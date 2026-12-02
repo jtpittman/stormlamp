@@ -6,7 +6,9 @@ import hashlib
 import os
 import re
 import shutil
+import sys
 import tarfile
+import time
 import urllib.parse
 import zipfile
 from dataclasses import dataclass
@@ -209,6 +211,69 @@ def _resolve_kiwix_rotated_url(client: httpx.Client, url: str) -> str | None:
     return f"{dir_url}{candidates[-1]}"
 
 
+def _download_https_with_retries(
+    client: httpx.Client,
+    url: str,
+    part_path: Path,
+    *,
+    doc_id: str,
+    trust_first_use: bool,
+    expected_sha: str,
+    max_attempts: int = 3,
+) -> tuple[str, int]:
+    """Stream an HTTPS artifact to `part_path` with retries on transient mid-stream disconnects."""
+    target_url = url
+    last_exc: Exception | None = None
+    for attempt in range(1, max(1, max_attempts) + 1):
+        digest = hashlib.sha256()
+        total_bytes = 0
+        try:
+            sys.stderr.write(f"[stormlamp fetch] {doc_id} (attempt {attempt}/{max_attempts})...\n")
+            sys.stderr.flush()
+            with client.stream("GET", target_url) as resp:
+                if resp.status_code == 404 and trust_first_use and not expected_sha:
+                    rotated = _resolve_kiwix_rotated_url(client, target_url)
+                    if rotated and rotated != target_url:
+                        target_url = rotated
+                        continue
+                if resp.status_code in {429, 500, 502, 503, 504} and attempt < max_attempts:
+                    raise httpx.HTTPStatusError(
+                        f"Transient HTTP {resp.status_code} for {doc_id}",
+                        request=resp.request,
+                        response=resp,
+                    )
+                resp.raise_for_status()
+                with part_path.open("wb") as out_fh:
+                    for chunk in resp.iter_bytes(chunk_size=STREAM_CHUNK_BYTES):
+                        if not chunk:
+                            continue
+                        digest.update(chunk)
+                        out_fh.write(chunk)
+                        total_bytes += len(chunk)
+            mb = total_bytes / (1024 * 1024)
+            sys.stderr.write(f"[stormlamp fetch] {doc_id}: ok ({mb:.2f} MiB)\n")
+            sys.stderr.flush()
+            return digest.hexdigest(), total_bytes
+        except (httpx.TransportError, httpx.HTTPStatusError) as exc:
+            last_exc = exc
+            part_path.unlink(missing_ok=True)
+            is_retryable_status = isinstance(exc, httpx.HTTPStatusError) and (
+                exc.response is not None and exc.response.status_code in {429, 500, 502, 503, 504}
+            )
+            if attempt >= max_attempts or (
+                isinstance(exc, httpx.HTTPStatusError) and not is_retryable_status
+            ):
+                raise
+            delay = min(1.5 * attempt, 5.0)
+            sys.stderr.write(
+                f"[stormlamp fetch] {doc_id}: transient error ({exc}); retrying in {delay:.1f}s...\n"
+            )
+            sys.stderr.flush()
+            time.sleep(delay)
+    assert last_exc is not None
+    raise last_exc
+
+
 def fetch_packs(
     manifest: CorpusManifest,
     corpus_root: Path,
@@ -306,6 +371,7 @@ def fetch_packs(
 
                 part_path = dest.with_name(f".{dest.name}.part.{os.getpid()}")
                 digest = hashlib.sha256()
+                actual_sha = ""
                 total_bytes = 0
 
                 try:
@@ -339,31 +405,14 @@ def fetch_packs(
                                     out_fh.write(chunk)
                                     total_bytes += len(chunk)
                         elif parsed.scheme == "https":
-                            target_url = art.url
-                            with client.stream("GET", target_url) as resp:
-                                if resp.status_code == 404 and trust_first_use and not expected_sha:
-                                    rotated = _resolve_kiwix_rotated_url(client, target_url)
-                                    if rotated and rotated != target_url:
-                                        target_url = rotated
-                                if target_url == art.url:
-                                    resp.raise_for_status()
-                                    with part_path.open("wb") as out_fh:
-                                        for chunk in resp.iter_bytes(chunk_size=STREAM_CHUNK_BYTES):
-                                            if not chunk:
-                                                continue
-                                            digest.update(chunk)
-                                            out_fh.write(chunk)
-                                            total_bytes += len(chunk)
-                            if target_url != art.url:
-                                with client.stream("GET", target_url) as resp2:
-                                    resp2.raise_for_status()
-                                    with part_path.open("wb") as out_fh:
-                                        for chunk in resp2.iter_bytes(chunk_size=STREAM_CHUNK_BYTES):
-                                            if not chunk:
-                                                continue
-                                            digest.update(chunk)
-                                            out_fh.write(chunk)
-                                            total_bytes += len(chunk)
+                            actual_sha, total_bytes = _download_https_with_retries(
+                                client,
+                                art.url,
+                                part_path,
+                                doc_id=art.doc_id,
+                                trust_first_use=trust_first_use,
+                                expected_sha=expected_sha,
+                            )
                         else:
                             raise VerificationError(
                                 f"Insecure or unsupported URL scheme {parsed.scheme!r} for {art.doc_id}; "
@@ -371,7 +420,8 @@ def fetch_packs(
                             )
 
                     verify_magic_header(part_path, art.filename)
-                    actual_sha = digest.hexdigest()
+                    if not actual_sha:
+                        actual_sha = digest.hexdigest()
                     if expected_sha and actual_sha != expected_sha:
                         raise VerificationError(
                             f"SHA-256 mismatch for {art.doc_id}: expected {expected_sha}, got {actual_sha}"

@@ -153,6 +153,7 @@ services:
       - /bin/sh
       - -ec
       - |
+        trap 'exit 0' TERM INT
         warned=0
         while :; do
           set --
@@ -168,7 +169,8 @@ services:
             printf 'stormlamp kiwix-serve: no .zim archives present in /corpus/zims yet; waiting cleanly.\n' >&2
             warned=1
           fi
-          sleep 5
+          sleep 5 &
+          wait $$! || true
         done
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=32m
@@ -217,7 +219,7 @@ services:
           fi
         fi
         if [ -f start.sh ]; then
-          if [ -z "$${WEBUI_SECRET_KEY:-}" ] || [ "$${WEBUI_SECRET_KEY}" = "change-me" ]; then
+          if [ -z "$${WEBUI_SECRET_KEY:-}" ] || [ "$${WEBUI_SECRET_KEY}" = "change-me" ] || [ "$${WEBUI_SECRET_KEY}" = "replace-with-local-random-32byte-hex-before-compose-up" ]; then
             printf 'ERROR: set a strong random WEBUI_SECRET_KEY in .env before starting open-webui\n' >&2
             exit 1
           fi

@@ -30,7 +30,6 @@
 | `tier1_obstetrics_midwifery` | `msf-eonc` | Médecins Sans Frontières — *Essential Obstetric and Newborn Care* | Free personal/humanitarian download | Obstetric maneuvers, PPH algorithms, eclampsia `MgSO4` tables, maternal sepsis. |
 | `tier1_obstetrics_midwifery` | `hesperian-midwives` | Hesperian Health Guides — *A Book for Midwives* | Hesperian Open Copyright (Non-Commercial) | Step-by-step anatomical hand-position drawings for lay/austere attendants. |
 | `tier1_obstetrics_midwifery` | `hesperian-wwhnd` | Hesperian Health Guides — *Where Women Have No Doctor* | Hesperian Open Copyright (Non-Commercial) | Pregnancy danger signs, postpartum care, mastitis/infection management. |
-| `tier1_obstetrics_midwifery` | `aap-who-hbb-2e` | AAP / WHO — *Helping Babies Breathe (2nd Ed.)* | Free educational/clinical use | Illustrated 60-second neonatal resuscitation flowchart & ventilation checks. |
 | `tier1_obstetrics_midwifery` | `dod-sof-medical-obgyn` | US DoD — *Special Operations Forces Medical Handbook* | US Gov Public Domain | Written specifically for isolated medical personnel unable to evacuate patients (emergency OB/GYN, neonatal, trauma). |
 | `tier1_obstetrics_midwifery` | `who-impac-pregnancy` | WHO — *Managing Complications in Pregnancy and Childbirth (2nd Ed.)* | CC BY-NC-SA 3.0 IGO | Comprehensive hospital-level emergency obstetric management tables. |
 | `tier1_prolonged_casualty_trauma` | `jts-pcc-cpg-91` | US DoD Joint Trauma System — *Prolonged Casualty Care (CPG ID: 91)* | US Gov Public Domain | Care beyond hour 2 when EMS will not come: airway, shock, nursing, tourniquet conversion. |
@@ -47,6 +46,9 @@
 | `tier1_water_food_canning_comms` | `fema-food-water-emergency` | FEMA — *Food and Water in an Emergency* | US Gov Public Domain | Outage refrigerator/freezer hold times and household water storage. |
 | `tier1_water_food_canning_comms` | `epa-emergency-water` | US EPA — *Emergency Disinfection of Drinking Water* | US Gov Public Domain | `5%–6%` vs `8.25%` sodium hypochlorite bleach drop tables & boiling altitudes. |
 | `tier1_water_food_canning_comms` | `dhs-nifog` | DHS CISA — *National Interoperability Field Operations Guide* | US Gov Public Domain | Nationwide VHF/UHF/HF emergency interoperability channels & CTCSS tones. |
+
+> [!NOTE]
+> **Optional Manual Browser Download (`aap-who-hbb-2e`):** AAP's *Helping Babies Breathe (2nd Ed.)* PDF on `aap.org` is gated behind a Cloudflare browser challenge and is intentionally excluded from automated `stormlamp fetch`. Stormlamp's built-in 0-watt `OB2` Golden Minute card plus `msf-eonc` and `who-impac-pregnancy` already cover 60-second newborn resuscitation; if you also want the illustrated AAP provider guide offline, download it directly in a browser from AAP and drop it into `$CORPUS_ROOT/pdfs/local_custom_pdfs/`, then run `./stormlamp ingest`.
 
 ---
 

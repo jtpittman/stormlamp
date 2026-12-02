@@ -1,6 +1,11 @@
 # Stormlamp
 
+[![CI](https://github.com/jtpittman/stormlamp/actions/workflows/ci.yml/badge.svg)](https://github.com/jtpittman/stormlamp/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
 **Self-hosted emergency medical manuals, zero-CDN offline vector maps, Kiwix encyclopedias, printable 0-watt prep cards, and resilient AI — built to keep working when power, cell towers, and the internet go dark.**
+
+> **Print your 0-watt emergency cards right now (zero install):** Open [`binder/golden-minute-binder.html`](binder/golden-minute-binder.html) locally or via the [live printable card builder](https://jtpittman.github.io/stormlamp/) — pick your household preset, pre-fill local emergency numbers/shutoffs in your browser (nothing leaves your device), and print.
 
 Stormlamp scales gracefully across whatever hardware and connectivity you have left:
 
@@ -8,6 +13,16 @@ Stormlamp scales gracefully across whatever hardware and connectivity you have l
 
 > [!WARNING]
 > **Life-Safety & AI Hallucination Notice:** *Every* AI model—from a 4B laptop model to a frontier cloud model—can misread tables or hallucinate dangerous medical, electrical, or food-safety instructions. Never treat AI prose as a standalone source of truth. Whenever Stormlamp searches your library, it attaches a deterministic **`Sources & Original Manual Pages`** drawer linking to the exact 200-DPI manual page scan (`/emergency/reader/<doc>/<page>`). Always verify dosages, units, pressures, and wiring directly on the original manual page—or set `LLM_MODE=navigator` / `LLM_MODE=none` to return verbatim manual pages with zero AI-generated prose.
+
+---
+
+## Screenshots
+
+| Zero-CDN Offline Vector Maps (`/maps`) | 0-Watt Printable Prep Cards (`/emergency/binder`) |
+| :---: | :---: |
+| ![Stormlamp Offline Vector Maps](docs/screenshots/offline-maps.png) | ![Stormlamp Printable Prep Cards](docs/screenshots/binder-builder.png) |
+| **Plain-HTTP Emergency Search Portal (`:8081/emergency`)** | **Mobile-Safe Exact Page Reader (`/emergency/reader`)** |
+| ![Stormlamp Emergency Search Portal](docs/screenshots/emergency-portal.png) | ![Stormlamp Exact Manual Page Reader](docs/screenshots/page-reader.png) |
 
 ---
 
