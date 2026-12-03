@@ -43,12 +43,12 @@ spec = "<=0.2 micron absolute, backflushable, standard bottle threads"
 
 [[items.components.picks]]
 id = "sawyer-squeeze-direct"
-label = "Sawyer Squeeze Water Filtration System (SP129)"
+label = "Sawyer Squeeze Water Filter System (SP129)"
 merchant = "manufacturer"
 merchant_label = "Sawyer Direct"
-url = "https://www.sawyer.com/product/squeeze-water-filtration-system"
+url = "https://www.sawyer.com/product/squeeze-water-filter-system"
 evidence = "spec-only"
-last_verified = "2026-11-15"
+last_verified = "2026-12-03"
 rationale = "0.1 micron absolute hollow-fiber membrane, backflushable, screws onto standard 28 mm bottles; direct manufacturer supply preserves factory seal and lot traceability."
 
 [[items.components.picks]]
@@ -58,7 +58,7 @@ merchant = "rei"
 merchant_label = "REI (Authorized Dealer)"
 url = "https://www.rei.com/product/103050/sawyer-squeeze-water-filter-system"
 evidence = "spec-only"
-last_verified = "2026-11-15"
+last_verified = "2026-12-03"
 rationale = "Authorized outdoor distributor alternative with direct manufacturer supply chain and in-store pickup option."
 
 [[items.components]]
@@ -95,7 +95,7 @@ merchant = "rei"
 merchant_label = "REI"
 url = "https://www.rei.com/product/618168/reliance-aqua-tainer-7-gal"
 evidence = "spec-only"
-last_verified = "2026-11-15"
+last_verified = "2026-12-03"
 rationale = "Sturdy BPA-free HDPE #2 container with hideaway spigot; inspect spigot washer and test-fill in a tub before long-term storage."
 
 [[items.components.picks]]
@@ -105,7 +105,7 @@ merchant = "amazon"
 merchant_label = "Amazon"
 url = "https://www.amazon.com/dp/B001QC31G6"
 evidence = "spec-only"
-last_verified = "2026-11-15"
+last_verified = "2026-12-03"
 rationale = "Widely available 7-gallon rigid container; sanitize with dilute bleach before filling and rotate water every 6 months."
 
 [[items.components]]
@@ -141,9 +141,9 @@ id = "3m-aura-9205-zoro"
 label = "3M Aura 9205+ N95 Particulate Respirator (Box of 20)"
 merchant = "zoro"
 merchant_label = "Zoro (Authorized 3M Industrial)"
-url = "https://www.zoro.com/3m-disposable-respirator-n95-universal-white-pk20-9205/i/G004260858/"
+url = "https://www.zoro.com/3m-particulate-respirator-n95-aura-flat-fold-low-profile-3-panel-nose-clip-universal-pk-20-9205/i/G9907722/"
 evidence = "spec-only"
-last_verified = "2026-11-15"
+last_verified = "2026-12-03"
 rationale = "Tri-fold NIOSH TC-84A-8590 respirator with soft nose foam that seals reliably across most adult face shapes; authorized industrial supply chain."
 
 [[items.components.picks]]
@@ -153,7 +153,7 @@ merchant = "grainger"
 merchant_label = "Grainger (Authorized Industrial)"
 url = "https://www.grainger.com/product/3M-Disposable-Respirator-N95-4VT60"
 evidence = "spec-only"
-last_verified = "2026-11-15"
+last_verified = "2026-12-03"
 rationale = "Classic molded-cup NIOSH TC-84A-0007 N95 with braided straps; verifiable 3M Safe Guard lot codes via authorized industrial distribution."
 
 # ------------------------------------------------------------------------------
@@ -185,17 +185,17 @@ merchant = "north_american_rescue"
 merchant_label = "North American Rescue Direct"
 url = "https://www.narescue.com/combat-application-tourniquet-c-a-t.html"
 evidence = "spec-only"
-last_verified = "2026-11-15"
+last_verified = "2026-12-03"
 rationale = "Manufacturer-direct CoTCCC-recommended tourniquet with lot traceability and genuine composite windlass."
 
 [[items.components.picks]]
 id = "rescue-essentials-bleed-kit"
-label = "Rescue Essentials Stop the Bleed Basic Kit"
+label = "Rescue Essentials Stop the Bleed Kits"
 merchant = "rescue_essentials"
 merchant_label = "Rescue Essentials (Authorized Medical)"
-url = "https://www.rescue-essentials.com/stop-the-bleed-basic-kit/"
+url = "https://rescue-essentials.com/collections/stop-the-bleed"
 evidence = "spec-only"
-last_verified = "2026-11-15"
+last_verified = "2026-12-03"
 rationale = "Authorized medical supplier assembling factory-sealed CoTCCC tourniquets, compressed gauze, nitrile gloves, and trauma shears."
 
 [[items.components]]
@@ -227,22 +227,22 @@ spec = "Red LED mode, lockout switch, accepts AAA/AA or rechargeable pack"
 
 [[items.components.picks]]
 id = "bd-spot-400-rei"
-label = "Black Diamond Spot 400 Headlamp"
+label = "Black Diamond Spot 400-R Rechargeable Headlamp"
 merchant = "rei"
 merchant_label = "REI"
-url = "https://www.rei.com/product/202770/black-diamond-spot-400-headlamp"
+url = "https://www.rei.com/product/202760/black-diamond-spot-400-r-rechargeable-headlamp"
 evidence = "spec-only"
-last_verified = "2026-11-15"
-rationale = "Dedicated red-light mode, digital lockout to prevent accidental drain in storage, IPX8 waterproof, runs on 3x AAA or rechargeable BD 1500 pack."
+last_verified = "2026-12-03"
+rationale = "Dedicated red-light mode, digital lockout to prevent accidental drain in storage, IP67 waterproof, USB rechargeable."
 
 [[items.components.picks]]
 id = "petzl-actik-core-amazon"
 label = "Petzl Actik Core Hybrid Headlamp"
 merchant = "amazon"
 merchant_label = "Amazon"
-url = "https://www.amazon.com/dp/B0B2J8N5W3"
+url = "https://www.amazon.com/dp/B0FHKTNR6T"
 evidence = "spec-only"
-last_verified = "2026-11-15"
+last_verified = "2026-12-03"
 rationale = "Simple single-button interface with red light mode; runs on included USB rechargeable Core battery or 3x AAA cells when grid power stays out."
 
 # ------------------------------------------------------------------------------
@@ -274,18 +274,18 @@ merchant = "manufacturer"
 merchant_label = "Anker Direct"
 url = "https://www.anker.com/collections/power-banks"
 evidence = "spec-only"
-last_verified = "2026-11-15"
+last_verified = "2026-12-03"
 rationale = "Manufacturer-direct supply with serial-number warranty and recall lookup; pick a UL-listed 10k-20k mAh USB-C PD model with >=20 W input/output."
 
 [[items.components.picks]]
-id = "nitecore-nb10000-bh"
+id = "nitecore-nb10000-direct"
 label = "Nitecore NB10000 Gen 3 Ultra-Light Power Bank"
-merchant = "bh_photo"
-merchant_label = "B&H Photo (Authorized Dealer)"
-url = "https://www.bhphotovideo.com/c/product/1835664-REG/nitecore_nb10000_gen3_10000mah_carbon_fiber_power.html"
+merchant = "manufacturer"
+merchant_label = "Nitecore US Direct"
+url = "https://www.nitecore.us/product/nb10000gen3"
 evidence = "spec-only"
-last_verified = "2026-11-15"
-rationale = "IPX5 weather-resistant 10,000 mAh pack with dual USB-C ports and low-current mode for headlamps/radios, from an authorized electronics dealer."
+last_verified = "2026-12-03"
+rationale = "IPX5 weather-resistant 10,000 mAh pack with dual USB-C ports and low-current mode for headlamps/radios, directly from Nitecore US."
 
 # ------------------------------------------------------------------------------
 
@@ -313,9 +313,9 @@ id = "midland-wr120b-direct"
 label = "Midland WR120B NOAA Weather Alert Radio (SAME)"
 merchant = "manufacturer"
 merchant_label = "Midland Direct"
-url = "https://midlandusa.com/products/wr-120-noaa-weather-alert-all-hazard-radio"
+url = "https://midlandusa.com/products/wr120-noaa-weather-and-emergency-alert-radio"
 evidence = "spec-only"
-last_verified = "2026-11-15"
+last_verified = "2026-12-03"
 rationale = "Dependable desktop SAME weather alert radio with AC power + 3x AA battery backup; program your county FIPS code now."
 
 [[items.components.picks]]
@@ -325,7 +325,7 @@ merchant = "amazon"
 merchant_label = "Amazon"
 url = "https://www.amazon.com/dp/B00176T9OY"
 evidence = "spec-only"
-last_verified = "2026-11-15"
+last_verified = "2026-12-03"
 rationale = "Widely stocked SAME weather alert radio; keep a dedicated pack of fresh AA cells stored beside the unit."
 
 # ------------------------------------------------------------------------------
@@ -352,12 +352,12 @@ spec = "UL 2034 listed, digital ppm readout, battery operation during grid loss"
 
 [[items.components.picks]]
 id = "kidde-co-digital-hd"
-label = "Kidde 10-Year Battery Carbon Monoxide Detector with Digital Display"
+label = "Kidde 10-Year Battery Carbon Monoxide Detector with Digital Display (COBD10)"
 merchant = "home_depot"
 merchant_label = "The Home Depot (Authorized)"
-url = "https://www.homedepot.com/p/Kidde-10-Year-Worry-Free-Battery-Operated-Carbon-Monoxide-Detector-with-Digital-Display-21032245/326040566"
+url = "https://www.homedepot.com/p/Kidde-10-Year-Battery-Carbon-Monoxide-Detector-with-Digital-Backlit-Display-LED-Status-Indicators-COBD10-21033776/340574691"
 evidence = "spec-only"
-last_verified = "2026-11-15"
+last_verified = "2026-12-03"
 rationale = "UL 2034 listed with digital ppm display and sealed 10-year battery backup; check manufacture date stamp on arrival."
 
 [[items.components.picks]]
@@ -365,9 +365,9 @@ id = "first-alert-co-direct"
 label = "First Alert UL 2034 Battery Carbon Monoxide Alarms"
 merchant = "manufacturer"
 merchant_label = "First Alert Direct"
-url = "https://www.firstalert.com/us/en/products/alarms/carbon-monoxide-alarms/"
+url = "https://www.firstalert.com/collections/carbon-monoxide-alarms"
 evidence = "spec-only"
-last_verified = "2026-11-15"
+last_verified = "2026-12-03"
 rationale = "Manufacturer-direct UL 2034 electrochemical CO alarms with clear end-of-life alerts."
 
 # ------------------------------------------------------------------------------
@@ -409,18 +409,18 @@ merchant = "manufacturer"
 merchant_label = "EcoFlow Direct"
 url = "https://us.ecoflow.com/collections/delta-series"
 evidence = "spec-only"
-last_verified = "2026-11-15"
+last_verified = "2026-12-03"
 rationale = "1 kWh LiFePO4 class with fast wall/generator recharge, 100 W USB-C DC ports (avoids AC inverter idle loss on small Stormlamp hosts), and XT60 solar input."
 
 [[items.components.picks]]
 id = "anker-solix-c1000-direct"
-label = "Anker SOLIX C1000 (1,056 Wh LiFePO4)"
+label = "Anker SOLIX C1000 Gen 2 (1,024 Wh LiFePO4)"
 merchant = "manufacturer"
 merchant_label = "Anker SOLIX Direct"
-url = "https://www.anker.com/anker-solix/c1000-pps"
+url = "https://www.ankersolix.com/products/c1000-gen2"
 evidence = "spec-only"
-last_verified = "2026-11-15"
-rationale = "UL 2743 listed 1,056 Wh LiFePO4 station with fast AC recharge; verify firmware and switch AC output OFF when using DC/USB-C only."
+last_verified = "2026-12-03"
+rationale = "UL 2743 listed 1,024 Wh LiFePO4 station with ~10 ms UPS switchover and fast AC recharge; verify firmware and switch AC output OFF when using DC/USB-C only."
 
 [[items.components]]
 id = "solar_panel"
@@ -432,9 +432,9 @@ id = "renogy-folding-solar-direct"
 label = "Renogy Portable Folding Solar Panels (100W-200W, MC4)"
 merchant = "manufacturer"
 merchant_label = "Renogy Direct"
-url = "https://www.renogy.com/portable-solar-panels/"
+url = "https://www.renogy.com/collections/portable-solar-panels"
 evidence = "spec-only"
-last_verified = "2026-11-15"
+last_verified = "2026-12-03"
 rationale = "Standard MC4 connectors work across battery station brands with an MC4-to-XT60/XT60i adapter; verify cold-weather Voc before connecting in series."
 
 # ------------------------------------------------------------------------------
@@ -465,8 +465,18 @@ merchant = "amazon"
 merchant_label = "Amazon"
 url = "https://www.amazon.com/dp/B07VVK39F7"
 evidence = "spec-only"
-last_verified = "2026-11-15"
+last_verified = "2026-12-03"
 rationale = "No ionizer, quiet low-wattage operation (~7-35 W depending on speed) that pairs well with a battery station; stock spare genuine filters."
+
+[[items.components.picks]]
+id = "levoit-core-300-direct"
+label = "Levoit Core 300-P True HEPA Air Purifier"
+merchant = "manufacturer"
+merchant_label = "Levoit Direct"
+url = "https://levoit.com/products/core300-p-air-purifier"
+evidence = "spec-only"
+last_verified = "2026-12-03"
+rationale = "Manufacturer-direct listing with verified genuine replacement filter SKUs."
 
 [[items.components]]
 id = "corsi_rosenthal"
@@ -502,7 +512,7 @@ merchant = "rei"
 merchant_label = "REI"
 url = "https://www.rei.com/product/217592/rei-co-op-trailmade-20-sleeping-bag"
 evidence = "spec-only"
-last_verified = "2026-11-15"
+last_verified = "2026-12-03"
 rationale = "ISO-tested temperature rating with forgiving synthetic fill; pair with an inexpensive closed-cell foam pad for unheated floors."
 
 [[items.components]]
@@ -554,7 +564,7 @@ merchant = "amazon"
 merchant_label = "Amazon"
 url = "https://www.amazon.com/dp/B0BVFS94J5"
 evidence = "spec-only"
-last_verified = "2026-11-15"
+last_verified = "2026-12-03"
 rationale = "Low ~6-8 W wall idle, 12V DC input, full x86_64 Docker compatibility, and enough CPU headroom for BGE-M3 embeddings and Kiwix ZIM serving."
 
 [[items.components]]
@@ -569,7 +579,7 @@ merchant = "adafruit"
 merchant_label = "Adafruit"
 url = "https://www.adafruit.com/product/5813"
 evidence = "spec-only"
-last_verified = "2026-11-15"
+last_verified = "2026-12-03"
 rationale = "Lowest idle draw (~3-4 W) with native linux/arm64 Stormlamp containers; add an active cooler and boot/store corpus on NVMe or USB SSD."
 
 # ------------------------------------------------------------------------------
@@ -606,7 +616,7 @@ merchant = "amazon"
 merchant_label = "Amazon"
 url = "https://www.amazon.com/dp/B09VLK9W3S"
 evidence = "spec-only"
-last_verified = "2026-11-15"
+last_verified = "2026-12-03"
 rationale = "IP65 dust/water resistant enclosure with low USB bus draw; holds the full ~170 GB corpus plus household manuals and regional PMTiles."
 
 [[items.components.picks]]
@@ -616,7 +626,7 @@ merchant = "bh_photo"
 merchant_label = "B&H Photo"
 url = "https://www.bhphotovideo.com/c/product/1700807-REG/samsung_mu_pe1t0s_am_1tb_t7_shield_portable.html"
 evidence = "spec-only"
-last_verified = "2026-11-15"
+last_verified = "2026-12-03"
 rationale = "Authorized storage dealer alternative for the same 1 TB rugged USB-C SSD."
 
 # ------------------------------------------------------------------------------
@@ -654,7 +664,7 @@ merchant = "apple"
 merchant_label = "Apple Direct"
 url = "https://www.apple.com/mac-mini/"
 evidence = "spec-only"
-last_verified = "2026-11-15"
+last_verified = "2026-12-03"
 rationale = "Very low ~5-7 W idle and ~40-65 W peak inference draw; configure >=24 GB unified memory if running 14B-27B local checkpoints."
 
 [[items.components.picks]]
@@ -664,7 +674,7 @@ merchant = "bh_photo"
 merchant_label = "B&H Photo"
 url = "https://www.bhphotovideo.com/c/buy/mac-mini/ci/15871"
 evidence = "spec-only"
-last_verified = "2026-11-15"
+last_verified = "2026-12-03"
 rationale = "Authorized Apple dealer stocking upgraded unified-memory configurations."
 
 # ------------------------------------------------------------------------------
@@ -701,7 +711,7 @@ merchant = "nvidia"
 merchant_label = "NVIDIA Direct"
 url = "https://www.nvidia.com/en-us/products/workstations/dgx-spark/"
 evidence = "spec-only"
-last_verified = "2026-11-15"
+last_verified = "2026-12-03"
 rationale = "128 GB unified memory in a compact desktop footprint for operators wanting large open-weight local models; keep powered down or idle-suspended during extended grid outages."
 
 [[items.components]]
@@ -740,10 +750,10 @@ spec = "LiFePO4, <10 ms UPS mode, 100 W USB-C + 12V DC outputs"
 
 [[items.components.picks]]
 id = "ecoflow-river3-plus-direct"
-label = "EcoFlow RIVER 3 Plus (286 Wh LiFePO4 UPS)"
+label = "EcoFlow RIVER Series (Compact LiFePO4 UPS)"
 merchant = "manufacturer"
 merchant_label = "EcoFlow Direct"
-url = "https://us.ecoflow.com/products/river-3-plus-portable-power-station"
+url = "https://us.ecoflow.com/collections/river-series"
 evidence = "spec-only"
-last_verified = "2026-11-15"
+last_verified = "2026-12-03"
 rationale = "Sub-10 ms UPS transfer, LiFePO4 longevity, and quiet low-load operation for keeping a mini-PC Library Host and LAN router online seamlessly."

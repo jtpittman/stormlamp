@@ -140,7 +140,9 @@ def test_self_hosted_rendered_pages_contain_zero_merchant_or_affiliate_urls(
     direct_pages = {
         "prep_direct": render_prep_planner_page(),
         "calc_direct": render_calculators_page(),
-        "binder_direct": render_interactive_binder_html(binder_mods, binder_cards),
+        "binder_direct": render_interactive_binder_html(
+            binder_mods, binder_cards, standalone=False
+        ),
     }
     for name, body in direct_pages.items():
         low = body.lower()

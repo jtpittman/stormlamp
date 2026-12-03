@@ -78,7 +78,7 @@ def _render_public_binder_html(repo_root: Path, *, base_path: str) -> str:
     raw_html = render_interactive_binder_html(modules, cards)
 
     public_hdr = render_public_header(
-        title="Stormlamp Zero-Watt Printable Prep Cards",
+        title="Printable Emergency Cards",
         subtitle=(
             "Pick the modules that fit your household, optionally pre-fill local numbers "
             "and shutoffs, and print on any monochrome printer."
