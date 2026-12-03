@@ -403,6 +403,7 @@ _CSS = (
     text-decoration: none;
   }
   .ref-link:hover { text-decoration: underline; }
+  .ref-note { color: var(--muted); font-size: 0.79rem; }
   .hidden { display: none !important; }
   .unit-pair {
     display: grid;
@@ -2407,34 +2408,58 @@ def render_calculators_page(
     *,
     static_site: bool = False,
     show_ai_chat: bool = True,
+    header_html: str | None = None,
+    reference_bars: dict[str, str] | None = None,
+    noscript_html: str | None = None,
+    extra_head_html: str = "",
+    footer_html: str | None = None,
 ) -> str:
     """Render the standalone, zero-CDN offline emergency calculators page."""
     docs = set(indexed_doc_ids) if indexed_doc_ids is not None else set()
-    refs = _build_reference_bars(docs, static_site=static_site)
-    site_hdr = render_site_header(
-        title="Emergency Calculators",
-        subtitle=(
-            "Offline water disinfection, oral rehydration, weight-based dosing, "
-            "pressure canning, battery runtime, and unit conversion."
-        ),
-        active="calc",
-        show_ai_chat=show_ai_chat,
-        nav_label="Emergency portal navigation",
-        static_site=static_site,
-        static_prefix="../",
+    refs = (
+        reference_bars
+        if reference_bars is not None
+        else _build_reference_bars(docs, static_site=static_site)
     )
-    noscript_links = (
+    site_hdr = (
+        header_html
+        if header_html is not None
+        else render_site_header(
+            title="Emergency Calculators",
+            subtitle=(
+                "Offline water disinfection, oral rehydration, weight-based dosing, "
+                "pressure canning, battery runtime, and unit conversion."
+            ),
+            active="calc",
+            show_ai_chat=show_ai_chat,
+            nav_label="Emergency portal navigation",
+            static_site=static_site,
+            static_prefix="../",
+        )
+    )
+    default_noscript_links = (
         '<a href="../">Printable Prep Cards</a>'
         if static_site
         else '<a href="/emergency/binder">Printable Prep Cards</a> and '
         '<a href="/emergency/manuals">All Emergency Manuals</a>'
     )
+    resolved_noscript = (
+        noscript_html
+        if noscript_html is not None
+        else f"Static reference tables remain available in {default_noscript_links}."
+    )
+    resolved_footer = (
+        footer_html
+        if footer_html is not None
+        else "Runs locally in your browser &middot; Works offline after load."
+    )
+    head_extra = f"\n  {extra_head_html}" if extra_head_html else ""
 
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1">{head_extra}
   <title>Emergency Calculators</title>
   <style>{_CSS}</style>
 </head>
@@ -2446,7 +2471,7 @@ def render_calculators_page(
   <noscript>
     <div class="callout-danger" role="alert">
       <strong>JavaScript is required for interactive calculators.</strong>
-      Static reference tables remain available in {noscript_links}.
+      {resolved_noscript}
     </div>
   </noscript>
 
@@ -2868,7 +2893,7 @@ def render_calculators_page(
   </main>
 
   <footer class="site-ftr">
-    Runs locally in your browser &middot; Works offline after load.
+    {resolved_footer}
   </footer>
 </div>
 

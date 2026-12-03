@@ -1,0 +1,543 @@
+"""Tests for Stormlamp public static site isolation, gear catalog linter, and affiliate invariants."""
+
+from __future__ import annotations
+
+import copy
+import datetime as dt
+import re
+import shutil
+import subprocess
+import sys
+import tomllib
+import zipfile
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from stormlamp.binder import render_interactive_binder_html
+from stormlamp.calc_ui import render_calculators_page
+from stormlamp.config import load_settings, repo_root
+from stormlamp.manifest import load_binder_modules_and_cards
+from stormlamp.prep_ui import render_prep_planner_page
+from stormlamp.server import create_app
+
+_SITE_DIR = repo_root() / "site"
+if str(_SITE_DIR) not in sys.path:
+    sys.path.insert(0, str(_SITE_DIR))
+
+from stormlamp_site.builder import build_public_site  # noqa: E402
+from stormlamp_site.catalog import (  # noqa: E402
+    AMAZON_ASSOCIATE_BOILERPLATE,
+    AffiliateConfig,
+    lint_catalog_file,
+    lint_raw_catalog_data,
+    load_gear_catalog,
+    resolve_catalog_for_surface,
+)
+from stormlamp_site.sources import SourceResolver  # noqa: E402
+from stormlamp_site.templates import compute_script_csp_hashes  # noqa: E402
+
+
+def _base_valid_raw_catalog() -> dict[str, object]:
+    return {
+        "schema_version": 1,
+        "max_verification_age_days": 180,
+        "items": [
+            {
+                "id": "radio",
+                "surfaces": ["prep", "gear"],
+                "prep_item_id": "radio",
+                "gear_section": "durable_prep",
+                "title": "NOAA Radio",
+                "risk_class": "standard",
+                "summary": "Battery NOAA alert radio.",
+                "specs": ["Receives all 7 NOAA channels", "AA battery bay"],
+                "components": [
+                    {
+                        "id": "noaa_radio",
+                        "name": "Weather Alert Radio",
+                        "spec": "SAME + AA backup",
+                        "picks": [
+                            {
+                                "id": "midland-amz",
+                                "label": "Midland WR120B",
+                                "merchant": "amazon",
+                                "merchant_label": "Amazon",
+                                "url": "https://www.amazon.com/dp/B00176T9OY",
+                                "evidence": "spec-only",
+                                "last_verified": "2026-11-15",
+                                "rationale": "Reliable SAME alert receiver.",
+                            }
+                        ],
+                    }
+                ],
+            },
+            {
+                "id": "n95_masks",
+                "surfaces": ["prep", "gear"],
+                "prep_item_id": "n95_masks",
+                "gear_section": "durable_prep",
+                "title": "NIOSH N95 Respirators",
+                "risk_class": "life_safety",
+                "summary": "NIOSH-approved particulate respirators.",
+                "chain_of_custody_note": (
+                    "Buy from authorized industrial distributors for verifiable NIOSH TC approval "
+                    "and manufacturer lot traceability."
+                ),
+                "specs": ["NIOSH TC-84A certified", "Dual headbands"],
+                "components": [
+                    {
+                        "id": "niosh_n95",
+                        "name": "NIOSH N95 Box",
+                        "spec": "TC-84A-8590",
+                        "picks": [
+                            {
+                                "id": "3m-aura-zoro",
+                                "label": "3M Aura 9205+",
+                                "merchant": "zoro",
+                                "merchant_label": "Zoro",
+                                "url": "https://www.zoro.com/3m-9205/i/G004260858/",
+                                "evidence": "tested",
+                                "last_verified": "2026-11-15",
+                                "rationale": "Verified seal and authorized industrial distributor.",
+                            }
+                        ],
+                    }
+                ],
+            },
+        ],
+    }
+
+
+def test_self_hosted_rendered_pages_contain_zero_merchant_or_affiliate_urls(
+    tmp_path: Path,
+) -> None:
+    """Self-hosted /emergency/prep, /emergency/calc, and /emergency/binder stay 100% link-free."""
+    cfg = load_settings(overrides={"CORPUS_ROOT": str(tmp_path / "corpus")})
+    app = create_app(cfg)
+    client = TestClient(app)
+
+    forbidden_tokens = (
+        "amazon.com",
+        "rei.com",
+        "zoro.com",
+        "grainger.com",
+        "narescue.com",
+        "homedepot.com",
+        "bhphotovideo.com",
+        "ecoflow.com",
+        "anker.com",
+        "rel=\"sponsored",
+        "amazon associate",
+        "earn a commission",
+        "tag=",
+        "gear_catalog.toml",
+    )
+
+    # Check both direct renderers and live FastAPI routes
+    binder_mods, binder_cards = load_binder_modules_and_cards(repo_root() / "binder")
+    direct_pages = {
+        "prep_direct": render_prep_planner_page(),
+        "calc_direct": render_calculators_page(),
+        "binder_direct": render_interactive_binder_html(binder_mods, binder_cards),
+    }
+    for name, body in direct_pages.items():
+        low = body.lower()
+        assert "https://" not in low, f"{name} leaked external https URL"
+        assert not re.search(r'href\s*=\s*["\']https?://', low), f"{name} leaked external href"
+        if name != "binder_direct":
+            assert "http://" not in low, f"{name} leaked external http URL"
+        for tok in forbidden_tokens:
+            assert tok not in low, f"{name} leaked forbidden merchant/affiliate token {tok!r}"
+
+    # Verify link-free buying specs ARE available on self-hosted /emergency/prep
+    assert "Buying specs" in direct_pages["prep_direct"]
+    assert "PREP_BUYING_SPECS" not in direct_pages["prep_direct"]
+    assert "NIOSH-approved N95 only" in direct_pages["prep_direct"]
+
+    for route in ("/emergency/prep", "/emergency/calc", "/emergency/binder"):
+        resp = client.get(route)
+        assert resp.status_code == 200
+        low = resp.text.lower()
+        assert "https://" not in low, f"Self-hosted {route} leaked https URL"
+        for tok in forbidden_tokens:
+            assert tok not in low, f"Self-hosted {route} leaked {tok!r}"
+
+
+def test_docker_build_context_and_wheel_exclude_site_catalog_and_affiliate_logic(
+    tmp_path: Path,
+) -> None:
+    """Docker build context, src/, and built Python wheel contain zero site/ or affiliate logic."""
+    root = repo_root()
+
+    dockerfile = (root / "Dockerfile.tool-server").read_text(encoding="utf-8")
+    assert "COPY site" not in dockerfile
+    assert "gear_catalog" not in dockerfile
+
+    dockerignore = (root / ".dockerignore").read_text(encoding="utf-8")
+    assert "site/" in dockerignore
+    assert "_site/" in dockerignore
+
+    # Ensure no Python file in src/stormlamp/ references site/, gear_catalog, or affiliate terms
+    forbidden_src_terms = (
+        "gear_catalog",
+        "stormlamp_site",
+        "STORMLAMP_AMAZON_TAG",
+        "Amazon Associate",
+        "sponsored nofollow",
+        "earn a commission",
+    )
+    for py_file in (root / "src" / "stormlamp").rglob("*.py"):
+        text = py_file.read_text(encoding="utf-8")
+        for term in forbidden_src_terms:
+            assert term not in text, f"{py_file.name} must not contain {term!r}"
+
+    # Build an actual wheel via uv build and inspect every archive member
+    wheel_dir = tmp_path / "wheelhouse"
+    wheel_dir.mkdir()
+    uv_bin = shutil.which("uv")
+    assert uv_bin is not None, "uv binary required to verify built wheel"
+    subprocess.run(
+        [
+            uv_bin,
+            "build",
+            "--wheel",
+            "--offline",
+            "--out-dir",
+            str(wheel_dir),
+            str(root),
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    wheels = list(wheel_dir.glob("stormlamp-*.whl"))
+    assert len(wheels) == 1
+    with zipfile.ZipFile(wheels[0]) as zf:
+        names = zf.namelist()
+        assert any(n.endswith("stormlamp/prep_specs.py") for n in names)
+        for member in names:
+            low_name = member.lower()
+            assert "gear_catalog" not in low_name
+            assert "stormlamp_site" not in low_name
+            assert not low_name.startswith("site/")
+            if member.endswith(".py"):
+                body = zf.read(member).decode("utf-8", errors="ignore")
+                for term in forbidden_src_terms:
+                    assert term not in body, f"Wheel member {member} leaked {term!r}"
+
+
+def test_catalog_linter_catches_forbidden_params_shorteners_prices_marketplace_and_stale() -> None:
+    """Linter rejects tracking params, shorteners, prices, life_safety marketplaces, and stale dates."""
+    # Real tracked catalog must pass cleanly
+    real_lint = lint_catalog_file(repo_root() / "site" / "gear_catalog.toml", today=dt.date(2026, 12, 3))
+    assert real_lint.ok, real_lint.errors
+    assert real_lint.stale_picks == ()
+
+    base = _base_valid_raw_catalog()
+    assert lint_raw_catalog_data(base, today=dt.date(2026, 12, 3)).ok
+
+    # 1. Forbidden query params (tag=, ref=, utm_*, /ref=)
+    for bad_url in (
+        "https://www.amazon.com/dp/B00176T9OY?tag=evil-20",
+        "https://www.amazon.com/dp/B00176T9OY?ref=sr_1_1",
+        "https://www.amazon.com/dp/B00176T9OY/ref=sr_1_1",
+        "https://www.rei.com/product/123?utm_source=stormlamp",
+    ):
+        mut = copy.deepcopy(base)
+        mut["items"][0]["components"][0]["picks"][0]["url"] = bad_url  # type: ignore[index]
+        res = lint_raw_catalog_data(mut, today=dt.date(2026, 12, 3))
+        assert not res.ok, f"Expected lint error for {bad_url}"
+
+    # 2. Forbidden URL shorteners
+    for short_url in ("https://amzn.to/3abc123", "https://bit.ly/stormlamp", "https://a.co/d/xyz"):
+        mut = copy.deepcopy(base)
+        mut["items"][0]["components"][0]["picks"][0]["url"] = short_url  # type: ignore[index]
+        res = lint_raw_catalog_data(mut, today=dt.date(2026, 12, 3))
+        assert not res.ok, f"Expected shortener rejection for {short_url}"
+
+    # 3. Forbidden price, rating, and image fields
+    for field_name, field_val in (
+        ("price", 49.99),
+        ("price_usd", 49.99),
+        ("rating", 4.8),
+        ("image_url", "https://m.media-amazon.com/images/I/example.jpg"),
+    ):
+        mut = copy.deepcopy(base)
+        mut["items"][0]["components"][0]["picks"][0][field_name] = field_val  # type: ignore[index]
+        res = lint_raw_catalog_data(mut, today=dt.date(2026, 12, 3))
+        assert not res.ok, f"Expected forbidden field rejection for {field_name}"
+
+    # 4. Marketplace URL or merchant on risk_class = "life_safety"
+    for bad_host in (
+        "https://www.amazon.com/dp/B095FJ36H2",
+        "https://www.ebay.com/itm/12345",
+        "https://www.walmart.com/ip/12345",
+    ):
+        mut = copy.deepcopy(base)
+        mut["items"][1]["components"][0]["picks"][0]["url"] = bad_host  # type: ignore[index]
+        res = lint_raw_catalog_data(mut, today=dt.date(2026, 12, 3))
+        assert not res.ok, f"Expected life_safety marketplace rejection for {bad_host}"
+        assert any("life_safety" in e for e in res.errors)
+
+    # 5. Disallowed "commingling" and "support Stormlamp by shopping" phrasing
+    mut_commingle = copy.deepcopy(base)
+    mut_commingle["items"][1]["chain_of_custody_note"] = "Avoid Amazon commingling risk."  # type: ignore[index]
+    res_commingle = lint_raw_catalog_data(mut_commingle, today=dt.date(2026, 12, 3))
+    assert not res_commingle.ok
+
+    mut_charity = copy.deepcopy(base)
+    mut_charity["items"][0]["summary"] = "Support Stormlamp by shopping here."  # type: ignore[index]
+    res_charity = lint_raw_catalog_data(mut_charity, today=dt.date(2026, 12, 3))
+    assert not res_charity.ok
+
+    # 6. Stale entries flagged by linter AND auto-degraded to specs-only at build time
+    mut_stale = copy.deepcopy(base)
+    mut_stale["items"][0]["components"][0]["picks"][0]["last_verified"] = "2025-01-01"  # type: ignore[index]
+    res_stale = lint_raw_catalog_data(mut_stale, today=dt.date(2026, 12, 3))
+    assert res_stale.ok  # Structural lint passes; freshness flagged in stale_picks
+    assert len(res_stale.stale_picks) == 1
+    assert "midland-amz" in res_stale.stale_picks[0]
+
+
+def test_stale_picks_auto_degrade_to_specs_only_at_build_time(tmp_path: Path) -> None:
+    """Expired picks are stripped cleanly to specs-only without emitting expired merchant links."""
+    cat_path = repo_root() / "site" / "gear_catalog.toml"
+    catalog, _ = load_gear_catalog(cat_path, today=dt.date(2026, 12, 3))
+
+    # Simulate building 1 year in the future so every pick is expired (>180 days)
+    future_today = dt.date(2027, 12, 3)
+    resolved_prep = resolve_catalog_for_surface(
+        catalog,
+        surface="prep",
+        affiliate=AffiliateConfig(amazon_tag_prep="stormlampprep-20"),
+        today=future_today,
+    )
+    assert len(resolved_prep.stale_degraded_picks) > 0
+    assert resolved_prep.has_paid_links is False
+    for item in resolved_prep.items:
+        assert item.total_picks == 0
+        for comp in item.components:
+            assert comp.is_specs_only
+            assert comp.buy_locally_note  # Auto-populated specs-only guidance
+
+    # Build full site at future date and verify zero stale merchant links appear
+    out = tmp_path / "stale-site"
+    report = build_public_site(
+        repo_root=repo_root(),
+        output_dir=out,
+        env={"STORMLAMP_AMAZON_TAG_PREP": "stormlampprep-20"},
+        today=future_today,
+    )
+    assert report.prep_paid_links is False
+    assert report.gear_paid_links is False
+    assert "stormlampprep-20" not in (out / "prep" / "index.html").read_text("utf-8")
+
+
+def test_clearing_affiliate_env_preserves_exact_picks_merchants_and_order(tmp_path: Path) -> None:
+    """Clearing affiliate env vars keeps identical picks, merchants, and ordering."""
+    cat_path = repo_root() / "site" / "gear_catalog.toml"
+    catalog, _ = load_gear_catalog(cat_path, today=dt.date(2026, 12, 3))
+
+    tagged_cfg = AffiliateConfig.from_env(
+        {
+            "STORMLAMP_AMAZON_TAG_PREP": "stormlampprep-20",
+            "STORMLAMP_AMAZON_TAG_GEAR": "stormlampgear-20",
+        }
+    )
+    untagged_cfg = AffiliateConfig.from_env({})
+
+    for surface, expected_tag in (("prep", "stormlampprep-20"), ("gear", "stormlampgear-20")):
+        res_tagged = resolve_catalog_for_surface(
+            catalog,
+            surface=surface,  # type: ignore[arg-type]
+            affiliate=tagged_cfg,
+            today=dt.date(2026, 12, 3),
+        )
+        res_untagged = resolve_catalog_for_surface(
+            catalog,
+            surface=surface,  # type: ignore[arg-type]
+            affiliate=untagged_cfg,
+            today=dt.date(2026, 12, 3),
+        )
+        assert res_tagged.has_paid_links is True
+        assert res_tagged.has_amazon_paid_links is True
+        assert res_untagged.has_paid_links is False
+        assert res_untagged.has_amazon_paid_links is False
+
+        # Exact item, component, pick, merchant, and order parity
+        assert [i.id for i in res_tagged.items] == [i.id for i in res_untagged.items]
+        for it_t, it_u in zip(res_tagged.items, res_untagged.items, strict=True):
+            assert [c.id for c in it_t.components] == [c.id for c in it_u.components]
+            for c_t, c_u in zip(it_t.components, it_u.components, strict=True):
+                sig_t = [
+                    (p.id, p.label, p.merchant, p.merchant_label, p.canonical_url) for p in c_t.picks
+                ]
+                sig_u = [
+                    (p.id, p.label, p.merchant, p.merchant_label, p.canonical_url) for p in c_u.picks
+                ]
+                assert sig_t == sig_u
+                for p_t, p_u in zip(c_t.picks, c_u.picks, strict=True):
+                    assert "noreferrer" not in p_t.rel
+                    assert "noreferrer" not in p_u.rel
+                    if p_t.merchant == "amazon":
+                        assert f"tag={expected_tag}" in p_t.url
+                        assert "tag=" not in p_u.url
+                        assert p_t.rel == "sponsored nofollow noopener"
+                        assert p_u.rel == "nofollow noopener"
+                    else:
+                        assert p_t.url == p_u.url
+                        assert p_t.is_paid_link is False
+
+    # Verify full HTML builds reflect separate tracking IDs and disclosure state cleanly
+    out_tagged = tmp_path / "site-tagged"
+    out_untagged = tmp_path / "site-untagged"
+    build_public_site(
+        repo_root=repo_root(),
+        output_dir=out_tagged,
+        env={
+            "STORMLAMP_AMAZON_TAG_PREP": "stormlampprep-20",
+            "STORMLAMP_AMAZON_TAG_GEAR": "stormlampgear-20",
+        },
+        today=dt.date(2026, 12, 3),
+    )
+    build_public_site(
+        repo_root=repo_root(),
+        output_dir=out_untagged,
+        env={},
+        today=dt.date(2026, 12, 3),
+    )
+
+    prep_tagged = (out_tagged / "prep" / "index.html").read_text("utf-8")
+    prep_untagged = (out_untagged / "prep" / "index.html").read_text("utf-8")
+    gear_tagged = (out_tagged / "gear" / "index.html").read_text("utf-8")
+    gear_untagged = (out_untagged / "gear" / "index.html").read_text("utf-8")
+
+    assert "tag=stormlampprep-20" in prep_tagged
+    assert "tag=stormlampgear-20" not in prep_tagged
+    assert "tag=stormlampgear-20" in gear_tagged
+    assert "tag=stormlampprep-20" not in gear_tagged
+
+    assert "tag=" not in prep_untagged
+    assert "tag=" not in gear_untagged
+    assert AMAZON_ASSOCIATE_BOILERPLATE in prep_tagged
+    assert AMAZON_ASSOCIATE_BOILERPLATE in gear_tagged
+    assert AMAZON_ASSOCIATE_BOILERPLATE not in prep_untagged
+    assert AMAZON_ASSOCIATE_BOILERPLATE not in gear_untagged
+
+    for html_doc in (prep_tagged, prep_untagged, gear_tagged, gear_untagged):
+        assert "noreferrer" not in html_doc.lower()
+        assert "support stormlamp by shopping" not in html_doc.lower()
+
+
+def test_binder_zero_drift_public_ignores_custom_cards_and_csp_clean(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Checked-in golden-minute-binder.html stays byte-identical; public binder ignores custom_cards."""
+    root = repo_root()
+    mods, cards = load_binder_modules_and_cards(root / "binder")
+    expected_checked_in = render_interactive_binder_html(mods, cards)
+    actual_checked_in = (root / "binder" / "golden-minute-binder.html").read_text(encoding="utf-8")
+    assert actual_checked_in == expected_checked_in
+
+    # Create a fake CORPUS_ROOT with a private custom_cards.toml and ensure public build ignores it
+    fake_corpus = tmp_path / "private-corpus"
+    (fake_corpus / "binder").mkdir(parents=True)
+    (fake_corpus / "binder" / "custom_cards.toml").write_text(
+        '[[cards]]\n'
+        'id = "local-secret-gate-code"\n'
+        'code = "L9"\n'
+        'module = "local"\n'
+        'category = "comms_power"\n'
+        'urgency = "immediate"\n'
+        'title = "SECRET GATE CODE 9942"\n'
+        'use_when = "Private household test"\n'
+        'first_action = "DO NOT LEAK"\n'
+        'summary = "Private"\n'
+        'steps = ["Private step"]\n'
+        'never_do = ["Leak"]\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("CORPUS_ROOT", str(fake_corpus))
+
+    out = tmp_path / "public-site"
+    build_public_site(
+        repo_root=root,
+        output_dir=out,
+        base_path="/stormlamp/",
+        env={},
+        today=dt.date(2026, 12, 3),
+    )
+
+    binder_html = (out / "binder" / "index.html").read_text("utf-8")
+    assert "SECRET GATE CODE 9942" not in binder_html
+    assert "onclick=" not in binder_html
+    assert 'id="btn-print-binder"' in binder_html
+    assert 'href="/stormlamp/binder/"' in binder_html
+    assert 'href="/stormlamp/prep/"' in binder_html
+    assert 'href="/stormlamp/calc/"' in binder_html
+    assert 'href="/stormlamp/gear/"' in binder_html
+
+    # Verify CSP hash in <meta> matches every inline <script> on every built page
+    for rel in (
+        "index.html",
+        "binder/index.html",
+        "prep/index.html",
+        "calc/index.html",
+        "gear/index.html",
+    ):
+        page_text = (out / rel).read_text("utf-8")
+        assert '<meta name="referrer" content="strict-origin-when-cross-origin">' in page_text
+        assert 'http-equiv="Content-Security-Policy"' in page_text
+        assert "frame-ancestors" not in page_text  # Meta CSP must omit frame-ancestors
+        assert not re.search(r'href\s*=\s*["\']/emergency', page_text)
+        for h in compute_script_csp_hashes(page_text):
+            assert h in page_text, f"Missing CSP script hash {h} in {rel}"
+
+    # Verify checked-in binder is STILL byte-identical after build
+    assert (root / "binder" / "golden-minute-binder.html").read_text(encoding="utf-8") == actual_checked_in
+
+
+def test_source_resolver_maps_manifest_docs_and_handles_missing_calc_source(tmp_path: Path) -> None:
+    """SourceResolver maps manifest.toml doc_ids with #page=N and surfaces missing calc source."""
+    root = repo_root()
+    resolver = SourceResolver(root / "manifest.toml", base_path="/stormlamp/")
+
+    epa = resolver.resolve_doc("epa-emergency-water", page=2)
+    assert epa.href.startswith("https://www.epa.gov/")
+    assert epa.href.endswith("#page=2")
+    assert epa.is_external is True
+
+    usda = resolver.resolve_doc("usda-home-canning-539", page=35)
+    assert usda.href.endswith("#page=35")
+
+    binder_src = resolver.resolve_doc("golden-minute-binder")
+    assert binder_src.href == "/stormlamp/binder/"
+    assert binder_src.is_external is False
+
+    with pytest.raises(KeyError):
+        resolver.resolve_doc("nonexistent-doc-id")
+
+    out = tmp_path / "calc-check"
+    build_public_site(repo_root=root, output_dir=out, base_path="/", env={}, today=dt.date(2026, 12, 3))
+    calc_html = (out / "calc" / "index.html").read_text("utf-8")
+    assert "emergency_disinfection_of_drinking_water_sept2017.pdf#page=2" in calc_html
+    assert "USDA-Complete-Guide-to-Home-Canning-2015-revision.pdf#page=35" in calc_html
+    assert "No single upstream government PDF" in calc_html
+    assert "/emergency/reader/" not in calc_html
+    assert "/emergency/search" not in calc_html
+
+
+def test_catalog_toml_has_no_duplicate_or_unknown_prep_ids() -> None:
+    """Every prep_item_id in site/gear_catalog.toml aligns with link-free PREP_BUYING_SPECS."""
+    from stormlamp.prep_specs import PREP_BUYING_SPECS
+
+    raw = tomllib.loads((repo_root() / "site" / "gear_catalog.toml").read_text("utf-8"))
+    catalog_prep_ids = {
+        str(item["prep_item_id"])
+        for item in raw["items"]
+        if "prep" in item.get("surfaces", [])
+    }
+    assert catalog_prep_ids == set(PREP_BUYING_SPECS.keys())

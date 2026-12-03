@@ -1,0 +1,19 @@
+# Keep public static site, merchant catalog, affiliate logic, and build artifacts
+# physically excluded from Docker build contexts.
+.git
+.github
+.venv
+.pytest_cache
+.mypy_cache
+.ruff_cache
+__pycache__
+*.py[cod]
+.env
+site/
+_site/
+dist/
+build/
+corpus/
+data/
+docs/
+tests/

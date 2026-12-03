@@ -4,9 +4,12 @@ on:
   push:
     branches: [main]
     paths:
+      - "site/**"
       - "binder/cards.toml"
       - "binder/golden-minute-binder.html"
+      - "manifest.toml"
       - "src/stormlamp/binder.py"
+      - "src/stormlamp/prep_specs.py"
       - "src/stormlamp/prep_ui.py"
       - "src/stormlamp/calc_ui.py"
       - "src/stormlamp/ui_theme.py"
@@ -32,28 +35,25 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Build static offline tools site (Binder, Supply Planner, Calculators)
-        run: |
-          mkdir -p _site/prep _site/calc
-          cp binder/golden-minute-binder.html _site/index.html
-          PYTHONPATH=src python3 - <<'PY'
-          from pathlib import Path
-          from stormlamp.calc_ui import render_calculators_page
-          from stormlamp.prep_ui import render_prep_planner_page
-          from stormlamp.ui_theme import STORMLAMP_FAVICON_SVG
-
-          Path("_site/prep/index.html").write_text(
-              render_prep_planner_page(static_site=True), encoding="utf-8"
-          )
-          Path("_site/calc/index.html").write_text(
-              render_calculators_page(static_site=True), encoding="utf-8"
-          )
-          Path("_site/favicon.ico").write_text(STORMLAMP_FAVICON_SVG, encoding="utf-8")
-          PY
-          touch _site/.nojekyll
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
 
       - name: Configure GitHub Pages
+        id: pages
         uses: actions/configure-pages@v5
+
+      - name: Build Stormlamp public static suite
+        env:
+          STORMLAMP_AMAZON_TAG_PREP: ${{ vars.STORMLAMP_AMAZON_TAG_PREP }}
+          STORMLAMP_AMAZON_TAG_GEAR: ${{ vars.STORMLAMP_AMAZON_TAG_GEAR }}
+        run: |
+          BASE_PATH="${{ steps.pages.outputs.base_path }}"
+          if [ -z "$BASE_PATH" ]; then
+            BASE_PATH="/"
+          fi
+          uv run python site/build.py --out _site --base-path "$BASE_PATH"
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3

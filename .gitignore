@@ -8,6 +8,7 @@ __pycache__/
 .env
 dist/
 build/
+_site/
 corpus/
 /data/
 /stormlamp-data/

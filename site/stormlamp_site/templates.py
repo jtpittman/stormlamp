@@ -1,0 +1,1612 @@
+"""HTML templates, CSP hash builder, public nav, prep drawer enhancer, and /gear guide.
+
+Physically isolated under `site/` so self-hosted Stormlamp (`src/stormlamp`)
+never imports or bundles merchant picks, disclosures, or affiliate code.
+"""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import html
+import json
+import re
+from typing import Any
+
+from stormlamp.ui_theme import BASE_THEME_CSS
+from stormlamp_site.catalog import (
+    AMAZON_ASSOCIATE_BOILERPLATE,
+    FTC_COMMISSION_DISCLOSURE,
+    FTC_COMMISSION_DISCLOSURE_PLURAL,
+    ResolvedComponent,
+    ResolvedItem,
+    ResolvedPick,
+    ResolvedSurfaceCatalog,
+)
+from stormlamp_site.sources import normalize_base_path
+
+GITHUB_REPO_URL = "https://github.com/jtpittman/stormlamp"
+
+_SCRIPT_TAG_RE = re.compile(r"<script(?:\s[^>]*)?>(.*?)</script>", re.DOTALL | re.IGNORECASE)
+
+_EVIDENCE_LABELS: dict[str, str] = {
+    "owned": "Owned",
+    "tested": "Tested",
+    "spec-only": "Spec-only",
+}
+
+
+def compute_script_csp_hashes(html_doc: str) -> list[str]:
+    """Compute `'sha256-...'` CSP source tokens for every inline `<script>` in `html_doc`."""
+    hashes: list[str] = []
+    for match in _SCRIPT_TAG_RE.finditer(html_doc):
+        body = match.group(1)
+        digest = hashlib.sha256(body.encode("utf-8")).digest()
+        b64 = base64.b64encode(digest).decode("ascii")
+        hashes.append(f"'sha256-{b64}'")
+    return hashes
+
+
+def build_csp_policy(
+    script_hashes: list[str],
+    *,
+    include_frame_ancestors: bool = False,
+) -> str:
+    """Build a strict zero-CDN CSP string (omitting frame-ancestors in <meta> tags)."""
+    script_src = " ".join(script_hashes) if script_hashes else "'none'"
+    parts = [
+        "default-src 'none'",
+        "style-src 'unsafe-inline'",
+        f"script-src {script_src}",
+        "img-src 'self' data:",
+        "font-src 'self'",
+        "connect-src 'none'",
+        "base-uri 'self'",
+        "form-action 'none'",
+    ]
+    if include_frame_ancestors:
+        parts.append("frame-ancestors 'none'")
+    return "; ".join(parts)
+
+
+def build_security_head_tags(
+    *,
+    base_path: str,
+    csp_policy: str,
+    description: str = "",
+) -> str:
+    """Render `<meta>` CSP, Referrer-Policy, favicon, and optional description tags."""
+    base = normalize_base_path(base_path)
+    # Escape double quotes/angle brackets while keeping single-quoted CSP tokens ('sha256-...') legible.
+    safe_csp = csp_policy.replace("&", "&amp;").replace('"', "&quot;").replace("<", "&lt;")
+    lines = [
+        f'<meta http-equiv="Content-Security-Policy" content="{safe_csp}">',
+        '<meta name="referrer" content="strict-origin-when-cross-origin">',
+        f'<link rel="icon" type="image/svg+xml" href="{html.escape(base + "favicon.svg", quote=True)}">',
+    ]
+    if description:
+        lines.append(
+            f'<meta name="description" content="{html.escape(description, quote=True)}">'
+        )
+    return "\n".join(lines)
+
+
+def inject_csp_and_security_meta(
+    html_doc: str,
+    *,
+    base_path: str,
+    description: str = "",
+) -> tuple[str, str]:
+    """Compute exact inline script hashes for `html_doc` and inject security `<meta>` tags."""
+    hashes = compute_script_csp_hashes(html_doc)
+    meta_csp = build_csp_policy(hashes, include_frame_ancestors=False)
+    header_csp = build_csp_policy(hashes, include_frame_ancestors=True)
+    tags = build_security_head_tags(
+        base_path=base_path,
+        csp_policy=meta_csp,
+        description=description,
+    )
+    marker = '<meta name="viewport" content="width=device-width, initial-scale=1">'
+    if marker in html_doc:
+        updated = html_doc.replace(marker, f"{marker}\n{tags}", 1)
+    else:
+        updated = html_doc.replace("<head>", f"<head>\n{tags}", 1)
+    return updated, header_csp
+
+
+def render_public_nav_links(*, active: str, base_path: str = "/") -> str:
+    """Render base-path-aware navigation links for the public static Stormlamp suite."""
+    b = normalize_base_path(base_path)
+    nav_entries: tuple[tuple[str, str, str], ...] = (
+        ("home", b, "Home"),
+        ("binder", f"{b}binder/", "0-Watt Print Cards"),
+        ("prep", f"{b}prep/", "Supply Planner"),
+        ("calc", f"{b}calc/", "Calculators"),
+        ("gear", f"{b}gear/", "Hardware & Gear"),
+    )
+    items: list[str] = []
+    for key, href, label in nav_entries:
+        if key == active:
+            items.append(
+                f'<a href="{html.escape(href, quote=True)}" class="active" '
+                f'aria-current="page">{html.escape(label)}</a>'
+            )
+        else:
+            items.append(
+                f'<a href="{html.escape(href, quote=True)}">{html.escape(label)}</a>'
+            )
+    items.append(
+        f'<a href="{html.escape(GITHUB_REPO_URL, quote=True)}" '
+        'target="_blank" rel="noopener">Self-Host (GitHub)</a>'
+    )
+    return "\n      ".join(items)
+
+
+def render_public_header(
+    *,
+    title: str,
+    subtitle: str,
+    active: str,
+    base_path: str = "/",
+    right_html: str = "",
+    extra_class: str = "",
+) -> str:
+    """Render the shared warm-stone Stormlamp header card with public base-path nav."""
+    cls = f"site-hdr {extra_class}".strip()
+    right_block = f"\n      {right_html}" if right_html else ""
+    nav_html = render_public_nav_links(active=active, base_path=base_path)
+    return (
+        f'<header class="{html.escape(cls, quote=True)}">\n'
+        f'    <div class="hdr-top">\n'
+        f"      <h1>{html.escape(title)}</h1>{right_block}\n"
+        f"    </div>\n"
+        f'    <p class="subtitle">{html.escape(subtitle)}</p>\n'
+        f'    <nav class="navlinks" aria-label="Stormlamp public site navigation">\n'
+        f"      {nav_html}\n"
+        f"    </nav>\n"
+        f"  </header>"
+    )
+
+
+# ---------------------------------------------------------------------------
+# Landing Page (/)
+# ---------------------------------------------------------------------------
+
+_LANDING_CSS = (
+    BASE_THEME_CSS
+    + """
+  .hero-panel {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-left: 4px solid var(--brand);
+    border-radius: var(--radius);
+    padding: 1.15rem 1.25rem;
+    margin-bottom: 0.95rem;
+  }
+  .hero-kicker {
+    font-size: 0.75rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--brand);
+    margin: 0 0 0.3rem;
+  }
+  .hero-title {
+    margin: 0 0 0.45rem;
+    font-size: 1.45rem;
+    line-height: 1.22;
+    letter-spacing: -0.015em;
+    color: var(--ink);
+  }
+  .hero-lead {
+    margin: 0 0 0.9rem;
+    font-size: 0.94rem;
+    color: var(--muted);
+    max-width: 68ch;
+  }
+  .hero-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    align-items: center;
+  }
+  .tool-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.85rem;
+    margin-bottom: 0.95rem;
+  }
+  .tool-card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 1rem 1.1rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+  }
+  .tool-card.featured {
+    border-color: #cbd9ec;
+    background: linear-gradient(180deg, #ffffff 0%, #f8fafd 100%);
+  }
+  .tool-card-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+  }
+  .tool-card h2 {
+    margin: 0;
+    font-size: 1.05rem;
+    color: var(--ink);
+  }
+  .tool-card p {
+    margin: 0;
+    font-size: 0.87rem;
+    color: var(--muted);
+    flex: 1;
+  }
+  .tool-card-actions {
+    margin-top: 0.35rem;
+    display: flex;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+  }
+  .ladder {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.6rem;
+    margin-top: 0.65rem;
+  }
+  .ladder-step {
+    background: var(--subtle);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 0.65rem 0.75rem;
+  }
+  .ladder-step strong {
+    display: block;
+    font-size: 0.84rem;
+    color: var(--ink);
+    margin-bottom: 0.2rem;
+  }
+  .ladder-step span {
+    display: block;
+    font-size: 0.79rem;
+    color: var(--muted);
+    line-height: 1.38;
+  }
+  .code-block {
+    margin: 0.55rem 0 0;
+    padding: 0.7rem 0.85rem;
+    background: #18181b;
+    color: #f4f4f5;
+    border-radius: 8px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 0.81rem;
+    overflow-x: auto;
+    line-height: 1.5;
+  }
+  .site-ftr {
+    margin-top: 1rem;
+    padding: 0.65rem 0.2rem;
+    font-size: 0.8rem;
+    color: var(--muted);
+    text-align: center;
+  }
+  .site-ftr a {
+    color: var(--accent);
+    text-decoration: none;
+    font-weight: 500;
+  }
+  .site-ftr a:hover { text-decoration: underline; }
+  @media (max-width: 720px) {
+    .tool-grid { grid-template-columns: 1fr; }
+    .ladder { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .hero-title { font-size: 1.24rem; }
+  }
+  @media (max-width: 460px) {
+    .ladder { grid-template-columns: 1fr; }
+  }
+"""
+)
+
+
+def render_landing_page(*, base_path: str = "/") -> str:
+    """Render the public static Stormlamp landing page with 1-click entry to 0-watt cards."""
+    b = normalize_base_path(base_path)
+    hdr = render_public_header(
+        title="Stormlamp",
+        subtitle=(
+            "Offline emergency prep cards, household supply planning, life-safety calculators, "
+            "and a self-hosted blackout library."
+        ),
+        active="home",
+        base_path=b,
+        right_html=(
+            f'<a class="btn danger" href="{html.escape(b + "binder/", quote=True)}">'
+            "Print 0-Watt Cards</a>"
+        ),
+    )
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stormlamp — Offline Emergency Tools &amp; 0-Watt Printable Prep Cards</title>
+<style>{_LANDING_CSS}</style>
+</head>
+<body>
+<div class="wrap">
+  {hdr}
+
+  <main>
+  <section class="hero-panel" aria-label="Start with zero-watt printable cards">
+    <p class="hero-kicker">Zero-Watt Preparedness First</p>
+    <h2 class="hero-title">Print your emergency cards before the power goes out.</h2>
+    <p class="hero-lead">
+      Stormlamp's public tools run 100% locally in your browser with zero accounts, zero cookies,
+      and zero third-party CDNs. Start with the printable 0-watt card builder, plan your household
+      supplies, verify emergency math offline, or self-host the full medical &amp; maps library.
+    </p>
+    <div class="hero-actions">
+      <a class="btn primary" href="{html.escape(b + "binder/", quote=True)}">
+        Open 0-Watt Printable Binder &rarr;
+      </a>
+      <a class="btn" href="{html.escape(b + "prep/", quote=True)}">
+        Household Supply Planner
+      </a>
+      <a class="btn" href="{html.escape(b + "calc/", quote=True)}">
+        Emergency Calculators
+      </a>
+      <a class="btn" href="{html.escape(b + "gear/", quote=True)}">
+        Hardware &amp; Gear Guide
+      </a>
+    </div>
+  </section>
+
+  <section class="tool-grid" aria-label="Public Stormlamp tools">
+    <article class="tool-card featured">
+      <div class="tool-card-top">
+        <h2>1. 0-Watt Printable Prep Cards</h2>
+        <span class="pill-tag danger">0 Watts</span>
+      </div>
+      <p>
+        23 modular, pure black-and-white / red-headlamp-safe emergency cards across 10 household
+        modules (trauma, shutoffs, water/CO, infant/child, birth, power, pets). Pick a preset,
+        pre-fill local numbers in your browser, and print on any monochrome laser printer.
+      </p>
+      <div class="tool-card-actions">
+        <a class="btn primary" href="{html.escape(b + "binder/", quote=True)}">
+          Build &amp; Print Cards
+        </a>
+      </div>
+    </article>
+
+    <article class="tool-card">
+      <div class="tool-card-top">
+        <h2>2. Household Supply Planner</h2>
+        <span class="pill-tag accent">1&ndash;365 Days</span>
+      </div>
+      <p>
+        Honest, uncapped water, calorie, sanitation, health, and outage checklists tuned to your
+        household size, pets, dwelling, cooking gear, and conditions — with optional collapsed
+        buying specs &amp; verified picks on durable gear rows.
+      </p>
+      <div class="tool-card-actions">
+        <a class="btn" href="{html.escape(b + "prep/", quote=True)}">Open Supply Planner</a>
+      </div>
+    </article>
+
+    <article class="tool-card">
+      <div class="tool-card-top">
+        <h2>3. Offline Emergency Calculators</h2>
+        <span class="pill-tag accent">EPA / WHO / USDA</span>
+      </div>
+      <p>
+        Deterministic client-side calculators for EPA water bleach disinfection (+ contact timer),
+        WHO oral rehydration solution, weight-based <code>mg/kg</code> dosing math, USDA pressure
+        canning altitude PSI, LiFePO4 battery/solar autonomy, and instant unit conversion.
+      </p>
+      <div class="tool-card-actions">
+        <a class="btn" href="{html.escape(b + "calc/", quote=True)}">Open Calculators</a>
+      </div>
+    </article>
+
+    <article class="tool-card">
+      <div class="tool-card-top">
+        <h2>4. Hardware &amp; Gear Guide</h2>
+        <span class="pill-tag">Watts-First Specs</span>
+      </div>
+      <p>
+        Start with hardware you already own. Honest idle/load watt numbers separating your
+        always-on Library Host from optional local AI servers (Pi 5 / N100 &rarr; Mac Mini &rarr;
+        DGX Spark), LiFePO4 UPS/solar sizing, and durable prep gear criteria.
+      </p>
+      <div class="tool-card-actions">
+        <a class="btn" href="{html.escape(b + "gear/", quote=True)}">Read Hardware Guide</a>
+      </div>
+    </article>
+  </section>
+
+  <section class="panel" aria-label="Graceful degradation architecture">
+    <h2 style="margin:0 0 0.25rem; font-size:1.05rem;">Built to keep working as infrastructure fails</h2>
+    <p style="margin:0; font-size:0.86rem; color:var(--muted);">
+      Self-hosted Stormlamp degrades gracefully from cloud or local AI down to a 73 MiB RAM
+      offline library, offline vector maps, Kiwix encyclopedias, and 0-watt laminated cards.
+    </p>
+    <div class="ladder">
+      <div class="ladder-step">
+        <strong>1. Cloud / Hybrid AI</strong>
+        <span>Grounded answers while internet works; fails over in &le;2.5 s when WAN drops.</span>
+      </div>
+      <div class="ladder-step">
+        <strong>2. Local /v1 LLM</strong>
+        <span>Ollama, LM Studio, or llama.cpp with deterministic 200-DPI source-page drawers.</span>
+      </div>
+      <div class="ladder-step">
+        <strong>3. Offline Library</strong>
+        <span>Plain HTTP :8081 PDFs, 200-DPI scans, maps, and Kiwix (~73 MiB RAM, no LLM).</span>
+      </div>
+      <div class="ladder-step">
+        <strong>4. 0-Watt Paper</strong>
+        <span>High-contrast printable cards posted at shutoffs, fridge, and first-aid kits.</span>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel" aria-label="Self-host Stormlamp">
+    <div class="hdr-top">
+      <div style="flex:1; min-width:240px;">
+        <h2 style="margin:0; font-size:1.02rem;">Self-Host the Full Offline Library (Docker)</h2>
+        <p style="margin:0.2rem 0 0; font-size:0.85rem; color:var(--muted);">
+          Run 20+ verified medical/survival PDFs, WikiMed &amp; iFixit ZIMs, and zero-CDN vector
+          maps on any Pi 5, mini-PC, Mac, or old laptop. Zero merchant picks or affiliate code
+          are ever shipped in self-hosted containers.
+        </p>
+      </div>
+      <a class="btn" href="{html.escape(GITHUB_REPO_URL, quote=True)}"
+        target="_blank" rel="noopener">View on GitHub</a>
+    </div>
+    <pre class="code-block">git clone https://github.com/jtpittman/stormlamp.git &amp;&amp; cd stormlamp
+./stormlamp fetch --preset starter --trust-first-use
+./stormlamp ingest
+./stormlamp up</pre>
+  </section>
+  </main>
+
+  <footer class="site-ftr">
+    Stormlamp Public Static Suite &middot; Zero trackers, zero cookies, zero external CDNs &middot;
+    <a href="{html.escape(b + "binder/", quote=True)}">0-Watt Cards</a> &middot;
+    <a href="{html.escape(b + "prep/", quote=True)}">Supply Planner</a> &middot;
+    <a href="{html.escape(b + "calc/", quote=True)}">Calculators</a> &middot;
+    <a href="{html.escape(b + "gear/", quote=True)}">Hardware &amp; Gear</a>
+  </footer>
+</div>
+</body>
+</html>
+"""
+
+
+# ---------------------------------------------------------------------------
+# Public /prep/ Drawer Enhancer (CSS + JS + Footer)
+# ---------------------------------------------------------------------------
+
+PUBLIC_PREP_EXTRA_CSS = """
+  .drawer-coc-note {
+    background: var(--warn-bg);
+    border: 1px solid #f5d87d;
+    border-left: 3px solid var(--warn-line);
+    border-radius: 6px;
+    padding: 0.45rem 0.65rem;
+    margin: 0.45rem 0;
+    font-size: 0.8rem;
+    color: var(--warn-ink);
+  }
+  .drawer-coc-note strong { color: var(--warn-ink); }
+  .drawer-comp {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    padding: 0.55rem 0.7rem;
+    margin-top: 0.45rem;
+  }
+  .drawer-comp-name {
+    font-weight: 700;
+    font-size: 0.83rem;
+    color: var(--ink);
+  }
+  .drawer-comp-spec {
+    font-size: 0.78rem;
+    color: var(--muted);
+    margin-top: 0.12rem;
+  }
+  .drawer-buy-local {
+    margin-top: 0.35rem;
+    padding: 0.38rem 0.55rem;
+    border-radius: 6px;
+    background: var(--subtle);
+    border: 1px dashed var(--line-strong);
+    font-size: 0.79rem;
+    color: var(--ink);
+  }
+  .drawer-pick-list {
+    list-style: none;
+    margin: 0.42rem 0 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+  }
+  .drawer-pick {
+    border-top: 1px solid var(--line);
+    padding-top: 0.38rem;
+  }
+  .drawer-pick:first-child { border-top: 0; padding-top: 0; }
+  .drawer-pick-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+  }
+  .drawer-pick-link {
+    color: var(--accent);
+    font-weight: 600;
+    font-size: 0.82rem;
+    text-decoration: none;
+  }
+  .drawer-pick-link:hover { text-decoration: underline; }
+  .drawer-badges {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    flex-wrap: wrap;
+  }
+  .ev-badge {
+    display: inline-block;
+    font-size: 0.69rem;
+    font-weight: 700;
+    padding: 0.08rem 0.38rem;
+    border-radius: 4px;
+    border: 1px solid var(--line);
+    background: var(--subtle);
+    color: var(--muted);
+    white-space: nowrap;
+  }
+  .ev-badge.owned, .ev-badge.tested {
+    background: #f0fdf4;
+    border-color: #86efac;
+    color: var(--ok);
+  }
+  .ev-badge.merchant {
+    background: var(--accent-soft);
+    border-color: #cbd9ec;
+    color: var(--accent);
+  }
+  .drawer-pick-rat {
+    margin: 0.18rem 0 0;
+    font-size: 0.78rem;
+    color: var(--muted);
+    line-height: 1.38;
+  }
+  .drawer-foot {
+    margin-top: 0.55rem;
+    padding-top: 0.45rem;
+    border-top: 1px solid var(--line);
+    display: flex;
+    flex-direction: column;
+    gap: 0.28rem;
+    font-size: 0.76rem;
+    color: var(--muted);
+  }
+  .drawer-disclosure {
+    color: var(--muted);
+  }
+  .drawer-guide-link {
+    color: var(--accent);
+    font-weight: 600;
+    text-decoration: none;
+    align-self: flex-start;
+  }
+  .drawer-guide-link:hover { text-decoration: underline; }
+  .prep-public-ftr {
+    margin-top: 0.85rem;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 0.75rem 1rem;
+    font-size: 0.8rem;
+    color: var(--muted);
+  }
+  .prep-public-ftr a {
+    color: var(--accent);
+    text-decoration: none;
+    font-weight: 600;
+  }
+  .prep-public-ftr a:hover { text-decoration: underline; }
+"""
+
+
+def _serialize_prep_catalog_payload(
+    resolved: ResolvedSurfaceCatalog,
+    *,
+    base_path: str,
+) -> dict[str, Any]:
+    b = normalize_base_path(base_path)
+    by_prep_id: dict[str, dict[str, Any]] = {}
+    for item in resolved.items:
+        if not item.prep_item_id:
+            continue
+        by_prep_id[item.prep_item_id] = {
+            "id": item.id,
+            "title": item.title,
+            "risk_class": item.risk_class,
+            "summary": item.summary,
+            "specs": list(item.specs),
+            "chain_of_custody_note": item.chain_of_custody_note,
+            "has_paid_links": item.has_paid_links,
+            "has_amazon_paid_links": item.has_amazon_paid_links,
+            "gear_href": f"{b}gear/#item-{item.id}",
+            "components": [
+                {
+                    "id": comp.id,
+                    "name": comp.name,
+                    "spec": comp.spec,
+                    "buy_locally_note": comp.buy_locally_note,
+                    "picks": [
+                        {
+                            "id": p.id,
+                            "label": p.label,
+                            "merchant_label": p.merchant_label,
+                            "url": p.url,
+                            "evidence": _EVIDENCE_LABELS.get(p.evidence, p.evidence),
+                            "evidence_key": p.evidence,
+                            "last_verified": p.last_verified,
+                            "rationale": p.rationale,
+                            "is_paid_link": p.is_paid_link,
+                            "rel": p.rel,
+                        }
+                        for p in comp.picks
+                    ],
+                }
+                for comp in item.components
+            ],
+        }
+    return {
+        "has_paid_links": resolved.has_paid_links,
+        "has_amazon_paid_links": resolved.has_amazon_paid_links,
+        "ftc_disclosure": FTC_COMMISSION_DISCLOSURE,
+        "amazon_boilerplate": AMAZON_ASSOCIATE_BOILERPLATE if resolved.has_amazon_paid_links else "",
+        "items": by_prep_id,
+    }
+
+
+_PUBLIC_PREP_ENHANCER_JS = r"""(function () {
+  "use strict";
+  if (!window.StormlampPrep || typeof window.StormlampPrep.setDrawerRenderer !== "function") return;
+  var DATA = __STORMLAMP_PUBLIC_PREP_DATA__;
+  var ITEMS = DATA.items || {};
+
+  function el(tag, className, text) {
+    var node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined && text !== null) node.textContent = text;
+    return node;
+  }
+
+  window.StormlampPrep.setDrawerRenderer(function (item) {
+    var entry = ITEMS[item.id];
+    if (!entry) return null;
+
+    var totalPicks = 0;
+    (entry.components || []).forEach(function (c) {
+      totalPicks += (c.picks || []).length;
+    });
+
+    var wrap = el("div", "spec-drawer-inner");
+    if (entry.summary) {
+      wrap.appendChild(el("p", "spec-drawer-summary", entry.summary));
+    }
+
+    if (entry.chain_of_custody_note) {
+      var coc = el("div", "drawer-coc-note");
+      var lead = el("strong", "", "Life-safety chain of custody: ");
+      coc.appendChild(lead);
+      coc.appendChild(document.createTextNode(entry.chain_of_custody_note));
+      wrap.appendChild(coc);
+    }
+
+    if (entry.specs && entry.specs.length) {
+      wrap.appendChild(el("div", "spec-drawer-heading", "What to look for"));
+      var ulSpec = el("ul", "spec-list");
+      entry.specs.forEach(function (line) {
+        ulSpec.appendChild(el("li", "", line));
+      });
+      wrap.appendChild(ulSpec);
+    }
+
+    if (entry.components && entry.components.length) {
+      var compHeading = totalPicks > 0
+        ? "Vetted options & local alternatives"
+        : "Sourcing guidance";
+      wrap.appendChild(el("div", "spec-drawer-heading", compHeading));
+      entry.components.forEach(function (comp) {
+        var box = el("div", "drawer-comp");
+        box.appendChild(el("div", "drawer-comp-name", comp.name));
+        if (comp.spec) {
+          box.appendChild(el("div", "drawer-comp-spec", "Spec: " + comp.spec));
+        }
+        if (comp.picks && comp.picks.length) {
+          var plist = el("ul", "drawer-pick-list");
+          comp.picks.forEach(function (p) {
+            var pli = el("li", "drawer-pick");
+            var top = el("div", "drawer-pick-top");
+            var a = document.createElement("a");
+            a.className = "drawer-pick-link";
+            a.href = p.url;
+            a.target = "_blank";
+            a.rel = p.rel;
+            a.textContent = p.label + " \u2197";
+            top.appendChild(a);
+
+            var badges = el("span", "drawer-badges");
+            badges.appendChild(el("span", "ev-badge merchant", p.merchant_label));
+            badges.appendChild(el("span", "ev-badge " + p.evidence_key, p.evidence));
+            badges.appendChild(el("span", "ev-badge", "Verified " + p.last_verified));
+            top.appendChild(badges);
+            pli.appendChild(top);
+
+            if (p.rationale) {
+              pli.appendChild(el("p", "drawer-pick-rat", p.rationale));
+            }
+            plist.appendChild(pli);
+          });
+          box.appendChild(plist);
+        } else if (comp.buy_locally_note) {
+          var localBox = el("div", "drawer-buy-local");
+          localBox.appendChild(el("strong", "", "Buy locally / specs-only: "));
+          localBox.appendChild(document.createTextNode(comp.buy_locally_note));
+          box.appendChild(localBox);
+        }
+        wrap.appendChild(box);
+      });
+    }
+
+    var foot = el("div", "drawer-foot");
+    var disc = el("div", "drawer-disclosure");
+    if (entry.has_paid_links) {
+      var discText = "Disclosure: " + DATA.ftc_disclosure;
+      if (entry.has_amazon_paid_links && DATA.amazon_boilerplate) {
+        discText += " " + DATA.amazon_boilerplate;
+      }
+      disc.textContent = discText;
+    } else if (entry.risk_class === "life_safety") {
+      disc.textContent =
+        "Non-affiliate links: life-safety items link directly to manufacturers " +
+        "or authorized distributors only.";
+    } else {
+      disc.textContent =
+        "Direct canonical links (no affiliate tags active in this build).";
+    }
+    foot.appendChild(disc);
+
+    if (entry.gear_href) {
+      var glink = document.createElement("a");
+      glink.className = "drawer-guide-link";
+      glink.href = entry.gear_href;
+      glink.textContent = "Full rationale & specs in Hardware & Gear Guide \u2192";
+      foot.appendChild(glink);
+    }
+    wrap.appendChild(foot);
+
+    return {
+      buttonLabel: totalPicks > 0 ? "Buying specs & picks" : "Buying specs",
+      bodyNode: wrap
+    };
+  });
+})();"""
+
+
+def render_public_prep_body_end_html(
+    resolved: ResolvedSurfaceCatalog,
+    *,
+    base_path: str = "/",
+) -> str:
+    """Render public-only `/prep/` disclosure footer and inline drawer enhancer script."""
+    b = normalize_base_path(base_path)
+    payload = _serialize_prep_catalog_payload(resolved, base_path=b)
+    data_json = json.dumps(payload, separators=(",", ":")).replace("</", "<\\/")
+    js_body = _PUBLIC_PREP_ENHANCER_JS.replace("__STORMLAMP_PUBLIC_PREP_DATA__", data_json)
+
+    if resolved.has_paid_links:
+        disc_parts = [f"<strong>Disclosure:</strong> {html.escape(FTC_COMMISSION_DISCLOSURE_PLURAL)}"]
+        if resolved.has_amazon_paid_links:
+            disc_parts.append(html.escape(AMAZON_ASSOCIATE_BOILERPLATE))
+        disc_parts.append(
+            "Life-safety items (N95s, trauma care, water filters, CO/smoke alarms, lithium power) "
+            "link strictly to manufacturers or authorized distributors with zero marketplace links."
+        )
+        disc_html = " ".join(disc_parts)
+    else:
+        disc_html = (
+            "<strong>Editorial note:</strong> Durable gear drawers show technical specs and direct "
+            "canonical links (no affiliate tags are active in this build). Commodity grocery rows "
+            "remain untouched."
+        )
+
+    return (
+        '<div class="wrap" style="padding-top:0;">\n'
+        '  <footer class="prep-public-ftr public-print-hide">\n'
+        f"    <div>{disc_html}</div>\n"
+        '    <div style="margin-top:0.35rem;">'
+        f'<a href="{html.escape(b + "gear/", quote=True)}">'
+        "Read the full Hardware &amp; Gear Guide &rarr;</a> &middot; "
+        f'<a href="{html.escape(b + "binder/", quote=True)}">0-Watt Printable Prep Cards</a>'
+        "</div>\n"
+        "  </footer>\n"
+        "</div>\n"
+        f'<script id="stormlamp-public-gear">{js_body}</script>'
+    )
+
+
+# ---------------------------------------------------------------------------
+# Public /gear/ Hardware & Gear Guide
+# ---------------------------------------------------------------------------
+
+_GEAR_CSS = (
+    BASE_THEME_CSS
+    + """
+  .lead-own {
+    background: var(--ok-bg);
+    border: 1px solid var(--ok-line);
+    border-left: 4px solid var(--ok);
+    border-radius: var(--radius);
+    padding: 0.9rem 1.05rem;
+    margin-bottom: 0.85rem;
+    font-size: 0.89rem;
+    color: var(--ink);
+  }
+  .lead-own h2 {
+    margin: 0 0 0.3rem;
+    font-size: 1.05rem;
+    color: var(--ok);
+  }
+  .lead-own p { margin: 0; }
+  .disclosure-box {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-left: 3px solid var(--muted);
+    border-radius: 8px;
+    padding: 0.65rem 0.9rem;
+    margin-bottom: 0.85rem;
+    font-size: 0.82rem;
+    color: var(--muted);
+  }
+  .disclosure-box strong { color: var(--ink); }
+  .jump-bar {
+    display: flex;
+    gap: 0.35rem;
+    flex-wrap: wrap;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 0.45rem 0.55rem;
+    margin-bottom: 0.9rem;
+  }
+  .jump-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 32px;
+    padding: 0.22rem 0.6rem;
+    border-radius: 7px;
+    border: 1px solid var(--line);
+    background: var(--subtle);
+    color: var(--ink);
+    text-decoration: none;
+    font-weight: 600;
+    font-size: 0.81rem;
+  }
+  .jump-link:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+    background: var(--accent-soft);
+  }
+  .roles-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.7rem;
+    margin-top: 0.65rem;
+  }
+  .role-card {
+    background: var(--subtle);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 0.75rem 0.85rem;
+  }
+  .role-card h3 {
+    margin: 0 0 0.25rem;
+    font-size: 0.94rem;
+    color: var(--ink);
+  }
+  .watt-strip {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3rem;
+    margin: 0.35rem 0 0.45rem;
+  }
+  .watt-pill {
+    display: inline-block;
+    font-size: 0.73rem;
+    font-weight: 700;
+    padding: 0.12rem 0.45rem;
+    border-radius: 5px;
+    background: var(--accent-soft);
+    color: var(--accent);
+    border: 1px solid #cbd9ec;
+    white-space: nowrap;
+  }
+  .watt-pill.load {
+    background: var(--warn-bg);
+    color: var(--warn-ink);
+    border-color: #f5d87d;
+  }
+  .role-card p {
+    margin: 0;
+    font-size: 0.82rem;
+    color: var(--muted);
+  }
+  .table-scroll {
+    overflow-x: auto;
+    margin-top: 0.55rem;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+  }
+  .col-watts { white-space: nowrap; }
+  @media (max-width: 680px) {
+    .table-scroll { border: 0; overflow-x: visible; }
+    table.tier-table thead { display: none; }
+    table.tier-table,
+    table.tier-table tbody,
+    table.tier-table tr,
+    table.tier-table td {
+      display: block;
+      width: 100%;
+    }
+    table.tier-table tr {
+      background: var(--subtle);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 0.55rem 0.7rem;
+      margin-bottom: 0.55rem;
+    }
+    table.tier-table tr:last-child { margin-bottom: 0; }
+    table.tier-table td {
+      border-bottom: 0;
+      padding: 0.2rem 0;
+      font-size: 0.84rem;
+    }
+    table.tier-table td::before {
+      content: attr(data-label) ": ";
+      font-size: 0.72rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      color: var(--muted);
+    }
+    table.tier-table td.tier-head-cell::before { content: ""; }
+    table.tier-table td.tier-head-cell {
+      padding-bottom: 0.3rem;
+      margin-bottom: 0.25rem;
+      border-bottom: 1px solid var(--line);
+    }
+    .col-watts { white-space: normal; }
+  }
+  .section-hdr {
+    margin: 1.25rem 0 0.6rem;
+    scroll-margin-top: 1rem;
+  }
+  .section-hdr h2 {
+    margin: 0;
+    font-size: 1.15rem;
+    color: var(--ink);
+  }
+  .section-hdr p {
+    margin: 0.2rem 0 0;
+    font-size: 0.86rem;
+    color: var(--muted);
+  }
+  article.gear-item {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 0.95rem 1.1rem;
+    margin-bottom: 0.85rem;
+    scroll-margin-top: 1rem;
+  }
+  article.gear-item:target {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px rgba(29, 53, 87, 0.14);
+  }
+  .gear-item-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+    margin-bottom: 0.35rem;
+  }
+  .gear-item h3 {
+    margin: 0;
+    font-size: 1.02rem;
+    color: var(--ink);
+  }
+  .gear-summary {
+    margin: 0 0 0.55rem;
+    font-size: 0.87rem;
+    color: var(--muted);
+  }
+  .gear-subhead {
+    font-size: 0.74rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--muted);
+    margin: 0.65rem 0 0.3rem;
+  }
+  .gear-ul {
+    margin: 0 0 0.45rem;
+    padding-left: 1.2rem;
+    font-size: 0.86rem;
+  }
+  .gear-ul li { margin-bottom: 0.24rem; }
+  .comp-card {
+    background: var(--subtle);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 0.65rem 0.8rem;
+    margin-top: 0.5rem;
+  }
+  .comp-name {
+    font-weight: 700;
+    font-size: 0.88rem;
+    color: var(--ink);
+  }
+  .comp-spec {
+    font-size: 0.81rem;
+    color: var(--muted);
+    margin-top: 0.12rem;
+  }
+  .buy-local-box {
+    margin-top: 0.4rem;
+    padding: 0.42rem 0.6rem;
+    border-radius: 6px;
+    background: var(--card);
+    border: 1px dashed var(--line-strong);
+    font-size: 0.82rem;
+    color: var(--ink);
+  }
+  .pick-list {
+    list-style: none;
+    margin: 0.45rem 0 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+  }
+  .pick-row {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    padding: 0.55rem 0.7rem;
+  }
+  .pick-row-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+  }
+  .pick-title {
+    font-weight: 600;
+    font-size: 0.87rem;
+    color: var(--ink);
+  }
+  .pick-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.22rem 0.58rem;
+    border-radius: 6px;
+    border: 1px solid var(--accent);
+    background: var(--accent-soft);
+    color: var(--accent);
+    text-decoration: none;
+    font-size: 0.8rem;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .pick-link:hover {
+    background: var(--accent);
+    color: #ffffff;
+  }
+  .pick-meta {
+    display: flex;
+    gap: 0.35rem;
+    flex-wrap: wrap;
+    margin-top: 0.28rem;
+  }
+  .pick-rat {
+    margin: 0.28rem 0 0;
+    font-size: 0.81rem;
+    color: var(--muted);
+  }
+  .item-disclosure {
+    margin-top: 0.5rem;
+    font-size: 0.76rem;
+    color: var(--muted);
+  }
+  .site-ftr {
+    margin-top: 1.1rem;
+    padding: 0.65rem 0.2rem;
+    font-size: 0.8rem;
+    color: var(--muted);
+    text-align: center;
+  }
+  .site-ftr a {
+    color: var(--accent);
+    text-decoration: none;
+    font-weight: 500;
+  }
+  .site-ftr a:hover { text-decoration: underline; }
+  @media (max-width: 720px) {
+    .roles-grid { grid-template-columns: 1fr; }
+    article.gear-item { padding: 0.8rem 0.85rem; }
+  }
+  @media print {
+    body { background: #ffffff; padding: 0; font-size: 10pt; color: #000000; }
+    .wrap { max-width: none; padding: 0; }
+    header.site-hdr .navlinks,
+    .jump-bar,
+    .disclosure-box,
+    .pick-links-wrap,
+    .pick-link,
+    .item-disclosure,
+    .gear-print-hide,
+    footer.site-ftr {
+      display: none !important;
+    }
+    article.gear-item, .panel, .lead-own {
+      border: 1px solid #888888;
+      break-inside: avoid;
+      background: #ffffff;
+    }
+    .comp-card, .pick-row {
+      background: #ffffff;
+      border: 1px solid #bbbbbb;
+    }
+  }
+"""
+)
+
+
+def _render_gear_pick_html(pick: ResolvedPick) -> str:
+    ev_label = _EVIDENCE_LABELS.get(pick.evidence, pick.evidence)
+    ev_cls = "pill-tag accent" if pick.evidence in ("owned", "tested") else "pill-tag"
+    link_label = f"View at {pick.merchant_label} \u2197"
+    paid_badge = (
+        '<span class="pill-tag">Affiliate link</span>' if pick.is_paid_link else ""
+    )
+    return (
+        '<li class="pick-row">\n'
+        '  <div class="pick-row-top">\n'
+        f'    <span class="pick-title">{html.escape(pick.label)}</span>\n'
+        '    <span class="pick-links-wrap">'
+        f'<a class="pick-link" href="{html.escape(pick.url, quote=True)}" '
+        f'target="_blank" rel="{html.escape(pick.rel, quote=True)}">'
+        f"{html.escape(link_label)}</a></span>\n"
+        "  </div>\n"
+        '  <div class="pick-meta">\n'
+        f'    <span class="{ev_cls}">Evidence: {html.escape(ev_label)}</span>\n'
+        f'    <span class="pill-tag">Verified {html.escape(pick.last_verified)}</span>\n'
+        f"    {paid_badge}\n"
+        "  </div>\n"
+        f'  <p class="pick-rat">{html.escape(pick.rationale)}</p>\n'
+        "</li>"
+    )
+
+
+def _render_gear_component_html(comp: ResolvedComponent) -> str:
+    body_parts = [
+        f'<div class="comp-name">{html.escape(comp.name)}</div>',
+        f'<div class="comp-spec">Spec: {html.escape(comp.spec)}</div>',
+    ]
+    if comp.picks:
+        picks_li = "\n".join(_render_gear_pick_html(p) for p in comp.picks)
+        body_parts.append(f'<ul class="pick-list">\n{picks_li}\n</ul>')
+    elif comp.buy_locally_note:
+        body_parts.append(
+            '<div class="buy-local-box">'
+            f"<strong>Buy locally / specs-only:</strong> {html.escape(comp.buy_locally_note)}"
+            "</div>"
+        )
+    return '<div class="comp-card">\n' + "\n".join(body_parts) + "\n</div>"
+
+
+def _render_gear_item_card(item: ResolvedItem) -> str:
+    badges: list[str] = []
+    if item.risk_class == "life_safety":
+        badges.append('<span class="pill-tag danger">Life-Safety &middot; Authorized Supply</span>')
+    else:
+        badges.append('<span class="pill-tag">Durable Gear</span>')
+    if item.stormlamp_mode:
+        badges.append(
+            f'<span class="pill-tag accent">Mode: {html.escape(item.stormlamp_mode)}</span>'
+        )
+
+    watts_html = ""
+    if item.idle_watts or item.load_watts:
+        w_parts: list[str] = []
+        if item.idle_watts:
+            w_parts.append(f'<span class="watt-pill">Idle: {html.escape(item.idle_watts)}</span>')
+        if item.load_watts:
+            w_parts.append(
+                f'<span class="watt-pill load">Load: {html.escape(item.load_watts)}</span>'
+            )
+        watts_html = '<div class="watt-strip">' + " ".join(w_parts) + "</div>"
+
+    coc_html = ""
+    if item.chain_of_custody_note:
+        coc_html = (
+            '<div class="callout-warn" style="margin:0.5rem 0;">'
+            "<strong>Verifiable chain of custody &amp; lot traceability:</strong> "
+            f"{html.escape(item.chain_of_custody_note)}"
+            "</div>"
+        )
+
+    specs_li = "".join(f"<li>{html.escape(s)}</li>" for s in item.specs)
+    tradeoffs_html = ""
+    if item.tradeoffs:
+        t_li = "".join(f"<li>{html.escape(t)}</li>" for t in item.tradeoffs)
+        tradeoffs_html = (
+            '<div class="gear-subhead">Honest cost, power &amp; model tradeoffs</div>'
+            f'<ul class="gear-ul">{t_li}</ul>'
+        )
+
+    comps_html = "\n".join(_render_gear_component_html(c) for c in item.components)
+
+    if item.has_paid_links:
+        item_disc = (
+            '<div class="item-disclosure">'
+            f"Disclosure: {html.escape(FTC_COMMISSION_DISCLOSURE)}"
+            + (
+                f" {html.escape(AMAZON_ASSOCIATE_BOILERPLATE)}"
+                if item.has_amazon_paid_links
+                else ""
+            )
+            + "</div>"
+        )
+    elif item.risk_class == "life_safety":
+        item_disc = (
+            '<div class="item-disclosure">'
+            "Non-affiliate links only: life-safety items link strictly to manufacturer direct "
+            "or authorized distributors."
+            "</div>"
+        )
+    else:
+        item_disc = ""
+
+    return (
+        f'<article class="gear-item" id="item-{html.escape(item.id, quote=True)}">\n'
+        '  <div class="gear-item-top">\n'
+        f"    <h3>{html.escape(item.title)}</h3>\n"
+        f'    <div style="display:flex;gap:0.3rem;flex-wrap:wrap;">{"".join(badges)}</div>\n'
+        "  </div>\n"
+        f"  {watts_html}\n"
+        f'  <p class="gear-summary">{html.escape(item.summary)}</p>\n'
+        f"  {coc_html}\n"
+        '  <div class="gear-subhead">Technical buying specs (link-free criteria)</div>\n'
+        f'  <ul class="gear-ul">{specs_li}</ul>\n'
+        f"  {tradeoffs_html}\n"
+        '  <div class="gear-subhead">Components &amp; vetted options</div>\n'
+        f"  {comps_html}\n"
+        f"  {item_disc}\n"
+        "</article>"
+    )
+
+
+def render_gear_guide_page(
+    resolved: ResolvedSurfaceCatalog,
+    *,
+    base_path: str = "/",
+) -> str:
+    """Render the public `/gear/` Hardware & Gear Guide from `site/gear_catalog.toml`."""
+    b = normalize_base_path(base_path)
+    hdr = render_public_header(
+        title="Hardware & Gear Guide",
+        subtitle=(
+            "Watts-first self-hosting hardware specs, LiFePO4 backup power, and durable "
+            "emergency prep gear — always starting with what you already own."
+        ),
+        active="gear",
+        base_path=b,
+        right_html=(
+            f'<a class="btn gear-print-hide" href="{html.escape(b + "prep/", quote=True)}">'
+            "Open Supply Planner</a>"
+        ),
+    )
+
+    if resolved.has_paid_links:
+        disc_parts = [f"<strong>Disclosure:</strong> {html.escape(FTC_COMMISSION_DISCLOSURE_PLURAL)}"]
+        if resolved.has_amazon_paid_links:
+            disc_parts.append(html.escape(AMAZON_ASSOCIATE_BOILERPLATE))
+        disc_parts.append(
+            "Life-safety categories (NIOSH N95 respirators, trauma/wound care, CO/smoke alarms, "
+            "water microfilters, and lithium power) never use marketplace affiliate links and "
+            "point strictly to manufacturer direct or authorized distributors."
+        )
+        disclosure_html = " ".join(disc_parts)
+    else:
+        disclosure_html = (
+            "<strong>Editorial &amp; link policy:</strong> All links below are direct canonical "
+            "URLs with no affiliate tags active in this build. Recommendations are chosen by "
+            "technical spec, power draw, and verifiable chain of custody first — adding or "
+            "clearing affiliate tags never changes picks or display order."
+        )
+
+    sections_order: tuple[tuple[str, str, str, str], ...] = (
+        (
+            "library_host",
+            "library-host",
+            "1. Library Host (Always-On / Blackout Node)",
+            (
+                "Runs Stormlamp manuals, 200-DPI scans, maps, and Kiwix at ~73 MiB RAM "
+                "(Lite mode) with zero GPU required."
+            ),
+        ),
+        (
+            "storage",
+            "storage",
+            "2. Corpus Storage & Offline Backup",
+            (
+                "Read-only (:ro) corpus media sized for Starter (~1 GB), Standard (~35 GB), "
+                "or Full (~170+ GB) packs."
+            ),
+        ),
+        (
+            "inference_server",
+            "inference-server",
+            "3. Optional /v1 Local Inference Server (Mac Mini to DGX Spark)",
+            (
+                "Decoupled from the Library Host so you can sleep or power it down during "
+                "blackouts to conserve battery."
+            ),
+        ),
+        (
+            "power_ups",
+            "power-ups",
+            "4. LiFePO4 UPS, Portable Power Stations & Solar",
+            (
+                "Match continuous idle/tare watts and low-temperature (0 C) charging cutoffs "
+                "before trusting runtime claims."
+            ),
+        ),
+        (
+            "durable_prep",
+            "durable-prep",
+            "5. Durable Emergency Prep Gear (Full Rationale & Specs)",
+            (
+                "The durable hardware behind the Household Supply Planner — commodity "
+                "groceries remain untouched."
+            ),
+        ),
+    )
+
+    rendered_sections: list[str] = []
+    for sec_key, anchor_id, heading, desc in sections_order:
+        sec_items = [it for it in resolved.items if it.gear_section == sec_key]
+        if not sec_items:
+            continue
+        cards = "\n".join(_render_gear_item_card(it) for it in sec_items)
+        rendered_sections.append(
+            f'<section id="{html.escape(anchor_id, quote=True)}">\n'
+            '  <div class="section-hdr">\n'
+            f"    <h2>{html.escape(heading)}</h2>\n"
+            f"    <p>{html.escape(desc)}</p>\n"
+            "  </div>\n"
+            f"  {cards}\n"
+            "</section>"
+        )
+
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hardware &amp; Gear Guide — Stormlamp</title>
+<style>{_GEAR_CSS}</style>
+</head>
+<body>
+<div class="wrap">
+  {hdr}
+
+  <main>
+  <section class="lead-own" aria-label="Start with hardware you already own">
+    <h2>Start with what you already own (or a used mini-PC)</h2>
+    <p>
+      Do not buy new hardware before checking your closet. An old laptop (with a built-in battery
+      and screen), a spare Raspberry Pi, an existing NAS, or a used $80&ndash;$150 corporate 1L
+      mini-PC (Lenovo Tiny / Dell OptiPlex Micro / HP EliteDesk) runs Stormlamp's full offline
+      library, vector maps, and Kiwix encyclopedias effortlessly. Spend your budget on water,
+      N95s, CO alarms, and LiFePO4 backup power before buying a dedicated AI box.
+    </p>
+  </section>
+
+  <div class="disclosure-box" role="note">
+    {disclosure_html}
+  </div>
+
+  <nav class="jump-bar" aria-label="Gear guide sections">
+    <a class="jump-link" href="#roles">3-Role Split</a>
+    <a class="jump-link" href="#tier-ladder">Tier Ladder</a>
+    <a class="jump-link" href="#library-host">Library Host</a>
+    <a class="jump-link" href="#storage">Storage</a>
+    <a class="jump-link" href="#inference-server">Local AI (/v1)</a>
+    <a class="jump-link" href="#power-ups">LiFePO4 &amp; Solar</a>
+    <a class="jump-link" href="#durable-prep">Durable Prep Gear</a>
+  </nav>
+
+  <section class="panel" id="roles">
+    <h2 style="margin:0 0 0.25rem; font-size:1.08rem;">
+      Separate Library Host, Corpus Storage &amp; Optional /v1 Inference
+    </h2>
+    <p style="margin:0; font-size:0.86rem; color:var(--muted);">
+      Stormlamp decouples CPU library serving from optional AI inference over a single
+      <code>LLM_BASE_URL</code>. Keeping these roles separate lets you shut down high-watt GPUs
+      during a multi-day power outage while phones still reach <code>:8081/emergency</code>.
+    </p>
+    <div class="roles-grid">
+      <div class="role-card">
+        <h3>Library Host</h3>
+        <div class="watt-strip">
+          <span class="watt-pill">Idle: 3&ndash;8 W</span>
+          <span class="watt-pill load">Load: 10&ndash;25 W</span>
+        </div>
+        <p>
+          Always-on CPU node (Pi 5, N100, or used mini-PC). Runs PDFs, 200-DPI scans, maps,
+          calculators, and Kiwix at ~73 MiB RAM in Lite mode.
+        </p>
+      </div>
+      <div class="role-card">
+        <h3>Corpus Storage</h3>
+        <div class="watt-strip">
+          <span class="watt-pill">Idle: 0.5&ndash;2 W</span>
+          <span class="watt-pill load">Active: 3&ndash;6 W</span>
+        </div>
+        <p>
+          Immutable read-only (<code>:ro</code>) NVMe or rugged USB-C SSD. Starter ~1 GB,
+          Standard ~35 GB, Full Wikipedia + maps ~170+ GB.
+        </p>
+      </div>
+      <div class="role-card">
+        <h3>Optional /v1 Inference</h3>
+        <div class="watt-strip">
+          <span class="watt-pill">Idle: 5&ndash;45 W</span>
+          <span class="watt-pill load">Load: 35&ndash;240 W</span>
+        </div>
+        <p>
+          Optional Ollama / LM Studio / llama.cpp host. Power off or idle-suspend during grid
+          outages; Stormlamp automatically falls back to offline search.
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel" id="tier-ladder">
+    <h2 style="margin:0 0 0.25rem; font-size:1.08rem;">Full Stormlamp Hardware &amp; Power Tier Ladder</h2>
+    <p style="margin:0; font-size:0.86rem; color:var(--muted);">
+      Idle and load watts are first-class specs because battery autonomy equals
+      <code>usable Wh &divide; average watts</code>.<span class="gear-print-hide"> Check runtime
+      in the <a href="{html.escape(b + "calc/#power", quote=True)}"
+        style="color:var(--accent);font-weight:600;text-decoration:none;">LiFePO4 Battery
+        Calculator</a>.</span>
+    </p>
+    <div class="table-scroll">
+      <table class="data-table tier-table">
+        <thead>
+          <tr>
+            <th>Tier &amp; Mode</th>
+            <th>Representative Hardware</th>
+            <th>Idle Watts</th>
+            <th>Load Watts</th>
+            <th>Honest Cost, Power &amp; Model Tradeoffs</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="tier-head-cell" data-label="Tier">
+              <strong>Tier 0</strong><br><code>0-watt cards</code>
+            </td>
+            <td data-label="Hardware">Printed &amp; laminated binder</td>
+            <td class="col-watts" data-label="Idle">0 W</td>
+            <td class="col-watts" data-label="Load">0 W</td>
+            <td data-label="Tradeoffs">
+              Zero battery draw, instant under stress; covers immediate 60-second emergencies only.
+            </td>
+          </tr>
+          <tr>
+            <td class="tier-head-cell" data-label="Tier">
+              <strong>Tier 1</strong><br><code>LLM_MODE=none</code> or <code>hybrid</code>
+            </td>
+            <td data-label="Hardware">
+              Old laptop, used 8th-gen mini-PC, Intel N100, or Raspberry Pi 5
+            </td>
+            <td class="col-watts" data-label="Idle">3&ndash;8 W</td>
+            <td class="col-watts" data-label="Load">10&ndash;25 W</td>
+            <td data-label="Tradeoffs">
+              Best dollar-per-resilience ratio. Runs full PDFs, maps, Kiwix &amp; search for days
+              on a small LiFePO4 pack; no local LLM chat without a separate /v1 server.
+            </td>
+          </tr>
+          <tr>
+            <td class="tier-head-cell" data-label="Tier">
+              <strong>Tier 2</strong><br><code>navigator</code> / compact <code>local</code>
+            </td>
+            <td data-label="Hardware">Mac Mini (M4, 24&ndash;32 GB+) or Apple Silicon MacBook</td>
+            <td class="col-watts" data-label="Idle">5&ndash;10 W</td>
+            <td class="col-watts" data-label="Load">35&ndash;65 W</td>
+            <td data-label="Tradeoffs">
+              Quiet, strong tokens/watt for 8B&ndash;27B quantized models on battery in short
+              bursts. Soldered RAM limits upgrades; 70B models won't fit.
+            </td>
+          </tr>
+          <tr>
+            <td class="tier-head-cell" data-label="Tier">
+              <strong>Tier 3</strong><br>Heavy <code>local</code>
+            </td>
+            <td data-label="Hardware">
+              Mac Studio (64&ndash;128 GB+) or <strong>NVIDIA DGX Spark</strong> (GB10, 128 GB)
+            </td>
+            <td class="col-watts" data-label="Idle">15&ndash;45 W</td>
+            <td class="col-watts" data-label="Load">140&ndash;240 W</td>
+            <td data-label="Tradeoffs">
+              Runs 30B&ndash;70B+ and large MoE/vision checkpoints locally, but expensive
+              (~$3k&ndash;$4k+ class) and drains a 1 kWh battery in ~4&ndash;6 h under load
+              unless idle-suspended.
+            </td>
+          </tr>
+          <tr>
+            <td class="tier-head-cell" data-label="Tier">
+              <strong>Backup Power</strong><br><code>UPS + Solar</code>
+            </td>
+            <td data-label="Hardware">
+              Compact LiFePO4 UPS + 1&ndash;2 kWh LiFePO4 station + 100&ndash;200 W solar
+            </td>
+            <td class="col-watts" data-label="Idle">1&ndash;3 W DC<br>10&ndash;25 W AC tare</td>
+            <td class="col-watts" data-label="Load">15&ndash;2,000 W</td>
+            <td data-label="Tradeoffs">
+              Leaving an AC inverter ON burns 10&ndash;25 W even at zero load; power
+              mini-PCs/routers over DC/USB-C whenever possible and respect the 0&deg;C LiFePO4
+              charge cutoff.
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  {"".join(rendered_sections)}
+  </main>
+
+  <footer class="site-ftr">
+    Stormlamp Hardware &amp; Gear Guide &middot;
+    <a href="{html.escape(b, quote=True)}">Home</a> &middot;
+    <a href="{html.escape(b + "binder/", quote=True)}">0-Watt Cards</a> &middot;
+    <a href="{html.escape(b + "prep/", quote=True)}">Supply Planner</a> &middot;
+    <a href="{html.escape(b + "calc/", quote=True)}">Calculators</a>
+  </footer>
+</div>
+</body>
+</html>
+"""

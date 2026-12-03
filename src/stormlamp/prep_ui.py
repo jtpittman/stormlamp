@@ -9,7 +9,9 @@ over plain HTTP (:8081) even when WAN, LLM, and LAN drop after load.
 from __future__ import annotations
 
 import html
+import json
 
+from stormlamp.prep_specs import get_prep_buying_specs_payload
 from stormlamp.ui_theme import render_nav_links
 
 _CSS = """
@@ -602,6 +604,80 @@ _CSS = """
   }
   li.check-item.checked .item-note { opacity: 0.6; }
 
+  li.gear-drawer-row {
+    list-style: none;
+    padding: 0 0.35rem 0.55rem 2.15rem;
+    margin-top: -0.22rem;
+  }
+  .drawer-toggle-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.32rem;
+    padding: 0.2rem 0.52rem;
+    border-radius: 6px;
+    border: 1px solid var(--line);
+    background: var(--subtle);
+    color: var(--accent);
+    font-size: 0.78rem;
+    font-weight: 600;
+    cursor: pointer;
+    line-height: 1.3;
+    transition: background 0.1s, border-color 0.1s;
+  }
+  .drawer-toggle-btn:hover,
+  .drawer-toggle-btn:focus-visible {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+    outline: none;
+  }
+  .drawer-toggle-btn[aria-expanded="true"] {
+    background: var(--accent-soft);
+    border-color: var(--accent);
+  }
+  .spec-drawer-panel {
+    margin-top: 0.45rem;
+    background: var(--subtle);
+    border: 1px solid var(--line);
+    border-left: 3px solid var(--accent);
+    border-radius: 8px;
+    padding: 0.68rem 0.85rem;
+    font-size: 0.82rem;
+    color: var(--ink);
+  }
+  .spec-drawer-panel[hidden] { display: none; }
+  .spec-drawer-summary {
+    margin: 0 0 0.45rem;
+    color: var(--muted);
+    font-size: 0.82rem;
+  }
+  .spec-drawer-heading {
+    font-size: 0.72rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--muted);
+    margin: 0.45rem 0 0.25rem;
+  }
+  .spec-drawer-heading:first-child { margin-top: 0; }
+  .spec-list {
+    margin: 0 0 0.45rem;
+    padding-left: 1.15rem;
+  }
+  .spec-list li {
+    margin-bottom: 0.22rem;
+    line-height: 1.4;
+  }
+  .spec-safety-note {
+    background: var(--warn-bg);
+    border: 1px solid #f5d87d;
+    border-left: 3px solid var(--warn-line);
+    border-radius: 6px;
+    padding: 0.45rem 0.65rem;
+    margin: 0.45rem 0;
+    font-size: 0.8rem;
+    color: var(--warn-ink);
+  }
+
   .ref-links {
     margin-top: 0.65rem;
     padding-top: 0.55rem;
@@ -692,12 +768,14 @@ _CSS = """
     }
     .stat-v { font-size: 1.18rem; }
     .item-qty { white-space: normal; }
+    li.gear-drawer-row { padding: 0 0.25rem 0.55rem 0.25rem; }
   }
 
   @media print {
     body { background: #ffffff; padding: 0; font-size: 10pt; color: #000000; }
     .wrap { max-width: none; padding: 0; }
-    header.site-hdr, .setup-card, .mini-actions, .mode-toggle, .ref-links, .export-card, details.sources {
+    header.site-hdr, .setup-card, .mini-actions, .mode-toggle, .ref-links,
+    .export-card, details.sources, li.gear-drawer-row, .public-print-hide {
       display: none !important;
     }
     .print-header {
@@ -928,6 +1006,10 @@ _SCRIPT = r"""
     });
   }
 
+  const BUILTIN_SPECS = __STORMLAMP_PREP_SPECS__;
+  const openDrawers = new Set();
+  let customDrawerRenderer = null;
+
   let currentVisibleKeys = [];
 
   function updateProgress() {
@@ -936,6 +1018,32 @@ _SCRIPT = r"""
     document.getElementById("sum-progress").textContent = done + " / " + total + " ready";
     const pct = total ? Math.round((done / total) * 100) + "%" : "0%";
     document.getElementById("progress-fill").style.width = pct;
+  }
+
+  function buildBuiltinSpecDrawer(item) {
+    const spec = BUILTIN_SPECS[item.id];
+    if (!spec) return null;
+    const panel = el("div", "spec-drawer-inner");
+    if (spec.summary) {
+      panel.appendChild(el("p", "spec-drawer-summary", spec.summary));
+    }
+    if (spec.safety_note) {
+      const sbox = el("div", "spec-safety-note");
+      sbox.textContent = spec.safety_note;
+      panel.appendChild(sbox);
+    }
+    if (Array.isArray(spec.specs) && spec.specs.length) {
+      panel.appendChild(el("div", "spec-drawer-heading", "What to look for"));
+      const ulSpec = el("ul", "spec-list");
+      spec.specs.forEach(function (line) {
+        ulSpec.appendChild(el("li", "", line));
+      });
+      panel.appendChild(ulSpec);
+    }
+    return {
+      buttonLabel: "Buying specs",
+      bodyNode: panel
+    };
   }
 
   function renderChecklist(listId, sectionKey, items) {
@@ -948,6 +1056,8 @@ _SCRIPT = r"""
       const isChecked = !!state.checked[key];
 
       const li = el("li", "check-item" + (isChecked ? " checked" : ""));
+      li.dataset.itemKey = key;
+      li.dataset.itemId = item.id;
       const cb = document.createElement("input");
       cb.type = "checkbox";
       cb.checked = isChecked;
@@ -970,6 +1080,44 @@ _SCRIPT = r"""
         saveState();
       });
       ul.appendChild(li);
+
+      const drawerSpec = customDrawerRenderer
+        ? customDrawerRenderer(item, key, BUILTIN_SPECS[item.id] || null)
+        : buildBuiltinSpecDrawer(item);
+      if (drawerSpec && drawerSpec.bodyNode) {
+        const drawerRow = el("li", "gear-drawer-row");
+        drawerRow.dataset.for = key;
+        drawerRow.dataset.itemId = item.id;
+
+        const isOpen = openDrawers.has(key);
+        const panelId = "drawer-" + sectionKey + "-" + item.id;
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "drawer-toggle-btn";
+        btn.dataset.drawerToggle = item.id;
+        btn.setAttribute("aria-expanded", isOpen ? "true" : "false");
+        btn.setAttribute("aria-controls", panelId);
+        const labelTxt = drawerSpec.buttonLabel || "Buying specs";
+        btn.textContent = labelTxt + (isOpen ? " \u25be" : " \u25b8");
+
+        const panel = el("div", "spec-drawer-panel");
+        panel.id = panelId;
+        panel.hidden = !isOpen;
+        panel.appendChild(drawerSpec.bodyNode);
+
+        btn.addEventListener("click", function () {
+          const nextOpen = !openDrawers.has(key);
+          if (nextOpen) openDrawers.add(key);
+          else openDrawers.delete(key);
+          btn.setAttribute("aria-expanded", nextOpen ? "true" : "false");
+          btn.textContent = labelTxt + (nextOpen ? " \u25be" : " \u25b8");
+          panel.hidden = !nextOpen;
+        });
+
+        drawerRow.appendChild(btn);
+        drawerRow.appendChild(panel);
+        ul.appendChild(drawerRow);
+      }
     });
   }
 
@@ -1682,6 +1830,15 @@ _SCRIPT = r"""
     showToast("Checkmarks cleared.");
   });
 
+  window.StormlampPrep.setDrawerRenderer = function (fn) {
+    customDrawerRenderer = typeof fn === "function" ? fn : null;
+    render();
+  };
+  window.StormlampPrep.getOpenDrawers = function () {
+    return Array.from(openDrawers);
+  };
+  window.StormlampPrep.rerender = render;
+
   restoreState();
   render();
 })();
@@ -1807,20 +1964,34 @@ def render_prep_planner_page(
     *,
     static_site: bool = False,
     show_ai_chat: bool = True,
+    nav_html: str | None = None,
+    reference_bars: dict[str, str] | None = None,
+    extra_head_html: str = "",
+    extra_css: str = "",
+    extra_body_end_html: str = "",
+    export_hint: str | None = None,
 ) -> str:
     """Render the standalone, zero-CDN Household Supply Planner page."""
-    refs = _build_reference_bars(
-        indexed_doc_ids,
-        indexed_doc_pages=indexed_doc_pages,
-        static_site=static_site,
+    refs = (
+        reference_bars
+        if reference_bars is not None
+        else _build_reference_bars(
+            indexed_doc_ids,
+            indexed_doc_pages=indexed_doc_pages,
+            static_site=static_site,
+        )
     )
-    nav_html = render_nav_links(
-        active="prep",
-        show_ai_chat=show_ai_chat,
-        static_site=static_site,
-        static_prefix="../",
+    resolved_nav = (
+        nav_html
+        if nav_html is not None
+        else render_nav_links(
+            active="prep",
+            show_ai_chat=show_ai_chat,
+            static_site=static_site,
+            static_prefix="../",
+        )
     )
-    prompt_hint = (
+    default_prompt_hint = (
         "Copy a prompt to paste into any AI chat (ChatGPT, Claude, local LLM, etc.) "
         "to tailor this list for dietary preferences, allergies, budget, or specific stores. "
         "Stays on your device until pasted."
@@ -1828,13 +1999,21 @@ def render_prep_planner_page(
         else "Paste the chat prompt into AI chat to tailor this list for dietary preferences, "
         "allergies, budget, or specific stores. Stays on your device until pasted."
     )
+    resolved_export_hint = export_hint if export_hint is not None else default_prompt_hint
+    specs_json = json.dumps(get_prep_buying_specs_payload(), separators=(",", ":")).replace(
+        "</", "<\\/"
+    )
+    script_body = _SCRIPT.replace("__STORMLAMP_PREP_SPECS__", specs_json)
+    head_extra = f"\n{extra_head_html}" if extra_head_html else ""
+    css_body = f"{_CSS}\n{extra_css}" if extra_css else _CSS
+    body_end_extra = f"\n{extra_body_end_html}" if extra_body_end_html else ""
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1">{head_extra}
 <title>Household Supply Planner</title>
-<style>{_CSS}</style>
+<style>{css_body}</style>
 </head>
 <body>
 <div class="wrap">
@@ -1855,7 +2034,7 @@ def render_prep_planner_page(
       Practical water, food, and home supply checklist for any disruption. Works offline.
     </p>
     <nav class="navlinks" aria-label="Stormlamp sections">
-      {nav_html}
+      {resolved_nav}
     </nav>
   </header>
 
@@ -2102,7 +2281,7 @@ def render_prep_planner_page(
         <button type="button" class="btn" id="btn-prompt">Copy Prompt for Chat</button>
       </div>
       <p class="export-hint">
-        {prompt_hint}
+        {html.escape(resolved_export_hint)}
       </p>
     </div>
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
@@ -2132,7 +2311,7 @@ def render_prep_planner_page(
     </ul>
   </details>
 </div>
-<script>{_SCRIPT}</script>
+<script>{script_body}</script>{body_end_extra}
 </body>
 </html>
 """
