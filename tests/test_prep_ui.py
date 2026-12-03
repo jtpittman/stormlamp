@@ -75,7 +75,7 @@ def test_render_html_structure_zero_cdn_and_nav() -> None:
     ):
         assert href in page
 
-    # Baseline banner & provenance legend
+    # Sources disclosure sits quietly at the bottom (after the form) with plain-English labels
     for agency in (
         "FEMA/Red Cross",
         "WHO/Sphere",
@@ -83,14 +83,18 @@ def test_render_html_structure_zero_cdn_and_nav() -> None:
         "CoTCCC/Stop the Bleed",
         "FDA",
         "EPA",
-        "Authority",
-        "Arithmetic",
-        "Estimate (Judgment)",
+        "Official Guide",
+        "Calculated",
+        "Estimate",
     ):
         assert agency in page
+    assert "Where do these numbers come from?" in page
+    assert page.index("Where do these numbers come from?") > page.index('id="prep-questionnaire"')
+    assert "Deterministic" not in page
+    assert "Provenance Legend" not in page
 
-    # Privacy cue next to AI refinement prompt button
-    assert "Local only until pasted" in page
+    # Privacy cue next to chat prompt button
+    assert "Stays on your device until you paste it" in page
     assert "cloud LLM" in page
 
     # <noscript> fallback inside <main>
@@ -1027,9 +1031,9 @@ def test_aed_ux_steppers_sticky_bar_checkoffs_and_provenance_toggle() -> None:
     assert 'data-step-for="prep-adults"' in page
     assert 'id="prep-preg" type="number" min="0" max="20"' in page
     assert "Gas Range (match-lit burners)" in page
-    assert "<h2>5. Sanitation &amp; Hygiene Plan</h2>" in page
-    assert "<h2>6. Tiered First-Aid &amp; Trauma Kit</h2>" in page
-    assert "<h2>7. Power, Air, Heat/Cool &amp; Comms</h2>" in page
+    assert "<h2>5. Toilets, Hygiene &amp; Pet Waste</h2>" in page
+    assert "<h2>6. First-Aid &amp; Trauma Kit</h2>" in page
+    assert "<h2>7. Power, Air, Heat &amp; Radio</h2>" in page
 
     scripts = re.findall(r"<script[^>]*>(.*?)</script>", page, re.DOTALL)
     assert len(scripts) == 2
@@ -1240,14 +1244,14 @@ def test_aed_ux_steppers_sticky_bar_checkoffs_and_provenance_toggle() -> None:
         timeout=15,
     )
     res = json.loads(proc.stdout)
-    assert res["initBadge"] == "VIABLE"
+    assert res["initBadge"] == "READY"
     assert res["initWaterHasAquatainers"] is True
     assert res["initFoodHasCans"] is True
     assert res["initHiddenProv"] is True
     assert res["adultsAfterUp"] == "3"
     assert res["pregMaxAfterUp"] == "3"
     assert res["adultsFlooredAt1"] == "1"
-    assert "NOT VIABLE" in res["coldBadge"]
+    assert "FIX FIRST" in res["coldBadge"]
     assert "1 BLOCKER" in res["coldBadge"]
     assert res["coldBarDanger"] is True
     assert "Extreme Cold" in res["coldVerdictText"]

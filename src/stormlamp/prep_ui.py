@@ -854,15 +854,15 @@ _ENGINE_JS = """(function (root) {
   function formatProvenanceLabel(key) {
     var k = String(key || "").trim().toLowerCase();
     if (k === "authority") {
-      return "Authority";
+      return "Official Guide";
     }
     if (k === "arithmetic") {
-      return "Arithmetic";
+      return "Calculated";
     }
     if (k === "judgment" || k === "estimate") {
-      return "Estimate (Judgment)";
+      return "Estimate";
     }
-    return "Estimate (Judgment)";
+    return "Estimate";
   }
 
   function parseIntRange(raw, fallback, minVal, maxVal, label) {
@@ -3186,7 +3186,7 @@ _UI_JS = """(function () {
     if (btn) {
       btn.classList.toggle("active", showProvenance);
       btn.setAttribute("aria-pressed", showProvenance ? "true" : "false");
-      btn.textContent = showProvenance ? "Hide Sources & Provenance" : "Show Sources & Provenance";
+      btn.textContent = showProvenance ? "Hide Sources" : "Show Sources";
     }
   }
 
@@ -3211,13 +3211,13 @@ _UI_JS = """(function () {
     if (plan.verdict.level === "critical") {
       bar.classList.add("danger");
       badge.textContent =
-        "NOT VIABLE \u00b7 " + plan.verdict.criticalCount +
+        "FIX FIRST \u00b7 " + plan.verdict.criticalCount +
         (plan.verdict.criticalCount === 1 ? " BLOCKER" : " BLOCKERS");
     } else if (plan.verdict.level === "caution") {
       bar.classList.add("warn");
-      badge.textContent = "VERIFY \u00b7 CAUTION";
+      badge.textContent = "CHECK LIMITS";
     } else {
-      badge.textContent = "VIABLE";
+      badge.textContent = "READY";
     }
     metrics.textContent =
       inp.days + "d \u00b7 " + w.storedWaterGal + " gal stored (" + w.storedWaterWeightLb +
@@ -3350,20 +3350,19 @@ _UI_JS = """(function () {
       }
     }
 
-    /* 0. AED Single-Voice Viability Verdict Banner */
+    /* 0. AED Single-Voice Verdict Banner */
     clearEl(verdictBox);
     if (verdictBox && plan.verdict) {
       var vCls = "callout-ok verdict-banner";
-      var vHeadline = "VIABLE SHELTER-IN-PLACE BASELINE (" + inp.days + " DAYS)";
+      var vHeadline = "Ready to plan (" + inp.days + " days)";
       if (plan.verdict.level === "critical") {
         vCls = "callout-danger verdict-banner";
         vHeadline =
-          "NOT VIABLE AS CONFIGURED (" + criticalAlerts.length +
-          (criticalAlerts.length === 1 ? " CRITICAL BLOCKER" : " CRITICAL BLOCKERS") +
-          ") — ACT BEFORE AN OUTAGE";
+          "Fix before an outage (" + criticalAlerts.length +
+          (criticalAlerts.length === 1 ? " critical blocker" : " critical blockers") + ")";
       } else if (plan.verdict.level === "caution") {
         vCls = "callout-warn verdict-banner";
-        vHeadline = "CAUTION — VERIFY DEPENDENCIES & RESUPPLY (" + inp.days + " DAYS)";
+        vHeadline = "Check these limits first (" + inp.days + " days)";
       }
       var vKids = [
         el("div", { "class": "alert-head" }, [
@@ -3373,7 +3372,7 @@ _UI_JS = """(function () {
       ];
       if (plan.verdict.earliestCliff) {
         var cliffPrefix =
-          plan.verdict.level === "critical" ? "Earliest Critical Cliff: " : "Earliest Operational Limit: ";
+          plan.verdict.level === "critical" ? "First critical limit: " : "First limit to plan for: ";
         vKids.push(
           el("div", { "class": "verdict-cliff" }, cliffPrefix + plan.verdict.earliestCliff)
         );
@@ -3390,13 +3389,13 @@ _UI_JS = """(function () {
       verdictBox.appendChild(el("div", { "class": vCls, role: "status" }, vKids));
     }
 
-    /* 1. Critical Blockers, Operational Advisories & What Runs Out First */
+    /* 1. Critical Blockers, Reminders & What Runs Out First */
     clearEl(conflictsBox);
     if (criticalAlerts.length === 0 && advisoryAlerts.length === 0) {
       conflictsBox.appendChild(
         el("div", { "class": "callout-ok" }, [
-          el("strong", null, "No Critical Safety Conflicts Detected: "),
-          "Your selected dwelling, capabilities, and horizon have no blocking safety conflicts."
+          el("strong", null, "No safety conflicts found: "),
+          "Your home, gear, and timeframe look good to plan."
         ])
       );
     } else {
@@ -3421,7 +3420,7 @@ _UI_JS = """(function () {
           el(
             "summary",
             null,
-            "Operational Limits & Safety Reminders (" + advisoryAlerts.length + ")"
+            "Other Limits & Safety Reminders (" + advisoryAlerts.length + ")"
           )
         ];
         for (var a = 0; a < advisoryAlerts.length; a++) {
@@ -3465,7 +3464,7 @@ _UI_JS = """(function () {
     }
     conflictsBox.appendChild(
       el("div", { "class": "callout-info" }, [
-        el("strong", null, "What Runs Out First (Failure Horizon):"),
+        el("strong", null, "What Runs Out First:"),
         tlUl
       ])
     );
@@ -3524,10 +3523,10 @@ _UI_JS = """(function () {
     if (w.needsWaterReplenishment) {
       waterTiles.push(
         statTile(
-          "Post-Day-14 Sphere Throughput",
+          "Daily Water After Day 14",
           w.sustainedDailyLiters + " L / day",
           w.sustainedDailyGal + " gal/day (~" + w.sustainedDailyWeightLb +
-            " lb/day; 15 L/person/day) — REPLENISHMENT REQUIRED",
+            " lb/day; 15 L/person/day) — Refill source required",
           "authority",
           "warn",
           "Needs named source + haul containers + filter/bleach"
@@ -4106,15 +4105,14 @@ def render_prep_planner_page(
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Stormlamp Household Prep &amp; Supply Planner (:8081 Zero-CDN)</title>
+  <title>Stormlamp Household Supply Planner</title>
   <style>{_CSS}</style>
 </head>
 <body>
   <header class="site-hdr">
-    <h1>HOUSEHOLD PREP &amp; SUPPLY PLANNER</h1>
+    <h1>Household Supply Planner</h1>
     <div class="subtitle">
-      Deterministic, 100% client-side, zero-CDN emergency supply planner. Keeps working
-      offline over plain HTTP (:8081) even when WAN and AI servers are unavailable.
+      Build a water, food, and first-aid checklist for your home. Works offline.
     </div>
     <nav class="navlinks" aria-label="Emergency portal navigation">
       <a href="/emergency">Emergency Search</a>
@@ -4129,9 +4127,8 @@ def render_prep_planner_page(
   <main>
   <noscript>
     <div class="callout-danger" role="alert">
-      <strong>JAVASCRIPT REQUIRED FOR INTERACTIVE PLANNER:</strong>
-      This interactive Household Prep &amp; Supply Planner runs 100% client-side in your
-      browser. Static zero-JS preparedness checklists and manuals remain available in
+      <strong>JavaScript is needed for the interactive planner:</strong>
+      Static checklists and emergency guides are still available in
       <a href="/emergency/binder">Printable Prep Cards</a> and
       <a href="/emergency/manuals">All Emergency Manuals</a>.
     </div>
@@ -4140,48 +4137,25 @@ def render_prep_planner_page(
   <!-- Sticky 1-Line Live Status Bar (Always Visible Above the Fold) -->
   <div id="prep-sticky-bar" class="sticky-bar" role="status" aria-live="polite">
     <div class="sticky-left">
-      <span id="sticky-badge" class="sticky-badge">VIABLE</span>
+      <span id="sticky-badge" class="sticky-badge">READY</span>
       <span id="sticky-metrics" class="sticky-metrics">14d &middot; 28 gal &middot; 4,200 kcal/d</span>
     </div>
     <a class="sticky-jump" href="#out-verdict">Jump to plan &darr;</a>
   </div>
-
-  <!-- Compact Collapsible Baselines & Provenance Legend -->
-  <details class="baseline-banner" role="region" aria-label="Deterministic baselines notice">
-    <summary>
-      Authoritative Baselines &amp; Provenance Legend (FEMA/Red Cross, WHO/Sphere, USDA/HHS,
-      CoTCCC/Stop the Bleed, FDA, EPA)
-    </summary>
-    <div style="margin-top: 0.45rem;">
-      <strong>DETERMINISTIC AUTHORITATIVE BASELINES &middot; 100% CLIENT-SIDE OFFLINE:</strong>
-      Calculations follow published agency standards with zero cloud calls and zero AI guesswork.
-      Use <strong>Show Sources &amp; Provenance</strong> on the checklist below anytime to inspect
-      line-by-line citations.
-    </div>
-    <div class="prov-legend">
-      <span>Every number &amp; item is tagged:</span>
-      <span class="prov-pill prov-authority">Authority</span>
-      <span>Published agency standard</span>
-      <span class="prov-pill prov-arithmetic">Arithmetic</span>
-      <span>Exact math from your inputs</span>
-      <span class="prov-pill prov-estimate">Estimate (Judgment)</span>
-      <span>Practical weight / sizing heuristic</span>
-    </div>
-  </details>
 
   <div id="print-profile-summary" class="print-profile-summary"></div>
 
   <!-- Compact 7-Row Questionnaire -->
   <section class="prep-card" id="prep-questionnaire" aria-label="Household profile questionnaire">
     <div class="card-head">
-      <h2>Household Profile (7 Quick Steps)</h2>
-      <span class="card-tag">Updates Live Offline</span>
+      <h2>Your Household</h2>
+      <span class="card-tag">Updates live</span>
     </div>
 
     <!-- Row 1: Duration -->
     <div class="q-row">
       <div class="q-label">
-        1. Target Duration <span class="q-hint">(1-click planning horizon)</span>
+        1. How long are you preparing for?
       </div>
       <div class="pill-row" role="group" aria-label="Planning duration">
         <button type="button" class="pill-btn" data-days="3" aria-pressed="false">3 days</button>
@@ -4248,7 +4222,7 @@ def render_prep_planner_page(
       </div>
       <div id="prep-feeding-wrap" class="sub-reveal hidden">
         <div class="q-label">
-          Infant Feeding Method <span class="q-hint">(shown when Infants &gt; 0)</span>
+          Infant Feeding Method
         </div>
         <div class="pill-row" role="group" aria-label="Infant feeding method">
           <button type="button" class="pill-btn active" data-feeding="breastfed"
@@ -4266,7 +4240,7 @@ def render_prep_planner_page(
       <div class="q-label">3. Pets</div>
       <div class="num-grid">
         <div class="field">
-          <label for="prep-dogs">Dogs (0&ndash;10)</label>
+          <label for="prep-dogs">Dogs</label>
           <div class="stepper">
             <button type="button" class="step-btn" data-step-for="prep-dogs" data-step="-1"
               aria-label="Decrease dogs">&minus;</button>
@@ -4277,7 +4251,7 @@ def render_prep_planner_page(
           </div>
         </div>
         <div class="field">
-          <label for="prep-cats">Cats (0&ndash;10)</label>
+          <label for="prep-cats">Cats</label>
           <div class="stepper">
             <button type="button" class="step-btn" data-step-for="prep-cats" data-step="-1"
               aria-label="Decrease cats">&minus;</button>
@@ -4290,7 +4264,7 @@ def render_prep_planner_page(
       </div>
       <div id="prep-dog-size-wrap" class="sub-reveal hidden">
         <div class="q-label">
-          Average Dog Size <span class="q-hint">(shown when Dogs &gt; 0)</span>
+          Average Dog Size
         </div>
         <div class="pill-row" role="group" aria-label="Average dog size">
           <button type="button" class="pill-btn" data-dog-size="small"
@@ -4305,7 +4279,7 @@ def render_prep_planner_page(
 
     <!-- Row 4: Dwelling & Water -->
     <div class="q-row">
-      <div class="q-label">4. Dwelling &amp; Water Source</div>
+      <div class="q-label">4. Home &amp; Water</div>
       <div class="dwelling-row">
         <div class="pill-row" role="group" aria-label="Dwelling type">
           <button type="button" class="pill-btn active" data-dwelling="house"
@@ -4320,10 +4294,10 @@ def render_prep_planner_page(
       </div>
     </div>
 
-    <!-- Row 5: Regional Hazards -->
+    <!-- Row 5: Local Risks -->
     <div class="q-row">
       <div class="q-label">
-        5. Regional Hazards <span class="q-hint">(multi-select)</span>
+        5. Local Risks <span class="q-hint">(tap any that apply)</span>
       </div>
       <div class="pill-row" role="group" aria-label="Regional hazards">
         <button type="button" class="pill-btn hazard-chip" data-hazard="earthquake"
@@ -4339,11 +4313,11 @@ def render_prep_planner_page(
       </div>
     </div>
 
-    <!-- Row 6: Grid-Down Capabilities -->
+    <!-- Row 6: Backup Gear -->
     <div class="q-row">
       <div class="q-label">
-        6. What Works With the Grid Down?
-        <span class="q-hint">(all OFF by default &mdash; select only what you have)</span>
+        6. Backup Gear You Already Have
+        <span class="q-hint">(tap only what works without power)</span>
       </div>
       <div class="pill-row" role="group" aria-label="Grid-down capabilities">
         <button type="button" class="pill-btn" data-cap="gas_range"
@@ -4361,14 +4335,14 @@ def render_prep_planner_page(
       </div>
     </div>
 
-    <!-- Row 7: Medical & Access Needs -->
+    <!-- Row 7: Medical Needs -->
     <div class="q-row">
       <div class="q-label">
-        7. Medical &amp; Access Needs <span class="q-hint">(multi-select)</span>
+        7. Medical Needs <span class="q-hint">(tap any that apply)</span>
       </div>
       <div class="pill-row" role="group" aria-label="Medical and access needs">
         <button type="button" class="pill-btn med-chip" data-med="daily_rx_meds"
-          aria-pressed="false">Daily Rx Meds</button>
+          aria-pressed="false">Daily Prescriptions</button>
         <button type="button" class="pill-btn med-chip" data-med="refrigerated_meds"
           aria-pressed="false">Refrigerated Meds (e.g. Insulin)</button>
         <button type="button" class="pill-btn med-chip" data-med="severe_allergies_asthma"
@@ -4387,39 +4361,39 @@ def render_prep_planner_page(
     <span id="prep-packed-progress" class="packed-badge">Packed: 0 / 0 checked</span>
     <div class="toolbar-actions">
       <button id="btn-toggle-provenance" type="button" class="toggle-chip" aria-pressed="false">
-        Show Sources &amp; Provenance
+        Show Sources
       </button>
       <button id="btn-reset-prep" type="button" class="toggle-chip">
-        Reset Saved Profile &amp; Checkmarks
+        Reset
       </button>
     </div>
   </div>
 
   <div id="out-verdict" aria-live="polite"></div>
 
-  <!-- 1. Conflicts & Shortfalls / What Runs Out First -->
+  <!-- 1. What to Fix First & What Runs Out First -->
   <section class="prep-card" id="sec-conflicts" aria-live="polite">
     <div class="card-head">
-      <h2>1. Critical Blockers, Safety Rules &amp; Failure Timeline</h2>
+      <h2>1. What to Fix First &amp; What Runs Out First</h2>
       <span class="card-tag">Act First</span>
     </div>
     <div id="out-conflicts"></div>
   </section>
 
-  <!-- 2. Staged Action Roadmap -->
+  <!-- 2. Step-by-Step Plan -->
   <section class="prep-card" id="sec-stages" aria-live="polite">
     <div class="card-head">
-      <h2>2. Staged Action Roadmap</h2>
+      <h2>2. Step-by-Step Plan</h2>
       <span class="card-tag">Start With Stage 1</span>
     </div>
     <div id="out-stages"></div>
   </section>
 
-  <!-- 3. Water Plan -->
+  <!-- 3. Water -->
   <section class="prep-card" id="sec-water" aria-live="polite">
     <div class="card-head">
-      <h2>3. Water Storage &amp; Replenishment Plan</h2>
-      <span class="card-tag">FEMA / WHO / Sphere</span>
+      <h2>3. Water</h2>
+      <span class="card-tag">Storage &amp; Refills</span>
     </div>
     <div id="out-water"></div>
     <div class="ref-bar">
@@ -4428,11 +4402,11 @@ def render_prep_planner_page(
     </div>
   </section>
 
-  <!-- 4. Food & Cooking Plan -->
+  <!-- 4. Food & Cooking -->
   <section class="prep-card" id="sec-food" aria-live="polite">
     <div class="card-head">
-      <h2>4. Food &amp; Off-Grid Cooking Plan</h2>
-      <span class="card-tag">USDA / UNHCR / WFP</span>
+      <h2>4. Food &amp; Cooking</h2>
+      <span class="card-tag">No-Cook &amp; Staples</span>
     </div>
     <div id="out-food"></div>
     <div class="ref-bar">
@@ -4441,20 +4415,20 @@ def render_prep_planner_page(
     </div>
   </section>
 
-  <!-- 5. Sanitation & Hygiene -->
+  <!-- 5. Toilets, Hygiene & Pet Waste -->
   <section class="prep-card" id="sec-sanitation" aria-live="polite">
     <div class="card-head">
-      <h2>5. Sanitation &amp; Hygiene Plan</h2>
-      <span class="card-tag">Card B1 / CDC / Sphere</span>
+      <h2>5. Toilets, Hygiene &amp; Pet Waste</h2>
+      <span class="card-tag">Waterless Basics</span>
     </div>
     <div id="out-sanitation"></div>
   </section>
 
-  <!-- 6. Tiered First-Aid & Trauma Kit -->
+  <!-- 6. First-Aid & Trauma Kit -->
   <section class="prep-card" id="sec-firstaid" aria-live="polite">
     <div class="card-head">
-      <h2>6. Tiered First-Aid &amp; Trauma Kit</h2>
-      <span class="card-tag">CoTCCC / Red Cross / Household</span>
+      <h2>6. First-Aid &amp; Trauma Kit</h2>
+      <span class="card-tag">Bleeding, Everyday &amp; Home</span>
     </div>
     <div id="out-firstaid"></div>
     <div class="ref-bar">
@@ -4463,11 +4437,11 @@ def render_prep_planner_page(
     </div>
   </section>
 
-  <!-- 7. Power, Air, Heat/Cool & Comms -->
+  <!-- 7. Power, Air, Heat & Radio -->
   <section class="prep-card" id="sec-power" aria-live="polite">
     <div class="card-head">
-      <h2>7. Power, Air, Heat/Cool &amp; Comms</h2>
-      <span class="card-tag">Baseline + Hazard Modules</span>
+      <h2>7. Power, Air, Heat &amp; Radio</h2>
+      <span class="card-tag">Backup &amp; Local Risks</span>
     </div>
     <div id="out-power"></div>
     <div class="ref-bar">
@@ -4477,28 +4451,46 @@ def render_prep_planner_page(
   </section>
   </div>
 
-  <!-- 7. Action Bar -->
+  <!-- Action Bar -->
   <section class="action-bar" id="sec-actions" aria-label="Checklist export and print actions">
     <button id="btn-print-plan" type="button" class="btn danger">
-      Print Shopping &amp; Prep Checklist
+      Print Checklist
     </button>
     <button id="btn-copy-checklist" type="button" class="btn">
       Copy Plain-Text Checklist
     </button>
     <button id="btn-copy-ai-prompt" type="button" class="btn secondary">
-      Copy AI Refinement Prompt
+      Copy Prompt for Chat
     </button>
     <span class="privacy-cue">
-      Local only until pasted &mdash; contains household counts &amp; medical flags;
-      review before sharing with a cloud LLM.
+      Stays on your device until you paste it &mdash; contains your household counts &amp;
+      medical flags; review before sharing with a cloud LLM.
     </span>
     <span id="prep-action-status" class="action-status" role="status" aria-live="polite"></span>
   </section>
+
+  <!-- Quiet Collapsible Sources & Methodology Note (Bottom of Page) -->
+  <details class="baseline-banner" role="region" aria-label="Sources and methodology">
+    <summary>Where do these numbers come from?</summary>
+    <div style="margin-top: 0.45rem;">
+      Quantities and safety rules come from published FEMA/Red Cross, WHO/Sphere, USDA/HHS,
+      CoTCCC/Stop the Bleed, FDA, and EPA guides &mdash; calculated directly on your device
+      with no AI guesswork. Tap <strong>Show Sources</strong> above anytime to see the exact
+      source behind each item.
+    </div>
+    <div class="prov-legend">
+      <span class="prov-pill prov-authority">Official Guide</span>
+      <span>Published safety standard</span>
+      <span class="prov-pill prov-arithmetic">Calculated</span>
+      <span>Scaled from your household</span>
+      <span class="prov-pill prov-estimate">Estimate</span>
+      <span>Practical sizing or weight guide</span>
+    </div>
+  </details>
   </main>
 
   <footer class="site-ftr">
-    Stormlamp Offline Emergency Portal (:8081) &middot; Zero-CDN, Deterministic Household Prep
-    Planner.
+    Stormlamp Emergency Portal &middot; Offline Household Supply Planner
   </footer>
 
   <script id="stormlamp-prep-engine">
