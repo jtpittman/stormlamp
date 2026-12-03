@@ -75,7 +75,7 @@ def test_render_html_structure_zero_cdn_and_nav() -> None:
     ):
         assert href in page
 
-    # Sources disclosure sits quietly at the bottom (after the form) with plain-English labels
+    # Sources disclosure sits quietly at the bottom (after the form) with plain-English copy
     for agency in (
         "FEMA/Red Cross",
         "WHO/Sphere",
@@ -83,15 +83,14 @@ def test_render_html_structure_zero_cdn_and_nav() -> None:
         "CoTCCC/Stop the Bleed",
         "FDA",
         "EPA",
-        "Official Guide",
-        "Calculated",
-        "Estimate",
     ):
         assert agency in page
     assert "Where do these numbers come from?" in page
     assert page.index("Where do these numbers come from?") > page.index('id="prep-questionnaire"')
     assert "Deterministic" not in page
     assert "Provenance Legend" not in page
+    assert 'id="prep-sticky-bar"' not in page
+    assert 'id="btn-toggle-provenance"' not in page
 
     # Privacy cue next to chat prompt button
     assert "Stays on your device until you paste it" in page
@@ -1015,19 +1014,18 @@ def test_python_and_js_prep_planner_15_persona_parity() -> None:
     assert "adult" in bad_infant["error"].lower()
 
 
-def test_aed_ux_steppers_sticky_bar_checkoffs_and_provenance_toggle() -> None:
+def test_aed_ux_steppers_checkoffs_and_single_voice_layout() -> None:
     node_bin = shutil.which("node")
     if node_bin is None:
         pytest.skip("node not available in PATH")
 
     page = render_prep_planner_page({"epa-emergency-water"})
 
-    # Static HTML checks for AED UX controls
-    assert 'id="prep-sticky-bar"' in page
-    assert 'id="btn-toggle-provenance"' in page
+    # Static HTML checks for clean human-first UX controls
+    assert 'id="prep-sticky-bar"' not in page
+    assert 'id="btn-toggle-provenance"' not in page
     assert 'id="btn-reset-prep"' in page
     assert 'id="prep-packed-progress"' in page
-    assert 'id="plan-output-wrap" class="hide-provenance"' in page
     assert 'data-step-for="prep-adults"' in page
     assert 'id="prep-preg" type="number" min="0" max="20"' in page
     assert "Gas Range (match-lit burners)" in page
@@ -1041,7 +1039,6 @@ def test_aed_ux_steppers_sticky_bar_checkoffs_and_provenance_toggle() -> None:
 
     harness = f"""
     const elements = Object.create(null);
-    const allNodes = [];
     const store = Object.create(null);
 
     function makeClassList() {{
@@ -1098,7 +1095,6 @@ def test_aed_ux_steppers_sticky_bar_checkoffs_and_provenance_toggle() -> None:
         }},
       }};
       if (id) elements[id] = node;
-      allNodes.push(node);
       return node;
     }}
 
@@ -1109,8 +1105,7 @@ def test_aed_ux_steppers_sticky_bar_checkoffs_and_provenance_toggle() -> None:
     }}
 
     const ids = [
-      "prep-sticky-bar", "sticky-badge", "sticky-metrics",
-      "prep-packed-progress", "btn-toggle-provenance", "btn-reset-prep",
+      "prep-packed-progress", "btn-reset-prep",
       "prep-adults", "prep-children", "prep-infants", "prep-preg", "prep-dogs", "prep-cats",
       "prep-feeding-wrap", "prep-dog-size-wrap", "prep-well", "prep-error-wrap",
       "plan-output-wrap", "out-verdict", "out-conflicts", "out-stages", "out-water",
@@ -1125,7 +1120,6 @@ def test_aed_ux_steppers_sticky_bar_checkoffs_and_provenance_toggle() -> None:
     for (const childId of outIds) {{
       elements["plan-output-wrap"].appendChild(elements[childId]);
     }}
-    elements["plan-output-wrap"].classList.add("hide-provenance");
     elements["prep-adults"].value = "2";
     elements["prep-adults"].setAttribute("min", "0");
     elements["prep-adults"].setAttribute("max", "20");
@@ -1143,9 +1137,6 @@ def test_aed_ux_steppers_sticky_bar_checkoffs_and_provenance_toggle() -> None:
     const stepAdultsUp = makeEl("button");
     stepAdultsUp.setAttribute("data-step-for", "prep-adults");
     stepAdultsUp.setAttribute("data-step", "1");
-    const stepInfantsUp = makeEl("button");
-    stepInfantsUp.setAttribute("data-step-for", "prep-infants");
-    stepInfantsUp.setAttribute("data-step", "1");
     const hazCold = makeEl("button");
     hazCold.setAttribute("data-hazard", "extreme_cold");
 
@@ -1162,7 +1153,7 @@ def test_aed_ux_steppers_sticky_bar_checkoffs_and_provenance_toggle() -> None:
       body: makeEl("body"),
       getElementById: (id) => elements[id] || null,
       querySelectorAll: (sel) => {{
-        if (sel === "[data-step-for]") return [stepAdultsDown, stepAdultsUp, stepInfantsUp];
+        if (sel === "[data-step-for]") return [stepAdultsDown, stepAdultsUp];
         if (sel === "[data-hazard]") return [hazCold];
         if (sel === ".kit-check") {{
           const found = [];
@@ -1178,10 +1169,18 @@ def test_aed_ux_steppers_sticky_bar_checkoffs_and_provenance_toggle() -> None:
     {engine_js}
     {ui_js}
 
-    const initBadge = elements["sticky-badge"].textContent;
     const initWaterText = elements["out-water"].textContent;
     const initFoodText = elements["out-food"].textContent;
-    const initHiddenProv = elements["plan-output-wrap"].classList.contains("hide-provenance");
+    const initStagesText = elements["out-stages"].textContent;
+
+    // Non-packable warning rows (e.g. Safety Boundary: NO Sutures) MUST NOT have checkboxes
+    const noteOnlyRows = [];
+    collectByClass(elements["out-firstaid"], "is-note-only", noteOnlyRows);
+    const noteOnlyHasCheckbox = noteOnlyRows.some((n) => {{
+      const cbs = [];
+      collectByClass(n, "kit-check", cbs);
+      return cbs.length > 0;
+    }});
 
     // 1. Poka-yoke steppers: adults 2 -> 3 updates prep-preg max to 3; cannot step adults below 1
     stepAdultsUp.trigger("click");
@@ -1192,17 +1191,12 @@ def test_aed_ux_steppers_sticky_bar_checkoffs_and_provenance_toggle() -> None:
     stepAdultsDown.trigger("click");
     const adultsFlooredAt1 = elements["prep-adults"].value;
 
-    // 2. Selecting Extreme Cold flips sticky bar immediately to NOT VIABLE · 1 BLOCKER
+    // 2. Selecting Extreme Cold renders blocker ONCE in out-verdict (not duplicated in out-conflicts)
     hazCold.trigger("click");
-    const coldBadge = elements["sticky-badge"].textContent;
-    const coldBarDanger = elements["prep-sticky-bar"].classList.contains("danger");
     const coldVerdictText = elements["out-verdict"].textContent;
+    const coldConflictsText = elements["out-conflicts"].textContent;
 
-    // 3. Toggle provenance visibility
-    elements["btn-toggle-provenance"].trigger("click");
-    const provVisibleAfterToggle = !elements["plan-output-wrap"].classList.contains("hide-provenance");
-
-    // 4. Interactive check-off persists & updates packed counter
+    // 3. Interactive check-off persists & updates packed counter
     const boxes = global.document.querySelectorAll(".kit-check");
     const totalBoxes = boxes.length;
     boxes[0].checked = true;
@@ -1210,30 +1204,29 @@ def test_aed_ux_steppers_sticky_bar_checkoffs_and_provenance_toggle() -> None:
     const packedAfterCheck = elements["prep-packed-progress"].textContent;
     const savedJsonPresent = Boolean(store["stormlamp.prep.v1"]);
 
-    // 5. Reset clears storage, checkmarks, and restores defaults
+    // 4. Reset clears storage, checkmarks, and restores defaults
     elements["btn-reset-prep"].trigger("click");
     const adultsAfterReset = elements["prep-adults"].value;
     const packedAfterReset = elements["prep-packed-progress"].textContent;
-    const provHiddenAfterReset = elements["plan-output-wrap"].classList.contains("hide-provenance");
 
     process.stdout.write(JSON.stringify({{
-      initBadge,
+      initWaterHasStorePrefix: initWaterText.includes("Store "),
       initWaterHasAquatainers: initWaterText.includes("Aquatainers"),
       initFoodHasCans: initFoodText.includes("cans/pouches"),
-      initHiddenProv,
+      initStagesHasBracketTags:
+        initStagesText.includes("[Authority]") || initStagesText.includes("[Arithmetic"),
+      noteOnlyCount: noteOnlyRows.length,
+      noteOnlyHasCheckbox,
       adultsAfterUp,
       pregMaxAfterUp,
       adultsFlooredAt1,
-      coldBadge,
-      coldBarDanger,
       coldVerdictText,
-      provVisibleAfterToggle,
+      coldConflictsHasDupTitle: coldConflictsText.includes("CRITICAL SHORTFALL: Extreme Cold"),
       totalBoxes,
       packedAfterCheck,
       savedJsonPresent,
       adultsAfterReset,
-      packedAfterReset,
-      provHiddenAfterReset
+      packedAfterReset
     }}));
     """
     proc = subprocess.run(
@@ -1244,23 +1237,21 @@ def test_aed_ux_steppers_sticky_bar_checkoffs_and_provenance_toggle() -> None:
         timeout=15,
     )
     res = json.loads(proc.stdout)
-    assert res["initBadge"] == "READY"
+    assert res["initWaterHasStorePrefix"] is True
     assert res["initWaterHasAquatainers"] is True
     assert res["initFoodHasCans"] is True
-    assert res["initHiddenProv"] is True
+    assert res["initStagesHasBracketTags"] is False
+    assert res["noteOnlyCount"] >= 1
+    assert res["noteOnlyHasCheckbox"] is False
     assert res["adultsAfterUp"] == "3"
     assert res["pregMaxAfterUp"] == "3"
     assert res["adultsFlooredAt1"] == "1"
-    assert "FIX FIRST" in res["coldBadge"]
-    assert "1 BLOCKER" in res["coldBadge"]
-    assert res["coldBarDanger"] is True
     assert "Extreme Cold" in res["coldVerdictText"]
-    assert res["provVisibleAfterToggle"] is True
+    assert res["coldConflictsHasDupTitle"] is False
     assert res["totalBoxes"] >= 8
     assert res["packedAfterCheck"].startswith("Packed: 1 / ")
     assert res["savedJsonPresent"] is True
     assert res["adultsAfterReset"] == "2"
     assert res["packedAfterReset"].startswith("Packed: 0 / ")
-    assert res["provHiddenAfterReset"] is True
 
 

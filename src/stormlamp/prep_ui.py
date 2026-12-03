@@ -86,93 +86,36 @@ _CSS = """
     list-style-position: inside;
   }
   .baseline-banner strong { color: var(--blue); }
-  .sticky-bar {
-    position: sticky;
-    top: 0;
-    z-index: 40;
+  .form-footer {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 0.55rem;
+    gap: 0.6rem;
     flex-wrap: wrap;
-    padding: 0.5rem 0.8rem;
-    margin: 0 0 0.85rem 0;
-    border-radius: 8px;
-    border: 2px solid var(--green-border);
-    background: var(--green-bg);
-    box-shadow: 0 2px 8px rgba(17, 24, 39, 0.12);
-    font-size: 0.9rem;
+    margin-top: 0.75rem;
+    padding-top: 0.65rem;
+    border-top: 1px solid #e5e7eb;
   }
-  .sticky-bar.warn {
-    border-color: var(--amber-border);
-    background: var(--amber-bg);
-  }
-  .sticky-bar.danger {
-    border-color: var(--red);
-    background: var(--red-bg);
-  }
-  .sticky-left {
-    display: flex;
-    align-items: center;
-    gap: 0.55rem;
-    flex-wrap: wrap;
-  }
-  .sticky-badge {
-    display: inline-block;
-    padding: 0.15rem 0.5rem;
-    border-radius: 4px;
-    font-size: 0.78rem;
-    font-weight: 900;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-    background: var(--green);
-    color: #ffffff;
-  }
-  .sticky-bar.warn .sticky-badge { background: var(--amber); }
-  .sticky-bar.danger .sticky-badge { background: var(--red); }
-  .sticky-metrics {
-    font-weight: 700;
-    color: var(--ink);
-  }
-  .sticky-jump {
-    display: inline-flex;
-    align-items: center;
-    min-height: 34px;
-    padding: 0.2rem 0.65rem;
-    border-radius: 6px;
-    background: var(--blue);
-    color: #ffffff;
-    text-decoration: none;
-    font-size: 0.84rem;
-    font-weight: 700;
-  }
-  .plan-toolbar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.55rem;
-    flex-wrap: wrap;
-    padding: 0.5rem 0.75rem;
-    margin-bottom: 0.75rem;
-    background: var(--card-bg);
-    border: 1.5px solid var(--border);
-    border-radius: 8px;
+  .form-footer-note {
     font-size: 0.86rem;
+    color: var(--muted);
+    font-weight: 600;
   }
   .packed-badge {
     font-weight: 800;
+    font-size: 0.86rem;
     color: var(--green);
   }
-  .toolbar-actions {
+  .head-tools {
     display: flex;
-    gap: 0.45rem;
+    gap: 0.5rem;
     flex-wrap: wrap;
     align-items: center;
   }
-  .toggle-chip {
-    min-height: 36px;
-    padding: 0.25rem 0.65rem;
-    font-size: 0.84rem;
+  .reset-chip {
+    min-height: 32px;
+    padding: 0.2rem 0.6rem;
+    font-size: 0.82rem;
     font-weight: 700;
     background: #f3f4f6;
     color: var(--ink);
@@ -180,19 +123,14 @@ _CSS = """
     border-radius: 6px;
     cursor: pointer;
   }
-  .toggle-chip.active {
-    background: var(--blue);
+  .reset-chip:hover {
     border-color: var(--blue);
-    color: #ffffff;
-  }
-  .hide-provenance .prov-pill,
-  .hide-provenance .kit-src {
-    display: none;
   }
   .stepper {
     display: flex;
     align-items: stretch;
     gap: 0.25rem;
+    max-width: 175px;
   }
   .step-btn {
     min-width: 44px;
@@ -230,9 +168,18 @@ _CSS = """
     padding-left: 1.2rem;
   }
   .verdict-blockers li {
-    margin: 0.22rem 0;
-    font-weight: 700;
+    margin: 0.35rem 0;
+  }
+  .blocker-action {
+    font-weight: 800;
     color: var(--red-dark);
+    display: block;
+  }
+  .blocker-why {
+    font-size: 0.88rem;
+    color: var(--ink);
+    display: block;
+    margin-top: 0.1rem;
   }
   .advisory-details {
     margin-top: 0.65rem;
@@ -245,7 +192,7 @@ _CSS = """
     cursor: pointer;
     font-weight: 800;
     font-size: 0.9rem;
-    color: var(--amber);
+    color: var(--blue);
     padding: 0.15rem 0;
   }
   .buy-hint {
@@ -268,6 +215,16 @@ _CSS = """
   }
   .kit-item.is-checked .kit-note {
     opacity: 0.62;
+  }
+  .kit-item.is-note-only {
+    background: var(--slate-bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 0.5rem 0.65rem;
+    margin-top: 0.35rem;
+  }
+  .kit-item.is-note-only .kit-title {
+    color: var(--amber);
   }
   .prov-legend {
     display: flex;
@@ -752,8 +709,8 @@ _CSS = """
     }
     .navlinks,
     .baseline-banner,
-    .sticky-bar,
-    .plan-toolbar,
+    .head-tools,
+    .form-footer,
     #prep-questionnaire,
     .action-bar,
     .ref-bar,
@@ -780,7 +737,7 @@ _CSS = """
       border: 1.5px solid #000000;
       background: #ffffff;
     }
-    .kit-title::before {
+    .kit-item:not(.is-note-only) .kit-title::before {
       content: "[ ] ";
       font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     }
@@ -2793,7 +2750,6 @@ _UI_JS = """(function () {
 
   var STORAGE_KEY = "stormlamp.prep.v1";
   var checkedItems = Object.create(null);
-  var showProvenance = false;
   var totalCheckableItems = 0;
 
   function safeStorageGet() {
@@ -2912,14 +2868,10 @@ _UI_JS = """(function () {
     return map[al.code] || al.title;
   }
 
-  function statTile(label, value, sub, prov, variant, buyHint) {
+  function statTile(label, value, sub, variant, buyHint) {
     var cls = "stat" + (variant ? " " + variant : "");
-    var topKids = [el("div", { "class": "stat-label" }, label)];
-    if (prov) {
-      topKids.push(provPill(prov));
-    }
     var kids = [
-      el("div", { "class": "stat-top" }, topKids),
+      el("div", { "class": "stat-label" }, label),
       el("div", { "class": "stat-value" }, value)
     ];
     if (sub) {
@@ -2931,7 +2883,24 @@ _UI_JS = """(function () {
     return el("div", { "class": cls }, kids);
   }
 
+  function isNonPackableNote(itemText) {
+    var s = String(itemText || "");
+    return (
+      s.indexOf("Safety Boundary:") === 0 ||
+      s.indexOf("No specialized") === 0 ||
+      s.indexOf("No Safe Off-Grid") === 0
+    );
+  }
+
   function kitRow(itemObj, sectionKey) {
+    if (isNonPackableNote(itemObj.item)) {
+      return el("li", { "class": "kit-item is-note-only" }, [
+        el("div", { "class": "kit-main" }, [
+          el("div", { "class": "kit-title" }, itemObj.item),
+          itemObj.note ? el("div", { "class": "kit-note" }, itemObj.note) : null
+        ])
+      ]);
+    }
     var key = makeItemKey(sectionKey || "kit", itemObj.item);
     var isChecked = Boolean(checkedItems[key]);
     var cb = el("input", {
@@ -2946,10 +2915,6 @@ _UI_JS = """(function () {
       el("div", { "class": "kit-main" }, [
         el("div", { "class": "kit-title" }, itemObj.item),
         itemObj.note ? el("div", { "class": "kit-note" }, itemObj.note) : null
-      ]),
-      el("div", { "class": "kit-meta" }, [
-        provPill(itemObj.provenance),
-        el("span", { "class": "kit-src" }, itemObj.source)
       ])
     ]);
     cb.addEventListener("change", function () {
@@ -2982,16 +2947,15 @@ _UI_JS = """(function () {
     } else if (noteObj.severity === "warn") {
       cls = "callout-warn";
     }
+    var detailText = String(noteObj.detail || "").replace(
+      /^Chemical\\/fuel contamination stop condition:\\s*/i,
+      ""
+    );
     return el("div", { "class": cls }, [
       el("div", { "class": "alert-head" }, [
-        el("strong", null, noteObj.title),
-        el("span", null, [
-          provPill(noteObj.provenance),
-          " ",
-          el("span", { "class": "kit-src" }, noteObj.source)
-        ])
+        el("strong", null, noteObj.title)
       ]),
-      el("div", null, noteObj.detail)
+      el("div", null, detailText)
     ]);
   }
 
@@ -3172,56 +3136,8 @@ _UI_JS = """(function () {
       hazards: state.hazards.slice(),
       capabilities: state.capabilities.slice(),
       medicalNeeds: state.medicalNeeds.slice(),
-      showProvenance: showProvenance,
       checkedItems: checkedItems
     });
-  }
-
-  function applyProvenanceVisibility() {
-    var wrap = byId("plan-output-wrap");
-    var btn = byId("btn-toggle-provenance");
-    if (wrap) {
-      wrap.classList.toggle("hide-provenance", !showProvenance);
-    }
-    if (btn) {
-      btn.classList.toggle("active", showProvenance);
-      btn.setAttribute("aria-pressed", showProvenance ? "true" : "false");
-      btn.textContent = showProvenance ? "Hide Sources" : "Show Sources";
-    }
-  }
-
-  function updateStickyBar(plan) {
-    var bar = byId("prep-sticky-bar");
-    var badge = byId("sticky-badge");
-    var metrics = byId("sticky-metrics");
-    if (!bar || !badge || !metrics) {
-      return;
-    }
-    bar.classList.remove("warn");
-    bar.classList.remove("danger");
-    if (!plan || !plan.ok) {
-      bar.classList.add("danger");
-      badge.textContent = "CHECK INPUTS";
-      metrics.textContent = (plan && plan.error) ? plan.error : "Fix invalid inputs";
-      return;
-    }
-    var inp = plan.input;
-    var w = plan.water;
-    var f = plan.food;
-    if (plan.verdict.level === "critical") {
-      bar.classList.add("danger");
-      badge.textContent =
-        "FIX FIRST \u00b7 " + plan.verdict.criticalCount +
-        (plan.verdict.criticalCount === 1 ? " BLOCKER" : " BLOCKERS");
-    } else if (plan.verdict.level === "caution") {
-      bar.classList.add("warn");
-      badge.textContent = "CHECK LIMITS";
-    } else {
-      badge.textContent = "READY";
-    }
-    metrics.textContent =
-      inp.days + "d \u00b7 " + w.storedWaterGal + " gal stored (" + w.storedWaterWeightLb +
-      " lb) \u00b7 " + f.dailyKcal.toLocaleString() + " kcal/d";
   }
 
   function updateStepperBounds() {
@@ -3272,7 +3188,6 @@ _UI_JS = """(function () {
     updateStepperBounds();
     var plan = P.planHouseholdSupplies(readOpts());
     lastPlan = plan;
-    updateStickyBar(plan);
     persistState();
 
     var errWrap = byId("prep-error-wrap");
@@ -3350,7 +3265,7 @@ _UI_JS = """(function () {
       }
     }
 
-    /* 0. AED Single-Voice Verdict Banner */
+    /* 1. Single-Voice Plan Summary, Blockers (Stated Once) & What Runs Out First */
     clearEl(verdictBox);
     if (verdictBox && plan.verdict) {
       var vCls = "callout-ok verdict-banner";
@@ -3366,8 +3281,7 @@ _UI_JS = """(function () {
       }
       var vKids = [
         el("div", { "class": "alert-head" }, [
-          el("strong", null, vHeadline),
-          provPill("arithmetic")
+          el("strong", null, vHeadline)
         ])
       ];
       if (plan.verdict.earliestCliff) {
@@ -3380,7 +3294,13 @@ _UI_JS = """(function () {
       if (criticalAlerts.length > 0) {
         var blockerUl = el("ul", { "class": "verdict-blockers" });
         for (var bi = 0; bi < criticalAlerts.length; bi++) {
-          blockerUl.appendChild(el("li", null, shortBlockerAction(criticalAlerts[bi])));
+          var blk = criticalAlerts[bi];
+          blockerUl.appendChild(
+            el("li", null, [
+              el("span", { "class": "blocker-action" }, shortBlockerAction(blk)),
+              el("span", { "class": "blocker-why" }, blk.detail)
+            ])
+          );
         }
         vKids.push(blockerUl);
       } else {
@@ -3389,63 +3309,32 @@ _UI_JS = """(function () {
       verdictBox.appendChild(el("div", { "class": vCls, role: "status" }, vKids));
     }
 
-    /* 1. Critical Blockers, Reminders & What Runs Out First */
     clearEl(conflictsBox);
-    if (criticalAlerts.length === 0 && advisoryAlerts.length === 0) {
-      conflictsBox.appendChild(
-        el("div", { "class": "callout-ok" }, [
-          el("strong", null, "No safety conflicts found: "),
-          "Your home, gear, and timeframe look good to plan."
-        ])
-      );
-    } else {
-      for (var c = 0; c < criticalAlerts.length; c++) {
-        var crit = criticalAlerts[c];
-        conflictsBox.appendChild(
-          el("div", { "class": "callout-danger", role: "alert" }, [
+    if (advisoryAlerts.length > 0) {
+      var advChildren = [
+        el(
+          "summary",
+          null,
+          "Other Limits & Safety Reminders (" + advisoryAlerts.length + ")"
+        )
+      ];
+      for (var a = 0; a < advisoryAlerts.length; a++) {
+        var adv = advisoryAlerts[a];
+        var aCls = adv.severity === "danger" ? "callout-warn" : "callout-info";
+        advChildren.push(
+          el("div", { "class": aCls }, [
             el("div", { "class": "alert-head" }, [
-              el("strong", null, crit.title),
-              el("span", null, [
-                provPill(crit.provenance),
-                " ",
-                el("span", { "class": "kit-src" }, crit.source)
-              ])
+              el("strong", null, adv.title)
             ]),
-            el("div", null, crit.detail)
+            el("div", null, adv.detail)
           ])
         );
       }
-      if (advisoryAlerts.length > 0) {
-        var advChildren = [
-          el(
-            "summary",
-            null,
-            "Other Limits & Safety Reminders (" + advisoryAlerts.length + ")"
-          )
-        ];
-        for (var a = 0; a < advisoryAlerts.length; a++) {
-          var adv = advisoryAlerts[a];
-          var aCls = adv.severity === "danger" ? "callout-warn" : "callout-info";
-          advChildren.push(
-            el("div", { "class": aCls }, [
-              el("div", { "class": "alert-head" }, [
-                el("strong", null, adv.title),
-                el("span", null, [
-                  provPill(adv.provenance),
-                  " ",
-                  el("span", { "class": "kit-src" }, adv.source)
-                ])
-              ]),
-              el("div", null, adv.detail)
-            ])
-          );
-        }
-        var advAttrs = { "class": "advisory-details" };
-        if (criticalAlerts.length === 0) {
-          advAttrs.open = "open";
-        }
-        conflictsBox.appendChild(el("details", advAttrs, advChildren));
+      var advAttrs = { "class": "advisory-details" };
+      if (criticalAlerts.length === 0) {
+        advAttrs.open = "open";
       }
+      conflictsBox.appendChild(el("details", advAttrs, advChildren));
     }
 
     var tlUl = el("ul", { "class": "timeline-list" });
@@ -3476,7 +3365,11 @@ _UI_JS = """(function () {
       var stg = plan.stages[s];
       var ul = el("ul");
       for (var b = 0; b < stg.bullets.length; b++) {
-        ul.appendChild(el("li", null, stg.bullets[b]));
+        var cleanBullet = String(stg.bullets[b] || "").replace(
+          /\\s*\\[(?:Authority|Arithmetic|Estimate)[^\\]]*\\]/g,
+          ""
+        );
+        ul.appendChild(el("li", null, cleanBullet));
       }
       stageGrid.appendChild(
         el("div", { "class": "stage-box active-stage" }, [
@@ -3487,9 +3380,9 @@ _UI_JS = """(function () {
     }
     stagesBox.appendChild(stageGrid);
 
-    /* 3. Water Plan */
+    /* 3. Water Plan (Consistent Gallons First, Clear Store-vs-Refill Explanation) */
     clearEl(waterBox);
-    var breakdown = [w.eaters + " eater(s) base " + w.baseGal.toFixed(1) + " gal"];
+    var breakdown = [w.eaters + " person(s) " + w.baseGal.toFixed(1) + " gal"];
     if (w.heatGal > 0) {
       breakdown.push("heat +" + w.heatGal.toFixed(1) + " gal");
     }
@@ -3502,20 +3395,22 @@ _UI_JS = """(function () {
     if (w.petGal > 0) {
       breakdown.push("pets +" + w.petGal.toFixed(2) + " gal");
     }
+    var storeExplain = w.needsWaterReplenishment
+      ? "Home storage caps at 14 days (" + w.storedWaterWeightLb +
+        " lb) — storing " + inp.days + " days at home is too heavy."
+      : w.storedWaterLiters + " L total · weighs " + w.storedWaterWeightLb + " lb";
     var waterTiles = [
       statTile(
-        "Daily Water Need",
+        "Drinking & Basic Need (Days 1\u2013" + w.storedDays + ")",
         w.dailyWaterGal + " gal / day",
-        w.dailyWaterLiters + " L/day (" + breakdown.join(" · ") + ")",
-        "authority",
+        breakdown.join(" · ") + " (" + w.dailyWaterLiters + " L/day)",
         "ok",
-        "Stage 1 (3d starter): " + w.stage1_3dGal + " gal (" + w.stage1_3dWeightLb + " lb)"
+        "First 3 days: store " + w.stage1_3dGal + " gal (" + w.stage1_3dWeightLb + " lb)"
       ),
       statTile(
-        "Stored Target (Days 1\u2013" + w.storedDays + ")",
-        w.storedWaterGal + " gal (" + w.storedWaterWeightLb + " lb)",
-        w.storedWaterLiters + " L ready stored",
-        "arithmetic",
+        "Water to Store at Home (Days 1\u2013" + w.storedDays + ")",
+        "Store " + w.storedWaterGal + " gal",
+        storeExplain,
         null,
         waterContainersHint(w.storedWaterGal)
       )
@@ -3523,81 +3418,105 @@ _UI_JS = """(function () {
     if (w.needsWaterReplenishment) {
       waterTiles.push(
         statTile(
-          "Daily Water After Day 14",
-          w.sustainedDailyLiters + " L / day",
-          w.sustainedDailyGal + " gal/day (~" + w.sustainedDailyWeightLb +
-            " lb/day; 15 L/person/day) — Refill source required",
-          "authority",
+          "Daily Refill Needed (Days 15\u2013" + inp.days + ")",
+          w.sustainedDailyGal + " gal / day",
+          w.sustainedDailyLiters + " L/day (~" + w.sustainedDailyWeightLb +
+            " lb/day) — rises after Day 14 to cover multi-week cooking & washing",
           "warn",
-          "Needs named source + haul containers + filter/bleach"
+          "Needs a nearby water source + filter/bleach"
         )
       );
     }
     waterBox.appendChild(el("div", { "class": "stat-grid" }, waterTiles));
     waterBox.appendChild(
       el("ul", { "class": "check-ul" }, [
-        el("li", null, [
-          "Store in food-grade HDPE containers out of direct sun; rotate every 6 months ",
-          provPill("authority"),
-          " (FEMA / Red Cross)."
-        ]),
-        el("li", null, [
-          "Disinfection backup: plain unscented NaOCl bleach (5.25\u20138.25%) + dropper " +
-          "(dose via /emergency/calc#water) or rolling boil 1 min (3 min > 5,000 ft) ",
-          provPill("authority"),
-          " (EPA)."
-        ])
+        el("li", null, "Store in food-grade HDPE containers out of direct sun; rotate every 6 months."),
+        el(
+          "li",
+          null,
+          "Disinfection backup: plain unscented bleach (5.25\u20138.25%) + dropper " +
+          "(use the Water Chlorination Calculator below) or rolling boil 1 min (3 min > 5,000 ft)."
+        )
       ])
     );
+    var urgentWaterNotes = [];
+    var generalWaterNotes = [];
     for (var wn = 0; wn < w.notes.length; wn++) {
-      waterBox.appendChild(noteCallout(w.notes[wn]));
+      if (
+        w.notes[wn].code === "chemical_water_limit" ||
+        w.notes[wn].code === "crypto_filter_spec"
+      ) {
+        generalWaterNotes.push(w.notes[wn]);
+      } else {
+        urgentWaterNotes.push(w.notes[wn]);
+      }
+    }
+    for (var uw = 0; uw < urgentWaterNotes.length; uw++) {
+      waterBox.appendChild(noteCallout(urgentWaterNotes[uw]));
+    }
+    if (generalWaterNotes.length > 0) {
+      var waterRulesChildren = [
+        el("summary", null, "Water treatment safety rules (boiling, bleach & chemical limits)")
+      ];
+      for (var gw = 0; gw < generalWaterNotes.length; gw++) {
+        waterRulesChildren.push(noteCallout(generalWaterNotes[gw]));
+      }
+      var waterRulesAttrs = { "class": "advisory-details" };
+      if (inp.privateWell || inp.hazards.indexOf("hurricane_flood") !== -1) {
+        waterRulesAttrs.open = "open";
+      }
+      waterBox.appendChild(el("details", waterRulesAttrs, waterRulesChildren));
     }
 
     /* 4. Food & Cooking Plan */
     clearEl(foodBox);
+    var foodPeopleParts = [];
+    if (inp.adults > 0) {
+      foodPeopleParts.push(inp.adults + " adult \u00d7 2,100");
+    }
+    if (inp.children > 0) {
+      foodPeopleParts.push(inp.children + " child \u00d7 1,500");
+    }
+    if (inp.pregnantOrNursing > 0) {
+      foodPeopleParts.push(inp.pregnantOrNursing + " preg/nursing +400");
+    }
     foodBox.appendChild(
       el("div", { "class": "stat-grid" }, [
         statTile(
-          "Daily Calorie Target",
-          f.dailyKcal.toLocaleString() + " kcal / day",
-          inp.adults + " adult \u00d7 2,100 + " + inp.children + " child \u00d7 1,500" +
-            (inp.pregnantOrNursing > 0
-              ? " + " + inp.pregnantOrNursing + " preg/nursing \u00d7 400"
-              : ""),
-          "authority",
+          "Household Daily Food Need",
+          f.dailyKcal.toLocaleString() + " cal / day",
+          foodPeopleParts.join(" + ") + " (total for everyone ages 1+)",
           "ok"
         ),
         statTile(
-          "No-Cook Ready-to-Eat",
+          "No-Cook Food to Store",
           f.noCookDays + " days (~" + f.noCookWeightLb + " lb)",
-          "2.0 lb / 2,100 kcal-day estimate · " +
-            (f.hasSafeOffgridCooking
-              ? "3-day immediate bridge before cooking"
-              : "Capped at " + f.noCookDays + "d (no verified safe off-grid cooking)"),
-          "judgment",
+          f.hasSafeOffgridCooking
+            ? "Ready-to-eat meals for Days 1\u20133 before you start cooking"
+            : "Capped at " + f.noCookDays + " days (no grid-down stove selected)",
           null,
           f.noCookWeightLb > 0 ? noCookContainersHint(f.noCookWeightLb) : null
         ),
         statTile(
-          "Dry Staples (" + f.stapleDays + " days)",
+          "Dry Staples to Store (" + f.stapleDays + " days)",
           f.totalStaplesLb + " lb total",
-          "Grains " + f.grainsKg + " kg · Pulses " + f.pulsesKg + " kg · Blended " +
-            f.blendedFoodKg + " kg · Oil " + f.oilKg + " kg · Sugar " + f.sugarKg +
-            " kg · Salt " + f.saltG + " g",
-          "arithmetic",
+          f.stapleDays > 0
+            ? "Grains " + f.grainsKg + " kg · Beans/lentils " + f.pulsesKg + " kg · Oats/blended " +
+              f.blendedFoodKg + " kg · Oil " + f.oilKg + " kg · Sugar " + f.sugarKg +
+              " kg · Salt " + f.saltG + " g"
+            : "Set to 0 lb until a safe grid-down stove is selected above",
           f.uncoveredCookingDays > 0 ? "warn" : null
         ),
         statTile(
-          "Off-Grid Cooking Status",
+          "Grid-Down Cooking",
           f.hasSafeOffgridCooking
-            ? "Safe Off-Grid Ready"
+            ? "Safe Stove Ready"
             : (f.uncoveredCookingDays > 0
-              ? f.uncoveredCookingDays + " Uncovered Days"
-              : "No-Cook Sufficient"),
+              ? f.uncoveredCookingDays + " Days Uncovered"
+              : "No-Cook Only"),
           f.hasSafeOffgridCooking
-            ? "Complete ~2,113-2,125 kcal UNHCR/WFP staples enabled after Day 3"
-            : "Electric-only / dwelling-restricted cooking",
-          "authority",
+            ? "Dry staples unlocked after Day 3"
+            : "Select a safe stove in Step 6 if you have one",
           f.uncoveredCookingDays > 0 ? "danger" : "ok"
         )
       ])
@@ -3827,9 +3746,6 @@ _UI_JS = """(function () {
       state.medicalNeeds = saved.medicalNeeds.slice();
       syncChipGroupFromList("[data-med]", "data-med", state.medicalNeeds);
     }
-    if (typeof saved.showProvenance === "boolean") {
-      showProvenance = saved.showProvenance;
-    }
     if (saved.checkedItems && typeof saved.checkedItems === "object") {
       var ckKeys = Object.keys(saved.checkedItems);
       for (var ck = 0; ck < ckKeys.length; ck++) {
@@ -3881,21 +3797,11 @@ _UI_JS = """(function () {
     });
   }
 
-  var provToggleBtn = byId("btn-toggle-provenance");
-  if (provToggleBtn) {
-    provToggleBtn.addEventListener("click", function () {
-      showProvenance = !showProvenance;
-      applyProvenanceVisibility();
-      persistState();
-    });
-  }
-
   var resetBtn = byId("btn-reset-prep");
   if (resetBtn) {
     resetBtn.addEventListener("click", function () {
       safeStorageClear();
       checkedItems = Object.create(null);
-      showProvenance = false;
       state.days = 14;
       state.feeding = "breastfed";
       state.dogSize = "medium";
@@ -3927,14 +3833,12 @@ _UI_JS = """(function () {
       if (wellCb) {
         wellCb.checked = false;
       }
-      applyProvenanceVisibility();
       renderPlan();
       setStatus("Reset saved profile and checkmarks to default.");
     });
   }
 
   restoreSavedState();
-  applyProvenanceVisibility();
   renderPlan();
 })();
 """
@@ -4133,15 +4037,6 @@ def render_prep_planner_page(
       <a href="/emergency/manuals">All Emergency Manuals</a>.
     </div>
   </noscript>
-
-  <!-- Sticky 1-Line Live Status Bar (Always Visible Above the Fold) -->
-  <div id="prep-sticky-bar" class="sticky-bar" role="status" aria-live="polite">
-    <div class="sticky-left">
-      <span id="sticky-badge" class="sticky-badge">READY</span>
-      <span id="sticky-metrics" class="sticky-metrics">14d &middot; 28 gal &middot; 4,200 kcal/d</span>
-    </div>
-    <a class="sticky-jump" href="#out-verdict">Jump to plan &darr;</a>
-  </div>
 
   <div id="print-profile-summary" class="print-profile-summary"></div>
 
@@ -4351,32 +4246,26 @@ def render_prep_planner_page(
           aria-pressed="false">Powered Medical Device (CPAP / O2 / Mobility)</button>
       </div>
     </div>
+
+    <div class="form-footer">
+      <span class="form-footer-note">Your checklist below updates automatically as you tap.</span>
+      <a class="btn small" href="#sec-conflicts">See Your Plan &darr;</a>
+    </div>
   </section>
 
   <div id="prep-error-wrap" class="hidden" aria-live="assertive"></div>
 
-  <div id="plan-output-wrap" class="hide-provenance">
-  <!-- Compact Action-First Plan Toolbar -->
-  <div class="plan-toolbar" aria-label="Checklist display and saved progress">
-    <span id="prep-packed-progress" class="packed-badge">Packed: 0 / 0 checked</span>
-    <div class="toolbar-actions">
-      <button id="btn-toggle-provenance" type="button" class="toggle-chip" aria-pressed="false">
-        Show Sources
-      </button>
-      <button id="btn-reset-prep" type="button" class="toggle-chip">
-        Reset
-      </button>
-    </div>
-  </div>
-
-  <div id="out-verdict" aria-live="polite"></div>
-
-  <!-- 1. What to Fix First & What Runs Out First -->
+  <div id="plan-output-wrap">
+  <!-- 1. Plan Summary, What to Fix First & What Runs Out First -->
   <section class="prep-card" id="sec-conflicts" aria-live="polite">
     <div class="card-head">
-      <h2>1. What to Fix First &amp; What Runs Out First</h2>
-      <span class="card-tag">Act First</span>
+      <h2>1. Your Plan Summary &amp; What Runs Out First</h2>
+      <div class="head-tools">
+        <span id="prep-packed-progress" class="packed-badge">Packed: 0 / 0 checked</span>
+        <button id="btn-reset-prep" type="button" class="reset-chip">Reset</button>
+      </div>
     </div>
+    <div id="out-verdict" aria-live="polite"></div>
     <div id="out-conflicts"></div>
   </section>
 
@@ -4475,16 +4364,8 @@ def render_prep_planner_page(
     <div style="margin-top: 0.45rem;">
       Quantities and safety rules come from published FEMA/Red Cross, WHO/Sphere, USDA/HHS,
       CoTCCC/Stop the Bleed, FDA, and EPA guides &mdash; calculated directly on your device
-      with no AI guesswork. Tap <strong>Show Sources</strong> above anytime to see the exact
-      source behind each item.
-    </div>
-    <div class="prov-legend">
-      <span class="prov-pill prov-authority">Official Guide</span>
-      <span>Published safety standard</span>
-      <span class="prov-pill prov-arithmetic">Calculated</span>
-      <span>Scaled from your household</span>
-      <span class="prov-pill prov-estimate">Estimate</span>
-      <span>Practical sizing or weight guide</span>
+      with no AI guesswork. Use the manual buttons under each section above to open the
+      original reference pages stored on Stormlamp.
     </div>
   </details>
   </main>
