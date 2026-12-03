@@ -1695,7 +1695,34 @@ def _ref_link(href: str, label: str) -> str:
 def _build_reference_bars(
     indexed_doc_ids: set[str] | None,
     indexed_doc_pages: dict[str, int] | None = None,
+    *,
+    static_site: bool = False,
 ) -> dict[str, str]:
+    sep = " &middot; "
+    if static_site:
+        return {
+            "water": sep.join(
+                [
+                    _ref_link("../calc/#water", "Water Chlorination Calculator"),
+                    _ref_link("../", "Printable Safe Water Card (B1)"),
+                ]
+            ),
+            "food": _ref_link("../calc/#canning", "USDA Canning & High-Altitude Boil Calculator"),
+            "health": sep.join(
+                [
+                    _ref_link("../calc/#ors", "ORS Rehydration Calculator"),
+                    _ref_link("../calc/#dosing", "mg/kg Dosing Calculator"),
+                    _ref_link("../", "Printable Emergency Cards"),
+                ]
+            ),
+            "power": sep.join(
+                [
+                    _ref_link("../calc/#power", "Battery & Solar Calculator"),
+                    _ref_link("../", "Printable Power & Radio Cards"),
+                ]
+            ),
+        }
+
     docs = set(indexed_doc_ids) if indexed_doc_ids is not None else set()
 
     def _has_doc_page(doc_id: str, page: int) -> bool:
@@ -1777,9 +1804,22 @@ def _build_reference_bars(
 def render_prep_planner_page(
     indexed_doc_ids: set[str] | None = None,
     indexed_doc_pages: dict[str, int] | None = None,
+    *,
+    static_site: bool = False,
+    show_ai_chat: bool = True,
 ) -> str:
     """Render the standalone, zero-CDN Household Supply Planner page."""
-    refs = _build_reference_bars(indexed_doc_ids, indexed_doc_pages=indexed_doc_pages)
+    refs = _build_reference_bars(
+        indexed_doc_ids,
+        indexed_doc_pages=indexed_doc_pages,
+        static_site=static_site,
+    )
+    nav_html = render_nav_links(
+        active="prep",
+        show_ai_chat=show_ai_chat,
+        static_site=static_site,
+        static_prefix="../",
+    )
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -1807,7 +1847,7 @@ def render_prep_planner_page(
       Practical water, food, and home supply checklist for any disruption. Works offline.
     </p>
     <nav class="navlinks" aria-label="Stormlamp sections">
-      {render_nav_links(active="prep")}
+      {nav_html}
     </nav>
   </header>
 

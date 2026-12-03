@@ -99,6 +99,8 @@ def render_interactive_binder_html(
     preset: str = "",
     selected_modules: set[str] | None = None,
     layout: str = "full",
+    standalone: bool = True,
+    show_ai_chat: bool = True,
 ) -> str:
     """Render self-contained zero-CDN printable HTML binder with interactive zero-LLM selector."""
     clean_preset = preset.strip().lower()
@@ -241,7 +243,10 @@ def render_interactive_binder_html(
         active="binder",
         right_html='<button type="button" class="btn primary print-btn" onclick="window.print()">'
         "Print / Save PDF</button>",
+        show_ai_chat=show_ai_chat,
         extra_class="screen-only",
+        static_site=standalone,
+        static_prefix="./",
     )
 
     return f"""<!doctype html>

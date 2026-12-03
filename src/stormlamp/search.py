@@ -322,6 +322,29 @@ _VETERINARY_QUERY_RE = re.compile(
     r"chicken|chickens|sheep|pig|pigs|animal|animals)\b",
     re.IGNORECASE,
 )
+_HUMAN_ANIMAL_BITE_RE = re.compile(
+    r"\b(?:"
+    r"(?:bit|bitten|bite|bites|scratch\w*|maul\w*|attack\w*|claw\w*|kick\w*)"
+    r"\s+(?:by\s+)?(?:a\s+|an\s+|the\s+|stray\s+|feral\s+|neighbor'?s\s+)?(?:dog|cat|pet|animal|horse|goat|pig)"
+    r"|(?:dog|cat|animal)\s+(?:bite|bites|scratch\w*)"
+    r")\b",
+    re.IGNORECASE,
+)
+_HUMAN_PATIENT_RE = re.compile(
+    r"\b(child|children|kid|kids|baby|infant|toddler|newborn|son|daughter|wife|husband|"
+    r"mom|dad|mother|father|parent|person|adult|human|patient|friend|someone|myself|"
+    r"my\s+(?:hand|hands|arm|arms|leg|legs|foot|feet|face|finger|fingers|neck|head|ankle|wrist))\b",
+    re.IGNORECASE,
+)
+_PET_AS_PATIENT_RE = re.compile(
+    r"\b(?:"
+    r"(?:my|our|the|a)\s+(?:dog|cat|pet|puppy|kitten|goat|horse|cow|chicken|sheep|pig)"
+    r"\s+(?:is|was|has|got|ate|swallowed|bleed\w*|vomit\w*|chok\w*|limp\w*|seiz\w*|collapsed|injured|hurt)"
+    r"|(?:dog|cat|pet|puppy|kitten)'?s\s+(?:paw|paws|ear|ears|tail|fur|snout|muzzle|collar|belly|leg)"
+    r"|\b(?:vet|veterinary|canine|feline|livestock)\b"
+    r")\b",
+    re.IGNORECASE,
+)
 _OBSTETRIC_QUERY_RE = re.compile(
     r"\b(pregnan\w*|birth|childbirth|labor|labour|midwife|postpartum|afterbirth|"
     r"miscarriage|abortion|uterus|uterine|vaginal|placenta|delivery|newborn|"
@@ -339,9 +362,28 @@ def is_veterinary_doc(doc_id: str, title: str) -> bool:
     return bool(_VETERINARY_DOC_RE.search(f"{doc_id} {title}"))
 
 
+def detect_patient_species(query: str) -> str:
+    """Return `'pet'`, `'human'`, or `'neutral'` for species-aware search routing.
+
+    Distinguishes human patients injured by an animal (e.g. 'my child was bitten by a dog')
+    from veterinary emergencies where the animal itself is the patient (e.g. 'dog bleeding').
+    """
+    has_animal = bool(_VETERINARY_QUERY_RE.search(query))
+    if not has_animal:
+        return "human"
+    pet_patient = bool(_PET_AS_PATIENT_RE.search(query))
+    human_bite = bool(_HUMAN_ANIMAL_BITE_RE.search(query))
+    human_patient = bool(_HUMAN_PATIENT_RE.search(query))
+    if (human_bite or human_patient) and not pet_patient:
+        return "human"
+    if pet_patient and (human_bite or human_patient):
+        return "neutral"
+    return "pet"
+
+
 def is_veterinary_query(query: str) -> bool:
-    """Return True when the user explicitly asks about pets, animals, or veterinary care."""
-    return bool(_VETERINARY_QUERY_RE.search(query))
+    """Return True when the animal itself is the patient (not a human bitten by an animal)."""
+    return detect_patient_species(query) == "pet"
 
 
 def _heading_title_bonus(
@@ -991,10 +1033,17 @@ class HybridCorpusSearcher:
         by_id = {str(r["chunk_id"]): r for r in detail_rows}
         ordered_rows = [by_id[cid] for cid in ranked_cids if cid in by_id]
 
-        vet_query = is_veterinary_query(query)
+        species = detect_patient_species(query)
+        vet_query = species == "pet"
         general_trauma_bleed = bool(
             _GENERAL_TRAUMA_BLEED_RE.search(query) and not _OBSTETRIC_QUERY_RE.search(query)
         )
+
+        def _is_demoted_species_row(row: sqlite3.Row) -> bool:
+            if doc_id is not None or species == "neutral":
+                return False
+            doc_is_vet = is_veterinary_doc(str(row["doc_id"]), str(row["title"]))
+            return doc_is_vet and not vet_query
 
         def _domain_adjustment(row: sqlite3.Row, *, ce_scale: bool) -> float:
             if doc_id is not None:
@@ -1004,11 +1053,11 @@ class HybridCorpusSearcher:
             r_title = str(row["title"])
             r_cat = str(row["category"])
             if is_veterinary_doc(r_doc, r_title):
-                if vet_query:
+                if species == "pet":
                     adj += 1.5 if ce_scale else 0.025
-                else:
+                elif species == "human":
                     adj -= 2.0 if ce_scale else 0.028
-            elif general_trauma_bleed:
+            elif general_trauma_bleed and species != "pet":
                 if r_cat == "trauma_pcc":
                     adj += 0.35 if ce_scale else 0.008
                 elif r_cat == "pharmacology_peds":
@@ -1069,10 +1118,15 @@ class HybridCorpusSearcher:
             else (max_per_doc if max_per_doc is not None else (2 if top_k >= 4 else None))
         )
         if effective_cap is not None and effective_cap > 0:
+            # Partition out demoted cross-species rows so diversity capping across
+            # same-domain manuals can NEVER promote a penalized vet hit ahead of a
+            # strong 3rd page from a relevant human clinical manual.
+            primary_rows = [r for r in deduped_rows if not _is_demoted_species_row(r)]
+            demoted_rows = [r for r in deduped_rows if _is_demoted_species_row(r)]
             selected_rows: list[sqlite3.Row] = []
             overflow_rows: list[sqlite3.Row] = []
             doc_counts: dict[str, int] = {}
-            for r in deduped_rows:
+            for r in primary_rows:
                 d_key = str(r["doc_id"])
                 if doc_counts.get(d_key, 0) < effective_cap:
                     doc_counts[d_key] = doc_counts.get(d_key, 0) + 1
@@ -1083,6 +1137,8 @@ class HybridCorpusSearcher:
                     break
             if len(selected_rows) < top_k:
                 selected_rows.extend(overflow_rows[: top_k - len(selected_rows)])
+            if len(selected_rows) < top_k:
+                selected_rows.extend(demoted_rows[: top_k - len(selected_rows)])
         else:
             selected_rows = deduped_rows[:top_k]
 

@@ -2282,7 +2282,25 @@ def _ref_link(href: str, label: str, *, secondary: bool = False) -> str:
     return f'<a class="ref-link" href="{html.escape(href, quote=True)}">{html.escape(label)}</a>'
 
 
-def _build_reference_bars(indexed_doc_ids: set[str]) -> dict[str, str]:
+def _build_reference_bars(
+    indexed_doc_ids: set[str],
+    *,
+    static_site: bool = False,
+) -> dict[str, str]:
+    if static_site:
+        return {
+            "water": " &middot; ".join(
+                [
+                    _ref_link("../", "Printable Safe Water Card (B1)"),
+                    _ref_link("../prep/", "Household Supply Planner"),
+                ]
+            ),
+            "ors": _ref_link("../", "Printable Safe Water & ORS Card (B1)"),
+            "dosing": _ref_link("../", "Printable Emergency Cards"),
+            "canning": _ref_link("../prep/", "Household Supply Planner"),
+            "power": _ref_link("../", "Printable Power & LiFePO4 Card (O1)"),
+        }
+
     water_links: list[str] = []
     if "epa-emergency-water" in indexed_doc_ids:
         water_links.append(
@@ -2384,10 +2402,15 @@ def _build_reference_bars(indexed_doc_ids: set[str]) -> dict[str, str]:
     }
 
 
-def render_calculators_page(indexed_doc_ids: set[str] | None = None) -> str:
+def render_calculators_page(
+    indexed_doc_ids: set[str] | None = None,
+    *,
+    static_site: bool = False,
+    show_ai_chat: bool = True,
+) -> str:
     """Render the standalone, zero-CDN offline emergency calculators page."""
     docs = set(indexed_doc_ids) if indexed_doc_ids is not None else set()
-    refs = _build_reference_bars(docs)
+    refs = _build_reference_bars(docs, static_site=static_site)
     site_hdr = render_site_header(
         title="Emergency Calculators",
         subtitle=(
@@ -2395,7 +2418,16 @@ def render_calculators_page(indexed_doc_ids: set[str] | None = None) -> str:
             "pressure canning, battery runtime, and unit conversion."
         ),
         active="calc",
+        show_ai_chat=show_ai_chat,
         nav_label="Emergency portal navigation",
+        static_site=static_site,
+        static_prefix="../",
+    )
+    noscript_links = (
+        '<a href="../">Printable Prep Cards</a>'
+        if static_site
+        else '<a href="/emergency/binder">Printable Prep Cards</a> and '
+        '<a href="/emergency/manuals">All Emergency Manuals</a>'
     )
 
     return f"""<!DOCTYPE html>
@@ -2414,9 +2446,7 @@ def render_calculators_page(indexed_doc_ids: set[str] | None = None) -> str:
   <noscript>
     <div class="callout-danger" role="alert">
       <strong>JavaScript is required for interactive calculators.</strong>
-      Static reference tables remain available in
-      <a href="/emergency/binder">Printable Prep Cards</a> and
-      <a href="/emergency/manuals">All Emergency Manuals</a>.
+      Static reference tables remain available in {noscript_links}.
     </div>
   </noscript>
 

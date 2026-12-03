@@ -157,10 +157,21 @@ def classify_zim_domain(zim_id: str) -> str:
 
 def detect_query_domains(query: str) -> set[str]:
     """Identify high-level subject intents present in a search query."""
+    from stormlamp.search import detect_patient_species
+
     found: set[str] = set()
     for domain, pat in _QUERY_DOMAIN_PATTERNS:
         if pat.search(query):
             found.add(domain)
+    if "vet" in found:
+        species = detect_patient_species(query)
+        if species == "human":
+            # Human patient injured by an animal (e.g. 'child bitten by a dog') -> medical, not vet.
+            found.discard("vet")
+            found.add("medical")
+        elif species == "neutral":
+            found.discard("vet")
+            found.add("vet_neutral")
     return found
 
 
@@ -175,6 +186,15 @@ def _zim_domain_multiplier(zim_domain: str, query_domains: set[str]) -> float:
         if zim_domain in ("tech", "bicycles"):
             return 0.25
         return 0.75
+
+    if "vet_neutral" in query_domains:
+        if zim_domain in ("medical", "vet"):
+            return 1.18
+        if zim_domain in ("disaster", "general"):
+            return 1.05
+        if zim_domain in ("tech", "bicycles"):
+            return 0.25
+        return 0.85
 
     if "tech" in query_domains and "medical" not in query_domains:
         if zim_domain == "tech":
@@ -647,7 +667,7 @@ class ZimCorpusManager:
 
         core_tokens, extra_tokens = expand_query_tokens(query)
         query_domains = detect_query_domains(query)
-        per_archive = max(2, min(limit, 4))
+        per_archive = max(2, min(limit, 12))
 
         # Rank lightweight candidates across all archives BEFORE extracting article HTML/Markdown
         # so domain affinity and title relevance break ties instead of alphabetical zim_id order.
@@ -662,7 +682,7 @@ class ZimCorpusManager:
 
         candidates.sort(key=lambda item: (-item[0], item[1], item[3]))
 
-        # Soft per-archive cap (max 2 per archive when multiple archives returned results)
+        # Soft per-archive cap (allows 1-2 matching archives to still fill `limit` via overflow)
         distinct_archives = len({item[1] for item in candidates})
         max_per_archive = 2 if distinct_archives > 1 and limit >= 3 else limit
         selected: list[tuple[float, str, ZimArchiveBackend, str, str]] = []

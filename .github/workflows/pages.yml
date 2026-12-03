@@ -1,4 +1,4 @@
-name: Deploy 0-Watt Printable Binder to GitHub Pages
+name: Deploy Stormlamp Offline Tools to GitHub Pages
 
 on:
   push:
@@ -7,6 +7,9 @@ on:
       - "binder/cards.toml"
       - "binder/golden-minute-binder.html"
       - "src/stormlamp/binder.py"
+      - "src/stormlamp/prep_ui.py"
+      - "src/stormlamp/calc_ui.py"
+      - "src/stormlamp/ui_theme.py"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 
@@ -29,10 +32,24 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Package standalone 0-watt printable binder
+      - name: Build static offline tools site (Binder, Supply Planner, Calculators)
         run: |
-          mkdir -p _site
+          mkdir -p _site/prep _site/calc
           cp binder/golden-minute-binder.html _site/index.html
+          PYTHONPATH=src python3 - <<'PY'
+          from pathlib import Path
+          from stormlamp.calc_ui import render_calculators_page
+          from stormlamp.prep_ui import render_prep_planner_page
+          from stormlamp.ui_theme import STORMLAMP_FAVICON_SVG
+
+          Path("_site/prep/index.html").write_text(
+              render_prep_planner_page(static_site=True), encoding="utf-8"
+          )
+          Path("_site/calc/index.html").write_text(
+              render_calculators_page(static_site=True), encoding="utf-8"
+          )
+          Path("_site/favicon.ico").write_text(STORMLAMP_FAVICON_SVG, encoding="utf-8")
+          PY
           touch _site/.nojekyll
 
       - name: Configure GitHub Pages

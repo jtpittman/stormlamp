@@ -291,9 +291,41 @@ BASE_THEME_CSS = """
 """
 
 
-def render_nav_links(*, active: str, show_ai_chat: bool = True) -> str:
+STATIC_REPO_URL = "https://github.com/jtpittman/stormlamp"
+
+
+def render_nav_links(
+    *,
+    active: str,
+    show_ai_chat: bool = True,
+    static_site: bool = False,
+    static_prefix: str = "./",
+) -> str:
     """Render the unified Stormlamp navigation bar with active-page highlight."""
     items: list[str] = []
+    if static_site:
+        prefix = static_prefix if static_prefix.endswith("/") else f"{static_prefix}/"
+        static_entries: tuple[tuple[str, str, str], ...] = (
+            ("binder", prefix, "Print Cards"),
+            ("prep", f"{prefix}prep/", "Supply Planner"),
+            ("calc", f"{prefix}calc/", "Calculators"),
+        )
+        for key, href, label in static_entries:
+            if key == active:
+                items.append(
+                    f'<a href="{html.escape(href, quote=True)}" class="active" '
+                    f'aria-current="page">{html.escape(label)}</a>'
+                )
+            else:
+                items.append(
+                    f'<a href="{html.escape(href, quote=True)}">{html.escape(label)}</a>'
+                )
+        items.append(
+            f'<a href="{html.escape(STATIC_REPO_URL, quote=True)}" '
+            'target="_blank" rel="noopener">GitHub Repo</a>'
+        )
+        return "\n      ".join(items)
+
     for key, href, label in NAV_ITEMS:
         if key == active:
             items.append(
@@ -318,11 +350,18 @@ def render_site_header(
     show_ai_chat: bool = True,
     extra_class: str = "",
     nav_label: str = "Stormlamp navigation",
+    static_site: bool = False,
+    static_prefix: str = "./",
 ) -> str:
     """Render the shared warm-stone Stormlamp header card."""
     cls = f"site-hdr {extra_class}".strip()
     right_block = f"\n      {right_html}" if right_html else ""
-    nav_html = render_nav_links(active=active, show_ai_chat=show_ai_chat)
+    nav_html = render_nav_links(
+        active=active,
+        show_ai_chat=show_ai_chat,
+        static_site=static_site,
+        static_prefix=static_prefix,
+    )
     return (
         f'<header class="{html.escape(cls, quote=True)}">\n'
         f'    <div class="hdr-top">\n'

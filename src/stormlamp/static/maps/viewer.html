@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Offline Emergency Vector Maps — Stormlamp</title>
+  <link rel="icon" type="image/svg+xml" href="/emergency/favicon.svg">
   <link rel="stylesheet" href="/emergency/maps/vendor/maplibre-gl.css">
   <style>
     :root {
@@ -133,7 +134,7 @@
       <a href="/emergency/binder">Cards</a>
       <a href="/emergency/manuals">Manuals</a>
       <a href="/kiwix/">Kiwix</a>
-      <a href="/">AI Chat</a>
+      <a id="nav-ai-chat" href="/">AI Chat</a>
     </div>
   </header>
 
@@ -612,6 +613,11 @@
     });
 
     document.getElementById("poi-search").addEventListener("input", renderMarkersAndList);
+  }
+
+  const aiLink = document.getElementById("nav-ai-chat");
+  if (aiLink && window.location.port === "8081") {
+    aiLink.style.display = "none";
   }
 
   init().catch((err) => {

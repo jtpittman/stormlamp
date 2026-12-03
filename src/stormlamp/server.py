@@ -81,7 +81,9 @@ from stormlamp.search import (
     SearchHit,
     build_default_embedder,
     build_default_reranker,
+    detect_patient_species,
     expand_query_tokens,
+    is_veterinary_doc,
     wrap_retrieved_evidence,
 )
 from stormlamp.ui_theme import BASE_THEME_CSS, STORMLAMP_FAVICON_SVG, render_site_header
@@ -629,25 +631,63 @@ def _should_opportunistically_search_web(
 
 def _match_golden_cards(cards: list[GoldenMinuteCard], query: str) -> list[GoldenMinuteCard]:
     core, extra = expand_query_tokens(query)
-    terms = set(core) | set(extra)
+    core_set = set(core)
+    terms = core_set | set(extra)
     if not terms:
         return []
-    scored: list[tuple[int, GoldenMinuteCard]] = []
+    species = detect_patient_species(query)
+    scored: list[tuple[tuple[int, int, int], GoldenMinuteCard]] = []
     for card in cards:
+        card_is_pet = (
+            card.module == "pets"
+            or card.category == "pets"
+            or is_veterinary_doc(card.id, card.title)
+        )
+        if species == "human" and card_is_pet:
+            continue
         haystack = " ".join(
             [
                 card.title,
                 card.summary,
+                card.use_when,
                 card.first_action,
                 " ".join(card.never_do),
                 " ".join(card.steps),
             ]
         ).lower()
-        hits = sum(1 for tok in terms if tok in haystack)
-        if hits >= 2 or any(tok in card.title.lower() for tok in core if len(tok) >= 4):
-            scored.append((hits, card))
-    scored.sort(key=lambda item: -item[0])
+        core_hits = sum(1 for tok in core_set if tok in haystack)
+        total_hits = sum(1 for tok in terms if tok in haystack)
+        title_hit = any(tok in card.title.lower() for tok in core if len(tok) >= 4)
+        use_hit = any(tok in card.use_when.lower() for tok in core if len(tok) >= 3)
+        pet_card_match = species == "pet" and card_is_pet and (core_hits >= 1 or use_hit)
+        if total_hits >= 2 or title_hit or pet_card_match:
+            if species == "pet":
+                if card_is_pet:
+                    species_rank = 2
+                elif card.module in ("birth", "infant"):
+                    continue
+                else:
+                    species_rank = 1
+            else:
+                species_rank = 0 if card_is_pet else 1
+            scored.append(((species_rank, core_hits, total_hits), card))
+    scored.sort(key=lambda item: item[0], reverse=True)
     return [c for _, c in scored[:3]]
+
+
+def _to_root_relative_emergency_url(raw_url: str) -> str:
+    """Keep `/emergency/...` URLs same-origin so reader CSP `img-src 'self'` never blocks scans."""
+    if not raw_url:
+        return ""
+    parsed = urllib.parse.urlsplit(raw_url)
+    if parsed.path.startswith("/emergency/"):
+        out = parsed.path
+        if parsed.query:
+            out += f"?{parsed.query}"
+        if parsed.fragment:
+            out += f"#{parsed.fragment}"
+        return out
+    return raw_url
 
 
 _MD_TABLE_SEP_LINE_RE = re.compile(r"^\|\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?\s*$")
@@ -1005,6 +1045,7 @@ def _render_emergency_portal_html(
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" type="image/svg+xml" href="/emergency/favicon.svg">
   <title>Stormlamp Emergency Library</title>
   <style>
 {BASE_THEME_CSS}
@@ -3598,11 +3639,20 @@ def create_app(
             media_type="application/json",
         )
 
+    def _has_ai_chat_route(request: Request) -> bool:
+        if cfg.llm_mode == "none":
+            return False
+        if request.headers.get("x-stormlamp-fallback", "").strip() == "1":
+            return False
+        host_hdr = (request.headers.get("host") or "").strip().lower()
+        return not host_hdr.endswith(":8081")
+
     @app.get("/", include_in_schema=False)
     def root_redirect() -> RedirectResponse:
         return RedirectResponse(url="/emergency", status_code=307)
 
     @app.get("/favicon.ico", include_in_schema=False)
+    @app.get("/emergency/favicon.svg", include_in_schema=False)
     def offline_favicon() -> Response:
         return Response(
             content=STORMLAMP_FAVICON_SVG,
@@ -3611,7 +3661,7 @@ def create_app(
         )
 
     @app.get("/emergency", response_class=HTMLResponse, include_in_schema=False)
-    def emergency_home() -> HTMLResponse:
+    def emergency_home(request: Request) -> HTMLResponse:
         html_doc = _render_emergency_portal_html(
             query="",
             cards=cards,
@@ -3619,12 +3669,13 @@ def create_app(
             tier1_hits=[],
             zim_hits=[],
             stats=searcher.stats(),
-            show_ai_chat=cfg.llm_mode != "none",
+            show_ai_chat=_has_ai_chat_route(request),
         )
         return HTMLResponse(content=html_doc)
 
     @app.get("/emergency/search", response_class=HTMLResponse, include_in_schema=False)
     def emergency_search(
+        request: Request,
         q: str = Query(default="", max_length=500),
         scope: str = Query(default="all", max_length=24),
         doc: str = Query(default="", max_length=128),
@@ -3670,7 +3721,7 @@ def create_app(
             tier1_hits=tier1,
             zim_hits=zims,
             stats=searcher.stats(),
-            show_ai_chat=cfg.llm_mode != "none",
+            show_ai_chat=_has_ai_chat_route(request),
             scope=clean_scope,
             doc_filter=clean_doc,
             doc_filter_title=doc_title,
@@ -3678,7 +3729,7 @@ def create_app(
         return HTMLResponse(content=html_doc)
 
     @app.get("/emergency/manuals", response_class=HTMLResponse, include_in_schema=False)
-    def emergency_manuals_catalog() -> HTMLResponse:
+    def emergency_manuals_catalog(request: Request) -> HTMLResponse:
         docs = searcher.list_documents()
         custom_docs = [d for d in docs if d["pack_id"] == "local_custom_pdfs"]
         ref_docs = [d for d in docs if d["pack_id"] != "local_custom_pdfs"]
@@ -3803,7 +3854,7 @@ def create_app(
             ),
             active="manuals",
             right_html='<a class="btn primary" href="/emergency/upload">Add Manual</a>',
-            show_ai_chat=cfg.llm_mode != "none",
+            show_ai_chat=_has_ai_chat_route(request),
         )
 
         body = f"""<!DOCTYPE html>
@@ -3811,6 +3862,7 @@ def create_app(
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" type="image/svg+xml" href="/emergency/favicon.svg">
   <title>Offline Manuals &amp; Guides — Stormlamp</title>
   <style>
 {BASE_THEME_CSS}
@@ -4061,6 +4113,7 @@ def create_app(
 
     @app.get("/emergency/binder", response_class=HTMLResponse, include_in_schema=False)
     def emergency_printable_binder(
+        request: Request,
         preset: str = Query(default="", max_length=32),
         layout: str = Query(default="full", max_length=16),
     ) -> HTMLResponse:
@@ -4072,11 +4125,13 @@ def create_app(
             live_cards,
             preset=preset,
             layout=layout,
+            standalone=False,
+            show_ai_chat=_has_ai_chat_route(request),
         )
         return HTMLResponse(content=html_doc)
 
     @app.get("/emergency/calc", response_class=HTMLResponse, include_in_schema=False)
-    def emergency_calculators_portal() -> HTMLResponse:
+    def emergency_calculators_portal(request: Request) -> HTMLResponse:
         try:
             indexed_ids = {
                 str(d["doc_id"]) for d in searcher.list_documents() if d.get("doc_id")
@@ -4087,20 +4142,14 @@ def create_app(
                 exc,
             )
             indexed_ids = set()
-        html_doc = render_calculators_page(indexed_doc_ids=indexed_ids)
-        script_hashes = [
-            f"'sha256-{base64.b64encode(hashlib.sha256(m.group(1).encode('utf-8')).digest()).decode('ascii')}'"
-            for m in re.finditer(r"<script[^>]*>(.*?)</script>", html_doc, re.DOTALL)
-        ]
-        script_src = " ".join(script_hashes) if script_hashes else "'none'"
-        csp = (
-            f"default-src 'none'; style-src 'unsafe-inline'; script-src {script_src}; "
-            "img-src 'self' data: blob:; base-uri 'none'; form-action 'self'; frame-ancestors 'self'"
+        html_doc = render_calculators_page(
+            indexed_doc_ids=indexed_ids,
+            show_ai_chat=_has_ai_chat_route(request),
         )
-        return HTMLResponse(content=html_doc, headers={"Content-Security-Policy": csp})
+        return _html_response_with_csp(html_doc)
 
     @app.get("/emergency/prep", response_class=HTMLResponse, include_in_schema=False)
-    def emergency_prep_planner_portal() -> HTMLResponse:
+    def emergency_prep_planner_portal(request: Request) -> HTMLResponse:
         try:
             indexed_doc_pages: dict[str, int] = {}
             for d in searcher.list_documents():
@@ -4118,17 +4167,9 @@ def create_app(
         html_doc = render_prep_planner_page(
             indexed_doc_ids=set(indexed_doc_pages),
             indexed_doc_pages=indexed_doc_pages,
+            show_ai_chat=_has_ai_chat_route(request),
         )
-        script_hashes = [
-            f"'sha256-{base64.b64encode(hashlib.sha256(m.group(1).encode('utf-8')).digest()).decode('ascii')}'"
-            for m in re.finditer(r"<script[^>]*>(.*?)</script>", html_doc, re.DOTALL)
-        ]
-        script_src = " ".join(script_hashes) if script_hashes else "'none'"
-        csp = (
-            f"default-src 'none'; style-src 'unsafe-inline'; script-src {script_src}; "
-            "img-src 'self' data: blob:; base-uri 'none'; form-action 'self'; frame-ancestors 'self'"
-        )
-        return HTMLResponse(content=html_doc, headers={"Content-Security-Policy": csp})
+        return _html_response_with_csp(html_doc)
 
     @app.get(
         "/emergency/reader/{doc_id}",
@@ -4158,7 +4199,7 @@ def create_app(
         response_class=HTMLResponse,
         include_in_schema=False,
     )
-    def emergency_page_reader(doc_id: str, page_num: int) -> HTMLResponse:
+    def emergency_page_reader(request: Request, doc_id: str, page_num: int) -> HTMLResponse:
         if not re.fullmatch(r"[A-Za-z0-9._-]{1,128}", doc_id) or page_num < 1 or page_num > 10000:
             raise HTTPException(status_code=400, detail="Invalid document ID or page number")
         pages = searcher.read_pages(doc_id, page_num, page_num)
@@ -4189,10 +4230,12 @@ def create_app(
             if next_href
             else '<span class="btn disabled">Next &rarr;</span>'
         )
+        pdf_href = _to_root_relative_emergency_url(rec.pdf_url)
+        diagram_href = _to_root_relative_emergency_url(rec.diagram_url)
         pdf_btn = (
-            f'<a class="btn" href="{html.escape(rec.pdf_url)}" target="_blank" rel="noopener">'
+            f'<a class="btn" href="{html.escape(pdf_href)}" target="_blank" rel="noopener">'
             f"Open PDF (p. {page_num})</a>"
-            if rec.pdf_url
+            if pdf_href
             else ""
         )
         jump_form = (
@@ -4207,19 +4250,19 @@ def create_app(
         )
         scan_html = (
             f'<div class="scan-frame">'
-            f'<a href="{html.escape(rec.diagram_url)}" target="_blank" rel="noopener">'
-            f'<img src="{html.escape(rec.diagram_url)}" alt="{html.escape(rec.citation)} 200-DPI scan">'
+            f'<a href="{html.escape(diagram_href)}" target="_blank" rel="noopener">'
+            f'<img src="{html.escape(diagram_href)}" alt="{html.escape(rec.citation)} 200-DPI scan">'
             f"</a></div>"
-            if rec.diagram_url
+            if diagram_href
             else ""
         )
-        text_open_attr = " open" if not rec.diagram_url or rec.has_table else ""
+        text_open_attr = " open" if not diagram_href or rec.has_table else ""
         extracted_html = _markdown_snippet_to_safe_html(rec.markdown_text)
         site_hdr = render_site_header(
             title=rec.title,
             subtitle=f"Original manual reader ({rec.citation})",
             active="manuals",
-            show_ai_chat=cfg.llm_mode != "none",
+            show_ai_chat=_has_ai_chat_route(request),
         )
 
         reader_doc = f"""<!DOCTYPE html>
@@ -4227,6 +4270,7 @@ def create_app(
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" type="image/svg+xml" href="/emergency/favicon.svg">
   <title>{html.escape(rec.title)} — Page {page_num} ({html.escape(rec.citation)})</title>
   <style>
 {BASE_THEME_CSS}
@@ -4423,9 +4467,9 @@ def create_app(
         return True
 
     @app.get("/emergency/upload", response_class=HTMLResponse, include_in_schema=False)
-    def emergency_upload_page() -> HTMLResponse:
+    def emergency_upload_page(request: Request) -> HTMLResponse:
         can_upload = _is_custom_upload_writable()
-        show_ai = cfg.llm_mode != "none"
+        show_ai = _has_ai_chat_route(request)
         if not can_upload:
             ro_hdr = render_site_header(
                 title="Add Household Manuals (Read-Only Mode)",

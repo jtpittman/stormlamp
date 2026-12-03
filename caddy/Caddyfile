@@ -26,6 +26,12 @@ http://:8081 {
 	}
 
 	handle /emergency* {
+		reverse_proxy tool-server:8090 {
+			header_up X-Stormlamp-Fallback 1
+		}
+	}
+
+	handle /favicon.ico {
 		reverse_proxy tool-server:8090
 	}
 
