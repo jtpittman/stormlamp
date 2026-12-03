@@ -15,6 +15,249 @@ SCRIPT_STYLE_RE = re.compile(r"<(script|style|noscript)\b[^>]*>.*?</\1>", re.IGN
 BARE_NON_TAG_LT_RE = re.compile(r"<(?![A-Za-z/!?])")
 HTML_TAG_PROBE_RE = re.compile(r"</?[A-Za-z][A-Za-z0-9:-]*(?:\s[^<>]*)?>")
 XAPIAN_UNSAFE_CHARS_RE = re.compile(r'["()\[\]{}^~*\\]+')
+_TITLE_TOKEN_RE = re.compile(r"[a-z0-9]+")
+_NON_ENGLISH_TITLE_RE = re.compile(
+    r"\((?:bahasa\s+\w+|espa[ñn]ol|fran[çc]ais|deutsch|italiano|portugu[êe]s|"
+    r"nederlands|polski|t[üu]rk[çc]e|ti[ếe]ng\s+vi[ệe]t|русский|中文|日本語|한국어|العربية)\)",
+    re.IGNORECASE,
+)
+
+_QUERY_DOMAIN_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    (
+        "vet",
+        re.compile(
+            r"\b(dog|dogs|cat|cats|pet|pets|vet|veterinary|puppy|puppies|kitten|kittens|"
+            r"canine|feline|livestock|goat|goats|cow|cattle|horse|horses|"
+            r"chicken|chickens|sheep|pig|pigs|animal|animals)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "tech",
+        re.compile(
+            r"\b(linux|ubuntu|archlinux|arch\s+linux|python|bash|shell|systemd|docker|"
+            r"ssh|nginx|caddy|git|kernel|apt|pacman|serverfault|sql|sqlite|terminal|"
+            r"programming|javascript|typescript|compiler)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "bicycles",
+        re.compile(
+            r"\b(bike|bikes|bicycle|bicycles|derailleur|spoke|spokes|cassette|chainring|"
+            r"cycling|pedal|pedals|handlebar|handlebars|brake\s+bleed\w*)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "repair_radio",
+        re.compile(
+            r"\b(radio|ham|vhf|uhf|hf|gmrs|frs|repeater|antenna|transceiver|walkie|"
+            r"meshtastic|solar|battery|lifepo4|inverter|generator|solder|wiring|circuit|"
+            r"voltage|amperage|watt|repair|ifixit|3d\s+print|woodworking|plumbing)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "food_garden",
+        re.compile(
+            r"\b(recipe|cooking|bake|baking|sourdough|ferment\w*|canning|garden\w*|"
+            r"compost|seed|seeds|soil|vegetable|vegetables|preserve|preserving)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "medical",
+        re.compile(
+            r"\b(bleed\w*|hemorrhag\w*|haemorrhag\w*|tourniquet|burn|burns|scald\w*|"
+            r"chok\w*|cpr|wound|wounds|fracture|broken|sprain|stitch\w*|suture|"
+            r"infect\w*|sepsis|fever|antibiotic|amoxicillin|doxycycline|ibuprofen|"
+            r"acetaminophen|paracetamol|epinephrine|epipen|naloxone|narcan|allergic|"
+            r"anaphylax\w*|asthma|insulin|diabet\w*|seizure|stroke|heart\s+attack|"
+            r"poison\w*|overdose|dehydrat\w*|diarrhea|vomit\w*|ors|rehydrat\w*|"
+            r"pregnan\w*|birth|childbirth|labor|labour|midwife|dystocia|postpartum|"
+            r"newborn|infant|baby|pediatric|dose|dosage|mg/kg|hypotherm\w*|heatstroke|"
+            r"tooth|dental|rash|snakebite|tick|rabies|tetanus|shock|splint|crush)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "disaster",
+        re.compile(
+            r"\b(water|bleach|chlorin\w*|boil|filter|purif\w*|disinfect\w*|sanit\w*|"
+            r"toilet|shelter|evacuat\w*|earthquake|hurricane|wildfire|smoke|fallout|"
+            r"radiation|blackout|outage|grid[- ]down|emergency|survival|prep|supplies)\b",
+            re.IGNORECASE,
+        ),
+    ),
+)
+
+
+def classify_zim_domain(zim_id: str) -> str:
+    """Classify a ZIM archive identifier into a coarse subject domain for cross-archive ranking."""
+    low = zim_id.lower()
+    if any(k in low for k in ("wikivet", "pets.", "_pets", "veterinary")):
+        return "vet"
+    if any(
+        k in low
+        for k in (
+            "mdwiki",
+            "wikimed",
+            "medlineplus",
+            "military-medicine",
+            "zimgit-medicine",
+            "medicalsciences",
+            "clinical",
+        )
+    ):
+        return "medical"
+    if any(
+        k in low
+        for k in (
+            "ready.gov",
+            "zimgit-post-disaster",
+            "zimgit-water",
+            "zimgit-food",
+            "water_",
+            "water-",
+            "appropedia",
+            "outdoors",
+            "sustainability",
+        )
+    ):
+        return "disaster"
+    if any(
+        k in low
+        for k in (
+            "askubuntu",
+            "archlinux",
+            "devdocs",
+            "serverfault",
+            "unix.",
+            "stackoverflow",
+            "superuser",
+        )
+    ):
+        return "tech"
+    if "bicycles." in low or "bicycle" in low:
+        return "bicycles"
+    if any(
+        k in low
+        for k in ("ifixit", "ham.", "electronics.", "engineering.", "diy.", "woodworking.")
+    ):
+        return "repair_radio"
+    if any(k in low for k in ("cooking.", "gardening.")):
+        return "food_garden"
+    if any(k in low for k in ("biology.", "chemistry.", "earthscience.")):
+        return "science"
+    if any(k in low for k in ("wikipedia", "wikibooks", "wiktionary", "lifehacks")):
+        return "general"
+    return "other"
+
+
+def detect_query_domains(query: str) -> set[str]:
+    """Identify high-level subject intents present in a search query."""
+    found: set[str] = set()
+    for domain, pat in _QUERY_DOMAIN_PATTERNS:
+        if pat.search(query):
+            found.add(domain)
+    return found
+
+
+def _zim_domain_multiplier(zim_domain: str, query_domains: set[str]) -> float:
+    if "vet" in query_domains:
+        if zim_domain == "vet":
+            return 1.45
+        if zim_domain == "general":
+            return 1.0
+        if zim_domain in ("medical", "science"):
+            return 0.80
+        if zim_domain in ("tech", "bicycles"):
+            return 0.25
+        return 0.75
+
+    if "tech" in query_domains and "medical" not in query_domains:
+        if zim_domain == "tech":
+            return 1.45
+        if zim_domain in ("general", "repair_radio"):
+            return 1.0
+        if zim_domain in ("vet", "bicycles"):
+            return 0.30
+        return 0.80
+
+    if "bicycles" in query_domains:
+        if zim_domain == "bicycles":
+            return 1.45
+        if zim_domain == "repair_radio":
+            return 1.15
+        if zim_domain in ("tech", "vet"):
+            return 0.30
+        return 0.85
+
+    if "repair_radio" in query_domains and "medical" not in query_domains:
+        if zim_domain == "repair_radio":
+            return 1.38
+        if zim_domain == "disaster":
+            return 1.15
+        if zim_domain == "general":
+            return 1.0
+        if zim_domain in ("vet", "tech", "bicycles"):
+            return 0.35
+        return 0.85
+
+    # Default & emergency/medical/disaster queries: strongly prefer medical/disaster/general
+    # encyclopedias and demote Linux/StackExchange/bike/vet noise.
+    table = {
+        "medical": 1.42 if "medical" in query_domains else 1.18,
+        "disaster": 1.38 if "disaster" in query_domains else 1.16,
+        "general": 1.12,
+        "food_garden": 1.28 if "food_garden" in query_domains else 0.72,
+        "science": 0.88,
+        "repair_radio": 0.72,
+        "other": 1.0,
+        "vet": 0.25,
+        "tech": 0.20,
+        "bicycles": 0.20,
+    }
+    return table.get(zim_domain, 1.0)
+
+
+def _title_relevance_bonus(
+    query: str,
+    title: str,
+    core_tokens: list[str],
+    extra_tokens: list[str],
+) -> float:
+    norm_q = " ".join(_TITLE_TOKEN_RE.findall(query.lower()))
+    title_tokens = _TITLE_TOKEN_RE.findall(title.lower())
+    if not title_tokens:
+        return 0.0
+    norm_title = " ".join(title_tokens)
+    title_set = set(title_tokens)
+
+    bonus = 0.0
+    if norm_q and norm_title == norm_q:
+        bonus += 0.45
+    elif core_tokens:
+        matched_core = sum(
+            1
+            for tok in core_tokens
+            if tok in title_set or any(t.startswith(tok) for t in title_tokens if len(tok) >= 4)
+        )
+        if matched_core == len(core_tokens):
+            bonus += 0.30
+        elif matched_core > 0:
+            bonus += 0.18 * (matched_core / len(core_tokens))
+
+    if extra_tokens and any(
+        tok in title_set or any(t.startswith(tok) for t in title_tokens if len(tok) >= 4)
+        for tok in extra_tokens
+    ):
+        bonus += 0.16
+
+    if _NON_ENGLISH_TITLE_RE.search(title):
+        bonus -= 0.45
+    return bonus
 
 
 @dataclass(frozen=True, slots=True)
@@ -396,34 +639,69 @@ class ZimCorpusManager:
         return sorted(self._archives.keys())
 
     def search_all(self, query: str, *, limit: int = 5) -> list[ZimHit]:
+        from stormlamp.search import expand_query_tokens
+
         self._discover()
-        if not query.strip() or not self._archives:
+        if not query.strip() or not self._archives or limit <= 0:
             return []
-        collected: list[ZimHit] = []
-        per_archive = max(2, limit)
+
+        core_tokens, extra_tokens = expand_query_tokens(query)
+        query_domains = detect_query_domains(query)
+        per_archive = max(2, min(limit, 4))
+
+        # Rank lightweight candidates across all archives BEFORE extracting article HTML/Markdown
+        # so domain affinity and title relevance break ties instead of alphabetical zim_id order.
+        candidates: list[tuple[float, str, ZimArchiveBackend, str, str]] = []
         for zim_id, arch in sorted(self._archives.items()):
-            for entry_path, title, score in arch.search(query, limit=per_archive):
-                try:
-                    _, raw_text = arch.read_entry(entry_path)
-                    md_text = (
-                        html_to_clean_markdown(raw_text) if HTML_TAG_PROBE_RE.search(raw_text) else raw_text
-                    )
-                except Exception:
-                    md_text = ""
-                snippet = " ".join(md_text.split())[:360]
-                collected.append(
-                    ZimHit(
-                        zim_id=zim_id,
-                        zim_filename=arch.filename,
-                        entry_path=entry_path,
-                        title=title,
-                        snippet=snippet,
-                        kiwix_url=build_kiwix_url(self._public_base_url, arch.filename, entry_path),
-                        score=score,
-                    )
+            z_domain = classify_zim_domain(zim_id)
+            domain_mult = _zim_domain_multiplier(z_domain, query_domains)
+            for entry_path, title, raw_score in arch.search(query, limit=per_archive):
+                t_bonus = _title_relevance_bonus(query, title, core_tokens, extra_tokens)
+                combined = max(0.01, (raw_score + t_bonus) * domain_mult)
+                candidates.append((combined, zim_id, arch, entry_path, title))
+
+        candidates.sort(key=lambda item: (-item[0], item[1], item[3]))
+
+        # Soft per-archive cap (max 2 per archive when multiple archives returned results)
+        distinct_archives = len({item[1] for item in candidates})
+        max_per_archive = 2 if distinct_archives > 1 and limit >= 3 else limit
+        selected: list[tuple[float, str, ZimArchiveBackend, str, str]] = []
+        overflow: list[tuple[float, str, ZimArchiveBackend, str, str]] = []
+        counts: dict[str, int] = {}
+        for cand in candidates:
+            zid = cand[1]
+            if counts.get(zid, 0) < max_per_archive:
+                counts[zid] = counts.get(zid, 0) + 1
+                selected.append(cand)
+            else:
+                overflow.append(cand)
+            if len(selected) >= limit:
+                break
+        if len(selected) < limit:
+            selected.extend(overflow[: limit - len(selected)])
+
+        collected: list[ZimHit] = []
+        for score, zim_id, arch, entry_path, title in selected:
+            try:
+                _, raw_text = arch.read_entry(entry_path)
+                md_text = (
+                    html_to_clean_markdown(raw_text) if HTML_TAG_PROBE_RE.search(raw_text) else raw_text
                 )
-        collected.sort(key=lambda h: (-h.score, h.zim_id, h.entry_path))
-        return collected[:limit]
+            except Exception:
+                md_text = ""
+            snippet = " ".join(md_text.split())[:360]
+            collected.append(
+                ZimHit(
+                    zim_id=zim_id,
+                    zim_filename=arch.filename,
+                    entry_path=entry_path,
+                    title=title,
+                    snippet=snippet,
+                    kiwix_url=build_kiwix_url(self._public_base_url, arch.filename, entry_path),
+                    score=round(score, 6),
+                )
+            )
+        return collected
 
     def read_article(self, zim_id: str, entry_path: str) -> ZimArticle:
         self._discover()

@@ -84,7 +84,7 @@ from stormlamp.search import (
     expand_query_tokens,
     wrap_retrieved_evidence,
 )
-from stormlamp.ui_theme import BASE_THEME_CSS, render_site_header
+from stormlamp.ui_theme import BASE_THEME_CSS, STORMLAMP_FAVICON_SVG, render_site_header
 from stormlamp.web_agent import (
     MAX_CUSTOM_DOWNLOAD_BYTES,
     BrowseConcurrencyError,
@@ -733,6 +733,31 @@ def _format_trust_label(raw: str) -> str:
     return raw.replace("_", " ").capitalize()
 
 
+_SEARCH_SCOPES: tuple[tuple[str, str], ...] = (
+    ("all", "All"),
+    ("medical", "Medical"),
+    ("water_food", "Water & Food"),
+    ("household", "Household"),
+    ("kiwix", "Kiwix"),
+)
+
+_MEDICAL_CATEGORIES: tuple[str, ...] = ("obstetrics", "pharmacology_peds", "trauma_pcc")
+_WATER_FOOD_CATEGORIES: tuple[str, ...] = ("water_food_safety", "comms_power")
+
+
+def _html_response_with_csp(html_doc: str) -> HTMLResponse:
+    script_hashes = [
+        f"'sha256-{base64.b64encode(hashlib.sha256(m.group(1).encode('utf-8')).digest()).decode('ascii')}'"
+        for m in re.finditer(r"<script[^>]*>(.*?)</script>", html_doc, re.DOTALL)
+    ]
+    script_src = " ".join(script_hashes) if script_hashes else "'none'"
+    csp = (
+        f"default-src 'none'; style-src 'unsafe-inline'; script-src {script_src}; "
+        "img-src 'self' data: blob:; base-uri 'none'; form-action 'self'; frame-ancestors 'self'"
+    )
+    return HTMLResponse(content=html_doc, headers={"Content-Security-Policy": csp})
+
+
 def _render_emergency_portal_html(
     *,
     query: str,
@@ -742,9 +767,13 @@ def _render_emergency_portal_html(
     zim_hits: list[ZimHit],
     stats: dict[str, int],
     show_ai_chat: bool = True,
+    scope: str = "all",
+    doc_filter: str = "",
+    doc_filter_title: str = "",
 ) -> str:
     escaped_q = html.escape(query)
     has_query = bool(query.strip())
+    clean_scope = scope if any(k == scope for k, _ in _SEARCH_SCOPES) else "all"
     default_cards = [c for c in cards if c.default_selected] or cards
     active_cards = matched_cards if has_query and matched_cards else default_cards
 
@@ -785,10 +814,54 @@ def _render_emergency_portal_html(
         for lbl, q_val in _QUICK_SEARCH_TOPICS
     )
 
+    scope_bar_html = ""
+    if has_query and not doc_filter:
+        q_enc = urllib.parse.quote_plus(query)
+        scope_links: list[str] = []
+        for s_key, s_lbl in _SEARCH_SCOPES:
+            href = (
+                f"/emergency/search?q={q_enc}"
+                if s_key == "all"
+                else f"/emergency/search?q={q_enc}&amp;scope={s_key}"
+            )
+            cls = "scope-pill active" if s_key == clean_scope else "scope-pill"
+            scope_links.append(f'<a class="{cls}" href="{href}">{html.escape(s_lbl)}</a>')
+        scope_bar_html = (
+            '<div class="scope-row" role="navigation" aria-label="Filter search scope">'
+            '<span class="topic-lbl">Filter:</span>'
+            f"{''.join(scope_links)}</div>"
+        )
+
+    doc_banner_html = ""
+    doc_hidden_input = ""
+    if doc_filter:
+        doc_lbl = html.escape(doc_filter_title or doc_filter)
+        all_href = (
+            f"/emergency/search?q={urllib.parse.quote_plus(query)}"
+            if has_query
+            else "/emergency"
+        )
+        reader_href = f"/emergency/reader/{urllib.parse.quote(doc_filter)}/1"
+        doc_banner_html = (
+            '<div class="doc-scope-bar">'
+            f'<span>Searching inside: <strong>{doc_lbl}</strong></span>'
+            '<span class="doc-scope-links">'
+            f'<a href="{html.escape(reader_href)}">Open Page 1</a> &middot; '
+            f'<a href="{html.escape(all_href)}">Search all manuals</a>'
+            "</span></div>"
+        )
+        doc_hidden_input = f'<input type="hidden" name="doc" value="{html.escape(doc_filter, quote=True)}">'
+
+    scope_hidden_input = (
+        f'<input type="hidden" name="scope" value="{html.escape(clean_scope, quote=True)}">'
+        if clean_scope != "all" and not doc_filter
+        else ""
+    )
+
     results_html = ""
     matched_cards_section = ""
     if has_query:
-        if matched_cards:
+        if matched_cards and not doc_filter and clean_scope in ("all", "medical", "water_food"):
             matched_cards_section = (
                 '<section class="section-blk">\n'
                 '  <div class="section-hdr">\n'
@@ -994,6 +1067,55 @@ def _render_emergency_portal_html(
     border-color: var(--accent);
     background: var(--accent-soft);
   }}
+  .scope-row {{
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+    flex-wrap: wrap;
+    margin-top: 0.65rem;
+    padding-top: 0.55rem;
+    border-top: 1px solid var(--line);
+    font-size: 0.82rem;
+  }}
+  .scope-pill {{
+    color: var(--muted);
+    background: var(--card);
+    border: 1px solid var(--line-strong);
+    border-radius: 7px;
+    padding: 0.22rem 0.65rem;
+    text-decoration: none;
+    font-weight: 600;
+  }}
+  .scope-pill:hover {{
+    color: var(--accent);
+    border-color: var(--accent);
+    background: var(--accent-soft);
+  }}
+  .scope-pill.active {{
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #ffffff;
+  }}
+  .doc-scope-bar {{
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.4rem 0.8rem;
+    margin-top: 0.6rem;
+    padding: 0.5rem 0.75rem;
+    background: var(--accent-soft);
+    border: 1px solid #cbd9ec;
+    border-radius: 7px;
+    font-size: 0.84rem;
+    color: var(--ink);
+  }}
+  .doc-scope-links a {{
+    color: var(--accent);
+    font-weight: 600;
+    text-decoration: none;
+  }}
+  .doc-scope-links a:hover {{ text-decoration: underline; }}
 
   .section-blk {{ margin-bottom: 1.25rem; }}
   .section-hdr {{
@@ -1212,11 +1334,15 @@ def _render_emergency_portal_html(
   {site_hdr}
   <section class="search-panel" aria-label="Search offline library">
     <form class="search" action="/emergency/search" method="get">
+      {doc_hidden_input}
+      {scope_hidden_input}
       <input type="search" name="q" value="{escaped_q}"
         placeholder="Search manuals: bleeding, choking, amoxicillin mg/kg, canning PSI, generator..."
         aria-label="Search manuals">
       <button type="submit" class="btn primary search-btn">Search Library</button>
     </form>
+    {doc_banner_html}
+    {scope_bar_html}
     <div class="topic-row">
       <span class="topic-lbl">Common lookups:</span>
       {topic_chips}
@@ -3476,6 +3602,14 @@ def create_app(
     def root_redirect() -> RedirectResponse:
         return RedirectResponse(url="/emergency", status_code=307)
 
+    @app.get("/favicon.ico", include_in_schema=False)
+    def offline_favicon() -> Response:
+        return Response(
+            content=STORMLAMP_FAVICON_SVG,
+            media_type="image/svg+xml",
+            headers={"Cache-Control": "public, max-age=86400"},
+        )
+
     @app.get("/emergency", response_class=HTMLResponse, include_in_schema=False)
     def emergency_home() -> HTMLResponse:
         html_doc = _render_emergency_portal_html(
@@ -3490,11 +3624,45 @@ def create_app(
         return HTMLResponse(content=html_doc)
 
     @app.get("/emergency/search", response_class=HTMLResponse, include_in_schema=False)
-    def emergency_search(q: str = Query(default="", max_length=500)) -> HTMLResponse:
+    def emergency_search(
+        q: str = Query(default="", max_length=500),
+        scope: str = Query(default="all", max_length=24),
+        doc: str = Query(default="", max_length=128),
+    ) -> HTMLResponse:
         cleaned = q.strip()
-        tier1 = searcher.search(cleaned, top_k=8) if cleaned else []
-        matched = _match_golden_cards(cards, cleaned) if cleaned else []
-        zims = zim_mgr.search_all(cleaned, limit=4) if cleaned else []
+        clean_scope = scope.strip().lower()
+        if not any(k == clean_scope for k, _ in _SEARCH_SCOPES):
+            clean_scope = "all"
+        clean_doc = doc.strip() if re.fullmatch(r"[A-Za-z0-9._-]{1,128}", doc.strip()) else ""
+        doc_title = ""
+        if clean_doc:
+            doc_meta = next(
+                (d for d in searcher.list_documents() if str(d["doc_id"]) == clean_doc),
+                None,
+            )
+            doc_title = str(doc_meta["title"]) if doc_meta is not None else clean_doc
+
+        tier1: list[SearchHit] = []
+        matched: list[GoldenMinuteCard] = []
+        zims: list[ZimHit] = []
+        if cleaned:
+            if clean_doc:
+                tier1 = searcher.search(cleaned, top_k=12, doc_id=clean_doc)
+            elif clean_scope == "medical":
+                tier1 = searcher.search(cleaned, top_k=8, categories=_MEDICAL_CATEGORIES)
+                matched = _match_golden_cards(cards, cleaned)
+            elif clean_scope == "water_food":
+                tier1 = searcher.search(cleaned, top_k=8, categories=_WATER_FOOD_CATEGORIES)
+                matched = _match_golden_cards(cards, cleaned)
+            elif clean_scope == "household":
+                tier1 = searcher.search(cleaned, top_k=10, pack_id="local_custom_pdfs")
+            elif clean_scope == "kiwix":
+                zims = zim_mgr.search_all(cleaned, limit=10)
+            else:
+                tier1 = searcher.search(cleaned, top_k=8)
+                matched = _match_golden_cards(cards, cleaned)
+                zims = zim_mgr.search_all(cleaned, limit=4)
+
         html_doc = _render_emergency_portal_html(
             query=cleaned,
             cards=cards,
@@ -3503,6 +3671,9 @@ def create_app(
             zim_hits=zims,
             stats=searcher.stats(),
             show_ai_chat=cfg.llm_mode != "none",
+            scope=clean_scope,
+            doc_filter=clean_doc,
+            doc_filter_title=doc_title,
         )
         return HTMLResponse(content=html_doc)
 
@@ -3512,16 +3683,24 @@ def create_app(
         custom_docs = [d for d in docs if d["pack_id"] == "local_custom_pdfs"]
         ref_docs = [d for d in docs if d["pack_id"] != "local_custom_pdfs"]
 
+        cat_counts: dict[str, tuple[str, int]] = {}
+        if custom_docs:
+            cat_counts["household"] = ("Household", len(custom_docs))
+        for d in ref_docs:
+            raw_cat = str(d["category"])
+            lbl = _format_category_label(raw_cat)
+            prev = cat_counts.get(raw_cat)
+            cat_counts[raw_cat] = (lbl, (prev[1] + 1) if prev else 1)
+
         def _render_doc_row(d: dict[str, Any], *, is_custom: bool) -> str:
-            title_esc = html.escape(str(d["title"]))
+            title_str = str(d["title"])
+            title_esc = html.escape(title_str)
             did_str = str(d["doc_id"])
             did_esc = html.escape(did_str)
-            cat_label = (
-                "Household"
-                if is_custom
-                else _format_category_label(str(d["category"]))
-            )
+            cat_key = "household" if is_custom else str(d["category"])
+            cat_label = "Household" if is_custom else _format_category_label(cat_key)
             cat_esc = html.escape(cat_label)
+            search_blob = html.escape(f"{title_str} {did_str} {cat_label}".lower(), quote=True)
             url_esc = html.escape(str(d["url"]))
             reader1_esc = html.escape(f"/emergency/reader/{urllib.parse.quote(did_str)}/1")
             cnt = int(d["page_count"])
@@ -3536,7 +3715,8 @@ def create_app(
                 else ""
             )
             return (
-                '<div class="doc-row">\n'
+                f'<div class="doc-row" data-cat="{html.escape(cat_key, quote=True)}" '
+                f'data-search="{search_blob}">\n'
                 '  <div class="doc-main">\n'
                 f'    <a class="doc-title" href="{reader1_esc}">{title_esc}</a>\n'
                 f'    <div class="doc-id">{did_esc}</div>\n'
@@ -3555,9 +3735,10 @@ def create_app(
         if custom_docs:
             custom_rows = "\n".join(_render_doc_row(d, is_custom=True) for d in custom_docs)
             sections_html.append(
-                '<section class="panel list-panel" id="household">\n'
+                '<section class="panel list-panel" id="household" data-section="household">\n'
                 '  <div class="tbl-hdr">\n'
-                f"    <h2>Household &amp; Equipment Manuals ({len(custom_docs)})</h2>\n"
+                '    <h2>Household &amp; Equipment Manuals '
+                f'(<span class="sec-cnt">{len(custom_docs)}</span>)</h2>\n'
                 '    <span class="tbl-sub">Private guides stored on this device</span>\n'
                 "  </div>\n"
                 f'  <div class="doc-list">{custom_rows}</div>\n'
@@ -3567,9 +3748,9 @@ def create_app(
         if ref_docs:
             ref_rows = "\n".join(_render_doc_row(d, is_custom=False) for d in ref_docs)
             sections_html.append(
-                '<section class="panel list-panel" id="reference">\n'
+                '<section class="panel list-panel" id="reference" data-section="reference">\n'
                 '  <div class="tbl-hdr">\n'
-                f"    <h2>Reference Library Manuals ({len(ref_docs)})</h2>\n"
+                f'    <h2>Reference Library Manuals (<span class="sec-cnt">{len(ref_docs)}</span>)</h2>\n'
                 '    <span class="tbl-sub">Medical, trauma, water, food &amp; field references</span>\n'
                 "  </div>\n"
                 f'  <div class="doc-list">{ref_rows}</div>\n'
@@ -3584,12 +3765,33 @@ def create_app(
                 "<code>./stormlamp ingest</code>.</p></section>"
             )
 
-        jump_bar = ""
-        if custom_docs and ref_docs:
-            jump_bar = (
-                '<div class="cat-jump">'
-                f'<a class="jump-link" href="#household">Household Manuals ({len(custom_docs)})</a>'
-                f'<a class="jump-link" href="#reference">Reference Library ({len(ref_docs)})</a>'
+        filter_bar = ""
+        if docs:
+            cat_pills = [
+                f'<button type="button" class="cat-pill active" data-cat-filter="all">'
+                f"All ({len(docs)})</button>"
+            ]
+            for c_key, (c_lbl, c_cnt) in cat_counts.items():
+                cat_pills.append(
+                    f'<button type="button" class="cat-pill" '
+                    f'data-cat-filter="{html.escape(c_key, quote=True)}">'
+                    f"{html.escape(c_lbl)} ({c_cnt})</button>"
+                )
+            filter_bar = (
+                '<section class="panel filter-panel" aria-label="Filter manuals">\n'
+                '  <div class="filter-top">\n'
+                f'    <input id="manual-filter" type="search" '
+                f'placeholder="Filter {len(docs)} manuals by title, topic, or ID..." '
+                'aria-label="Filter manuals">\n'
+                '    <span id="filter-count" class="filter-count">'
+                f"Showing {len(docs)} of {len(docs)}</span>\n"
+                "  </div>\n"
+                f'  <div class="cat-pills" role="group" aria-label="Category filter">'
+                f"{''.join(cat_pills)}</div>\n"
+                "</section>\n"
+                '<div id="filter-empty" class="panel empty-filter" hidden>'
+                'No manuals match that filter. '
+                '<button type="button" id="filter-reset" class="link-btn">Clear filter</button>'
                 "</div>"
             )
 
@@ -3612,28 +3814,77 @@ def create_app(
   <title>Offline Manuals &amp; Guides — Stormlamp</title>
   <style>
 {BASE_THEME_CSS}
-  .cat-jump {{
+  .filter-panel {{ padding: 0.8rem 1rem; }}
+  .filter-top {{
     display: flex;
-    gap: 0.45rem;
+    align-items: center;
+    gap: 0.65rem;
     flex-wrap: wrap;
-    margin-bottom: 0.85rem;
   }}
-  .jump-link {{
+  #manual-filter {{
+    flex: 1 1 240px;
+    min-height: 38px;
+    padding: 0.42rem 0.7rem;
+    font-size: 0.92rem;
+    color: var(--ink);
     background: var(--card);
+    border: 1px solid var(--line-strong);
+    border-radius: 7px;
+  }}
+  #manual-filter:focus {{
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px rgba(29, 53, 87, 0.14);
+  }}
+  .filter-count {{
+    font-size: 0.82rem;
+    color: var(--muted);
+    white-space: nowrap;
+  }}
+  .cat-pills {{
+    display: flex;
+    gap: 0.35rem;
+    flex-wrap: wrap;
+    margin-top: 0.6rem;
+  }}
+  .cat-pill {{
+    background: var(--subtle);
     border: 1px solid var(--line);
     border-radius: 7px;
-    padding: 0.35rem 0.7rem;
-    font-size: 0.84rem;
+    padding: 0.26rem 0.62rem;
+    font-size: 0.8rem;
     font-weight: 600;
     color: var(--ink);
-    text-decoration: none;
+    cursor: pointer;
+    min-height: 32px;
   }}
-  .jump-link:hover {{
+  .cat-pill:hover {{
     border-color: var(--accent);
     color: var(--accent);
     background: var(--accent-soft);
   }}
+  .cat-pill.active {{
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #ffffff;
+  }}
+  .empty-filter {{
+    font-size: 0.88rem;
+    color: var(--muted);
+  }}
+  .empty-filter[hidden] {{ display: none; }}
+  .link-btn {{
+    background: none;
+    border: 0;
+    padding: 0;
+    color: var(--accent);
+    font-weight: 600;
+    font-size: inherit;
+    cursor: pointer;
+    text-decoration: underline;
+  }}
   .list-panel {{ padding: 0.9rem 1.1rem 0.35rem; }}
+  .list-panel[hidden] {{ display: none; }}
   .tbl-hdr {{
     display: flex;
     justify-content: space-between;
@@ -3653,6 +3904,7 @@ def create_app(
     padding: 0.65rem 0;
     border-bottom: 1px solid var(--line);
   }}
+  .doc-row[hidden] {{ display: none; }}
   .doc-row:last-child {{ border-bottom: 0; }}
   .doc-main {{ min-width: 0; flex: 1 1 auto; }}
   .doc-title {{
@@ -3734,7 +3986,7 @@ def create_app(
 <body>
 <div class="wrap">
   {site_hdr}
-  {jump_bar}
+  {filter_bar}
   {"".join(sections_html)}
   <details class="cli-tip">
     <summary>Adding manuals from the command line</summary>
@@ -3745,9 +3997,67 @@ def create_app(
     </p>
   </details>
 </div>
+<script>
+(function() {{
+  const inp = document.getElementById('manual-filter');
+  const countEl = document.getElementById('filter-count');
+  const emptyEl = document.getElementById('filter-empty');
+  const resetBtn = document.getElementById('filter-reset');
+  const pills = Array.from(document.querySelectorAll('[data-cat-filter]'));
+  const sections = Array.from(document.querySelectorAll('section[data-section]'));
+  const rows = Array.from(document.querySelectorAll('.doc-row'));
+  if (!inp || !rows.length) return;
+
+  let activeCat = 'all';
+  const total = rows.length;
+
+  function applyFilter() {{
+    const terms = inp.value.trim().toLowerCase().split(/\\s+/).filter(Boolean);
+    let shown = 0;
+    for (const sec of sections) {{
+      const secRows = Array.from(sec.querySelectorAll('.doc-row'));
+      let secShown = 0;
+      for (const row of secRows) {{
+        const cat = row.getAttribute('data-cat') || '';
+        const blob = row.getAttribute('data-search') || '';
+        const catOk = activeCat === 'all' || cat === activeCat;
+        const txtOk = terms.every((t) => blob.includes(t));
+        const vis = catOk && txtOk;
+        row.hidden = !vis;
+        if (vis) {{ secShown += 1; shown += 1; }}
+      }}
+      sec.hidden = secShown === 0;
+      const cntNode = sec.querySelector('.sec-cnt');
+      if (cntNode) cntNode.textContent = String(secShown);
+    }}
+    if (countEl) countEl.textContent = 'Showing ' + shown + ' of ' + total;
+    if (emptyEl) emptyEl.hidden = shown > 0;
+  }}
+
+  inp.addEventListener('input', applyFilter);
+  for (const pill of pills) {{
+    pill.addEventListener('click', () => {{
+      activeCat = pill.getAttribute('data-cat-filter') || 'all';
+      for (const p of pills) p.classList.toggle('active', p === pill);
+      applyFilter();
+    }});
+  }}
+  if (resetBtn) {{
+    resetBtn.addEventListener('click', () => {{
+      inp.value = '';
+      activeCat = 'all';
+      for (const p of pills) {{
+        p.classList.toggle('active', p.getAttribute('data-cat-filter') === 'all');
+      }}
+      applyFilter();
+      inp.focus();
+    }});
+  }}
+}})();
+</script>
 </body>
 </html>"""
-        return HTMLResponse(content=body)
+        return _html_response_with_csp(body)
 
     @app.get("/emergency/binder", response_class=HTMLResponse, include_in_schema=False)
     def emergency_printable_binder(
@@ -3821,6 +4131,29 @@ def create_app(
         return HTMLResponse(content=html_doc, headers={"Content-Security-Policy": csp})
 
     @app.get(
+        "/emergency/reader/{doc_id}",
+        include_in_schema=False,
+    )
+    def emergency_page_reader_jump(
+        doc_id: str,
+        page: int = Query(default=1, ge=1, le=10000),
+    ) -> RedirectResponse:
+        if not re.fullmatch(r"[A-Za-z0-9._-]{1,128}", doc_id):
+            raise HTTPException(status_code=400, detail="Invalid document ID")
+        doc_meta = next(
+            (d for d in searcher.list_documents() if str(d["doc_id"]) == doc_id),
+            None,
+        )
+        if doc_meta is None:
+            raise HTTPException(status_code=404, detail=f"Document {doc_id!r} not found")
+        total_pages = max(1, int(str(doc_meta["page_count"])))
+        target = min(max(1, page), total_pages)
+        return RedirectResponse(
+            url=f"/emergency/reader/{urllib.parse.quote(doc_id)}/{target}",
+            status_code=303,
+        )
+
+    @app.get(
         "/emergency/reader/{doc_id}/{page_num}",
         response_class=HTMLResponse,
         include_in_schema=False,
@@ -3844,20 +4177,32 @@ def create_app(
             page_num,
         )
         q_doc = urllib.parse.quote(doc_id)
+        prev_href = f"/emergency/reader/{q_doc}/{page_num - 1}" if page_num > 1 else ""
+        next_href = f"/emergency/reader/{q_doc}/{page_num + 1}" if page_num < total_pages else ""
         prev_btn = (
-            f'<a class="btn" href="/emergency/reader/{q_doc}/{page_num - 1}">&larr; Prev</a>'
-            if page_num > 1
+            f'<a id="reader-prev" class="btn" href="{prev_href}">&larr; Prev</a>'
+            if prev_href
             else '<span class="btn disabled">&larr; Prev</span>'
         )
         next_btn = (
-            f'<a class="btn primary" href="/emergency/reader/{q_doc}/{page_num + 1}">Next &rarr;</a>'
-            if page_num < total_pages
+            f'<a id="reader-next" class="btn primary" href="{next_href}">Next &rarr;</a>'
+            if next_href
             else '<span class="btn disabled">Next &rarr;</span>'
         )
         pdf_btn = (
             f'<a class="btn" href="{html.escape(rec.pdf_url)}" target="_blank" rel="noopener">'
             f"Open PDF (p. {page_num})</a>"
             if rec.pdf_url
+            else ""
+        )
+        jump_form = (
+            f'<form class="page-jump" action="/emergency/reader/{q_doc}" method="get">'
+            '<label for="jump-page">Go to</label>'
+            f'<input id="jump-page" name="page" type="number" min="1" max="{total_pages}" '
+            f'value="{page_num}" aria-label="Jump to page number">'
+            '<button type="submit" class="btn jump-btn">Go</button>'
+            "</form>"
+            if total_pages > 1
             else ""
         )
         scan_html = (
@@ -3885,17 +4230,19 @@ def create_app(
   <title>{html.escape(rec.title)} — Page {page_num} ({html.escape(rec.citation)})</title>
   <style>
 {BASE_THEME_CSS}
+  .reader-panel {{
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 0.75rem 1rem;
+    margin-bottom: 0.85rem;
+  }}
   .reader-bar {{
     display: flex;
     flex-wrap: wrap;
     justify-content: space-between;
     align-items: center;
     gap: 0.6rem;
-    background: var(--card);
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
-    padding: 0.7rem 1rem;
-    margin-bottom: 0.85rem;
   }}
   .reader-meta {{
     font-size: 0.88rem;
@@ -3913,6 +4260,51 @@ def create_app(
     flex-wrap: wrap;
     gap: 0.45rem;
     align-items: center;
+  }}
+  .page-jump {{
+    display: inline-flex;
+    align-items: center;
+    gap: 0.32rem;
+    font-size: 0.82rem;
+    color: var(--muted);
+  }}
+  .page-jump input {{
+    width: 68px;
+    min-height: 36px;
+    padding: 0.25rem 0.4rem;
+    border: 1px solid var(--line-strong);
+    border-radius: 7px;
+    font-size: 0.86rem;
+    text-align: center;
+    color: var(--ink);
+    background: var(--card);
+  }}
+  .page-jump input:focus {{
+    outline: none;
+    border-color: var(--accent);
+  }}
+  .jump-btn {{ padding: 0.35rem 0.6rem; }}
+  .doc-search {{
+    display: flex;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+    margin-top: 0.65rem;
+    padding-top: 0.65rem;
+    border-top: 1px solid var(--line);
+  }}
+  .doc-search input[type=search] {{
+    flex: 1 1 220px;
+    min-height: 36px;
+    padding: 0.35rem 0.65rem;
+    font-size: 0.88rem;
+    border: 1px solid var(--line-strong);
+    border-radius: 7px;
+    color: var(--ink);
+    background: var(--card);
+  }}
+  .doc-search input[type=search]:focus {{
+    outline: none;
+    border-color: var(--accent);
   }}
   .scan-frame {{
     background: var(--card);
@@ -3967,16 +4359,25 @@ def create_app(
     Always confirm exact dosages, units, and warnings directly on this manual page rather than
     relying on AI summaries.
   </div>
-  <div class="reader-bar">
-    <div class="reader-meta">
-      Page <strong>{page_num}</strong> of <strong>{total_pages}</strong>
-      &middot; <a href="/emergency/manuals">All Manuals</a>
+  <div class="reader-panel">
+    <div class="reader-bar">
+      <div class="reader-meta">
+        Page <strong>{page_num}</strong> of <strong>{total_pages}</strong>
+        &middot; <a href="/emergency/manuals">All Manuals</a>
+      </div>
+      <div class="pager">
+        {jump_form}
+        {prev_btn}
+        {next_btn}
+        {pdf_btn}
+      </div>
     </div>
-    <div class="pager">
-      {prev_btn}
-      {next_btn}
-      {pdf_btn}
-    </div>
+    <form class="doc-search" action="/emergency/search" method="get">
+      <input type="hidden" name="doc" value="{html.escape(doc_id, quote=True)}">
+      <input type="search" name="q" placeholder="Search inside this manual..."
+        aria-label="Search inside this manual">
+      <button type="submit" class="btn">Search Manual</button>
+    </form>
   </div>
   {scan_html}
   <details class="extracted"{text_open_attr}>
@@ -3984,9 +4385,25 @@ def create_app(
     <div class="md-body">{extracted_html}</div>
   </details>
 </div>
+<script>
+(function() {{
+  document.addEventListener('keydown', function(e) {{
+    if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+    const tag = (e.target && e.target.tagName || '').toLowerCase();
+    if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+    if (e.key === 'ArrowLeft') {{
+      const prev = document.getElementById('reader-prev');
+      if (prev && prev.href) window.location.href = prev.href;
+    }} else if (e.key === 'ArrowRight') {{
+      const next = document.getElementById('reader-next');
+      if (next && next.href) window.location.href = next.href;
+    }}
+  }});
+}})();
+</script>
 </body>
 </html>"""
-        return HTMLResponse(content=reader_doc)
+        return _html_response_with_csp(reader_doc)
 
     def _is_custom_upload_writable() -> bool:
         custom_dir = cfg.pdfs_dir / "local_custom_pdfs"

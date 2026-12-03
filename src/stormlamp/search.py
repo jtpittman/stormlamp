@@ -236,6 +236,62 @@ LAY_TO_CLINICAL_SYNONYMS: tuple[tuple[re.Pattern[str], tuple[str, ...]], ...] = 
     ),
     (
         re.compile(
+            r"\b(bleed\w*|hemorrhag\w*|haemorrhag\w*)\b",
+            re.IGNORECASE,
+        ),
+        ("hemorrhage", "haemorrhage", "bleeding", "tourniquet", "pressure", "packing"),
+    ),
+    (
+        re.compile(
+            r"\b(burn|burns|scald\w*)\b",
+            re.IGNORECASE,
+        ),
+        ("burn", "burns", "scald", "tbsa", "cooling", "dressing", "fluid"),
+    ),
+    (
+        re.compile(
+            r"\b(chok\w*|heimlich)\b",
+            re.IGNORECASE,
+        ),
+        ("choking", "airway", "obstruction", "abdominal", "thrusts", "back", "blows"),
+    ),
+    (
+        re.compile(
+            r"\b(anaphylax\w*|allergic\s+reaction|epipen|swollen\s+throat)\b",
+            re.IGNORECASE,
+        ),
+        ("anaphylaxis", "epinephrine", "adrenaline", "intramuscular", "airway"),
+    ),
+    (
+        re.compile(
+            r"\b(sepsis|severe\s+infection|infected\s+wound|cellulitis|abscess)\b",
+            re.IGNORECASE,
+        ),
+        ("infection", "sepsis", "antibiotic", "wound", "debridement", "drainage"),
+    ),
+    (
+        re.compile(
+            r"\b(snake\s*bite|venom\w*|scorpion|spider\s+bite)\b",
+            re.IGNORECASE,
+        ),
+        ("envenomation", "snakebite", "antivenom", "immobilize"),
+    ),
+    (
+        re.compile(
+            r"\b(poison\s+oak|poison\s+ivy|urushiol)\b",
+            re.IGNORECASE,
+        ),
+        ("poison", "oak", "urushiol", "rash", "wash"),
+    ),
+    (
+        re.compile(
+            r"\b(lifepo4|solar\s+panel|inverter|generator|blackout\s+power)\b",
+            re.IGNORECASE,
+        ),
+        ("battery", "lifepo4", "solar", "inverter", "generator", "watt", "charging"),
+    ),
+    (
+        re.compile(
             r"\b(hailing|repeater|simplex|ham\s+radio|gmrs|frs|vhf|uhf|"
             r"hf\s+radio|transceiver|meshtastic|ctcss|pl\s+tone)\b",
             re.IGNORECASE,
@@ -254,6 +310,60 @@ LAY_TO_CLINICAL_SYNONYMS: tuple[tuple[re.Pattern[str], tuple[str, ...]], ...] = 
         ),
     ),
 )
+
+_VETERINARY_DOC_RE = re.compile(
+    r"(?:^|[^a-z])(vet|veterinary|no-vet|canine|feline|"
+    r"livestock|animals?|dogs?|cats?|pets?)(?:[^a-z]|$)",
+    re.IGNORECASE,
+)
+_VETERINARY_QUERY_RE = re.compile(
+    r"\b(dog|dogs|cat|cats|pet|pets|vet|veterinary|puppy|puppies|kitten|kittens|"
+    r"canine|feline|livestock|goat|goats|cow|cattle|horse|horses|"
+    r"chicken|chickens|sheep|pig|pigs|animal|animals)\b",
+    re.IGNORECASE,
+)
+_OBSTETRIC_QUERY_RE = re.compile(
+    r"\b(pregnan\w*|birth|childbirth|labor|labour|midwife|postpartum|afterbirth|"
+    r"miscarriage|abortion|uterus|uterine|vaginal|placenta|delivery|newborn|"
+    r"lochia|eclampsia|breech|dystocia|cord\s+prolapse)\b",
+    re.IGNORECASE,
+)
+_GENERAL_TRAUMA_BLEED_RE = re.compile(
+    r"\b(bleed\w*|hemorrhag\w*|haemorrhag\w*|tourniquet|wound|laceration|arterial|trauma)\b",
+    re.IGNORECASE,
+)
+
+
+def is_veterinary_doc(doc_id: str, title: str) -> bool:
+    """Return True if a manual is a veterinary/pet reference rather than human medicine."""
+    return bool(_VETERINARY_DOC_RE.search(f"{doc_id} {title}"))
+
+
+def is_veterinary_query(query: str) -> bool:
+    """Return True when the user explicitly asks about pets, animals, or veterinary care."""
+    return bool(_VETERINARY_QUERY_RE.search(query))
+
+
+def _heading_title_bonus(
+    core_tokens: list[str],
+    extra_tokens: list[str],
+    title: str,
+    section_heading: str,
+) -> float:
+    """Reward chunks whose section heading or document title directly matches query terms."""
+    if not core_tokens and not extra_tokens:
+        return 0.0
+    head_tokens = {t.lower() for t in TOKEN_RE.findall(section_heading) if len(t) >= 2}
+    title_tokens = {t.lower() for t in TOKEN_RE.findall(title) if len(t) >= 2}
+    bonus = 0.0
+    if core_tokens:
+        h_match = sum(1 for tok in core_tokens if tok in head_tokens)
+        t_match = sum(1 for tok in core_tokens if tok in title_tokens)
+        bonus += 0.007 * (h_match / len(core_tokens))
+        bonus += 0.004 * (t_match / len(core_tokens))
+    if extra_tokens and any(tok in head_tokens for tok in extra_tokens):
+        bonus += 0.003
+    return bonus
 
 
 class Embedder(Protocol):
@@ -757,15 +867,37 @@ class HybridCorpusSearcher:
         *,
         top_k: int = 6,
         category: str | None = None,
+        categories: tuple[str, ...] | None = None,
+        doc_id: str | None = None,
+        pack_id: str | None = None,
+        max_per_doc: int | None = None,
     ) -> list[SearchHit]:
         if not query.strip() or not self._db_path.is_file() or top_k <= 0:
             return []
 
+        core_tokens, extra_tokens = expand_query_tokens(query)
         strict_fts, broad_fts = build_safe_fts5_queries(query)
         clinical_fts = build_clinical_expansion_fts5_query(query)
-        candidate_pool = max(20, top_k * 4)
+        candidate_pool = max(32, top_k * 6)
         rrf_scores: dict[str, float] = {}
         rrf_k = 60.0
+
+        filter_clauses: list[str] = []
+        filter_params: list[object] = []
+        if category:
+            filter_clauses.append("d.category = ?")
+            filter_params.append(category)
+        if categories:
+            c_placeholders = ",".join("?" for _ in categories)
+            filter_clauses.append(f"d.category IN ({c_placeholders})")
+            filter_params.extend(categories)
+        if doc_id:
+            filter_clauses.append("c.doc_id = ?")
+            filter_params.append(doc_id)
+        if pack_id:
+            filter_clauses.append("c.pack_id = ?")
+            filter_params.append(pack_id)
+        filter_sql = (" AND " + " AND ".join(filter_clauses)) if filter_clauses else ""
 
         with open_readonly_catalog(self._db_path) as conn:
             # 1. Lexical FTS5 BM25 stage (strict AND + broad OR + undiluted clinical-synonym OR)
@@ -776,19 +908,18 @@ class HybridCorpusSearcher:
             ):
                 if not fts_expr:
                     continue
-                sql = """
+                sql = (
+                    """
                     SELECT c.chunk_id
                     FROM chunks_fts
                     JOIN chunks c ON c.chunk_id = chunks_fts.chunk_id
                     JOIN documents d ON d.doc_id = c.doc_id
                     WHERE chunks_fts MATCH ?
-                """
-                params: list[object] = [fts_expr]
-                if category:
-                    sql += " AND d.category = ?"
-                    params.append(category)
-                sql += " ORDER BY bm25(chunks_fts, 4.0, 2.5, 1.0) LIMIT ?"
-                params.append(candidate_pool)
+                    """
+                    + filter_sql
+                    + " ORDER BY bm25(chunks_fts, 4.0, 2.5, 1.0) LIMIT ?"
+                )
+                params: list[object] = [fts_expr, *filter_params, candidate_pool]
 
                 rows = conn.execute(sql, params).fetchall()
                 for rank, row in enumerate(rows):
@@ -799,17 +930,21 @@ class HybridCorpusSearcher:
             q_vec = self._embedder.encode([expand_query_text(query)])[0]
             q_norm = float(np.linalg.norm(q_vec))
             if q_norm > 1e-8:
-                vec_sql = """
+                vec_sql = (
+                    """
                     SELECT e.chunk_id, e.vector_f32
                     FROM chunk_embeddings e
                     JOIN chunks c ON c.chunk_id = e.chunk_id
                     JOIN documents d ON d.doc_id = c.doc_id
                     WHERE e.model_name = ? AND e.dim = ?
-                """
-                vec_params: list[object] = [self._embedder.model_name, self._embedder.dim]
-                if category:
-                    vec_sql += " AND d.category = ?"
-                    vec_params.append(category)
+                    """
+                    + filter_sql
+                )
+                vec_params: list[object] = [
+                    self._embedder.model_name,
+                    self._embedder.dim,
+                    *filter_params,
+                ]
                 emb_rows = conn.execute(vec_sql, vec_params).fetchall()
                 if emb_rows:
                     cids = [str(r["chunk_id"]) for r in emb_rows]
@@ -843,6 +978,7 @@ class HybridCorpusSearcher:
                     c.has_diagram,
                     c.image_relpath,
                     d.tier,
+                    d.category,
                     d.trust_level,
                     d.pdf_relpath
                 FROM chunks c
@@ -855,10 +991,34 @@ class HybridCorpusSearcher:
         by_id = {str(r["chunk_id"]): r for r in detail_rows}
         ordered_rows = [by_id[cid] for cid in ranked_cids if cid in by_id]
 
-        # 3. Optional cross-encoder reranking on top RRF candidates + Tier 1 clinical boost
+        vet_query = is_veterinary_query(query)
+        general_trauma_bleed = bool(
+            _GENERAL_TRAUMA_BLEED_RE.search(query) and not _OBSTETRIC_QUERY_RE.search(query)
+        )
+
+        def _domain_adjustment(row: sqlite3.Row, *, ce_scale: bool) -> float:
+            if doc_id is not None:
+                return 0.0
+            adj = 0.0
+            r_doc = str(row["doc_id"])
+            r_title = str(row["title"])
+            r_cat = str(row["category"])
+            if is_veterinary_doc(r_doc, r_title):
+                if vet_query:
+                    adj += 1.5 if ce_scale else 0.025
+                else:
+                    adj -= 2.0 if ce_scale else 0.028
+            elif general_trauma_bleed:
+                if r_cat == "trauma_pcc":
+                    adj += 0.35 if ce_scale else 0.008
+                elif r_cat == "pharmacology_peds":
+                    adj += 0.15 if ce_scale else 0.003
+            return adj
+
+        # 3. Optional cross-encoder reranking on top RRF candidates + clinical/heading/domain signals
         final_scores: dict[str, float] = {}
         if self._reranker is not None and ordered_rows:
-            rerank_cap = min(len(ordered_rows), max(top_k * 2, 10))
+            rerank_cap = min(len(ordered_rows), max(top_k * 2, 12))
             head_rows = ordered_rows[:rerank_cap]
             passages = [
                 f"{r['title']} ({r['section_heading']}): {str(r['content_markdown'])[:1600]}"
@@ -868,29 +1028,72 @@ class HybridCorpusSearcher:
             for r, ce in zip(head_rows, ce_scores, strict=True):
                 cid = str(r["chunk_id"])
                 trust_boost = 0.08 if str(r["trust_level"]) == "curated_clinical" else 0.0
-                final_scores[cid] = float(ce) + rrf_scores[cid] + trust_boost
+                head_boost = 6.0 * _heading_title_bonus(
+                    core_tokens, extra_tokens, str(r["title"]), str(r["section_heading"])
+                )
+                dom_adj = _domain_adjustment(r, ce_scale=True)
+                final_scores[cid] = float(ce) + rrf_scores[cid] + trust_boost + head_boost + dom_adj
             floor_score = (min(final_scores.values()) - 1.0) if final_scores else 0.0
             for r in ordered_rows[rerank_cap:]:
                 cid = str(r["chunk_id"])
                 trust_boost = 0.003 if str(r["trust_level"]) == "curated_clinical" else 0.0
-                final_scores[cid] = floor_score + rrf_scores[cid] + trust_boost
+                dom_adj = _domain_adjustment(r, ce_scale=False)
+                final_scores[cid] = floor_score + rrf_scores[cid] + trust_boost + dom_adj
         else:
             for r in ordered_rows:
                 cid = str(r["chunk_id"])
                 tl = str(r["trust_level"])
                 trust_boost = 0.006 if tl == "curated_clinical" else (0.004 if tl == "user_local" else 0.0)
-                final_scores[cid] = rrf_scores[cid] + trust_boost
+                head_boost = _heading_title_bonus(
+                    core_tokens, extra_tokens, str(r["title"]), str(r["section_heading"])
+                )
+                dom_adj = _domain_adjustment(r, ce_scale=False)
+                final_scores[cid] = rrf_scores[cid] + trust_boost + head_boost + dom_adj
 
         ordered_rows.sort(key=lambda r: -final_scores[str(r["chunk_id"])])
 
+        # 4. Deduplicate identical (doc_id, page_start) chunks and apply soft per-doc diversity
+        # on broad cross-manual queries so one 500-page manual doesn't crowd out other sources.
+        deduped_rows: list[sqlite3.Row] = []
+        seen_pages: set[tuple[str, int]] = set()
+        for r in ordered_rows:
+            page_key = (str(r["doc_id"]), int(r["page_start"]))
+            if doc_id is None and page_key in seen_pages:
+                continue
+            seen_pages.add(page_key)
+            deduped_rows.append(r)
+
+        effective_cap = (
+            None
+            if doc_id is not None
+            else (max_per_doc if max_per_doc is not None else (2 if top_k >= 4 else None))
+        )
+        if effective_cap is not None and effective_cap > 0:
+            selected_rows: list[sqlite3.Row] = []
+            overflow_rows: list[sqlite3.Row] = []
+            doc_counts: dict[str, int] = {}
+            for r in deduped_rows:
+                d_key = str(r["doc_id"])
+                if doc_counts.get(d_key, 0) < effective_cap:
+                    doc_counts[d_key] = doc_counts.get(d_key, 0) + 1
+                    selected_rows.append(r)
+                else:
+                    overflow_rows.append(r)
+                if len(selected_rows) >= top_k:
+                    break
+            if len(selected_rows) < top_k:
+                selected_rows.extend(overflow_rows[: top_k - len(selected_rows)])
+        else:
+            selected_rows = deduped_rows[:top_k]
+
         hits: list[SearchHit] = []
-        for r in ordered_rows[:top_k]:
+        for r in selected_rows:
             cid = str(r["chunk_id"])
-            doc_id = str(r["doc_id"])
+            hit_doc_id = str(r["doc_id"])
             p_start = int(r["page_start"])
             p_end = int(r["page_end"])
             page_label = f"p. {p_start}" if p_start == p_end else f"pp. {p_start}-{p_end}"
-            citation = f"[{doc_id}, {page_label}]"
+            citation = f"[{hit_doc_id}, {page_label}]"
             pdf_url, diagram_url = _format_asset_urls(
                 self._public_base_url,
                 str(r["pdf_relpath"]),
@@ -900,7 +1103,7 @@ class HybridCorpusSearcher:
             hits.append(
                 SearchHit(
                     chunk_id=cid,
-                    doc_id=doc_id,
+                    doc_id=hit_doc_id,
                     pack_id=str(r["pack_id"]),
                     title=str(r["title"]),
                     tier=int(r["tier"]),

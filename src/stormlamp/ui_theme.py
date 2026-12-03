@@ -11,6 +11,17 @@ from __future__ import annotations
 
 import html
 
+STORMLAMP_FAVICON_SVG = (
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">'
+    '<rect width="64" height="64" rx="14" fill="#1d3557"/>'
+    '<path d="M22 18h20l-2 5H24z" fill="#991b1b"/>'
+    '<path d="M24 23h16l3 21H21z" fill="#f6f5f2"/>'
+    '<path d="M32 27c3.2 3.8 5 6.4 5 9.2a5 5 0 1 1-10 0c0-2.8 1.8-5.4 5-9.2z" fill="#d97706"/>'
+    '<rect x="19" y="44" width="26" height="6" rx="3" fill="#991b1b"/>'
+    '<path d="M26 18a6 6 0 0 1 12 0" fill="none" stroke="#f6f5f2" stroke-width="2.5"/>'
+    "</svg>"
+)
+
 # Ordered navigation entries: (key, href, label)
 NAV_ITEMS: tuple[tuple[str, str, str], ...] = (
     ("emergency", "/emergency", "Library"),
