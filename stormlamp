@@ -132,11 +132,41 @@ compose_files_args() {
   printf '%s\n' "${args[@]}"
 }
 
+export_compose_uid_gid() {
+  if [[ "$(uname -s)" == "Linux" ]]; then
+    local host_uid host_gid
+    host_uid="$(id -u)"
+    host_gid="$(id -g)"
+    if [[ -z "${STORMLAMP_UID:-}" && "$host_uid" != "0" ]]; then
+      export STORMLAMP_UID="$host_uid"
+    fi
+    if [[ -z "${STORMLAMP_GID:-}" && "$host_gid" != "0" ]]; then
+      export STORMLAMP_GID="$host_gid"
+    fi
+  fi
+}
+
 subcmd="${1:-}"
 case "$subcmd" in
+  hotspot)
+    if [[ "$force_docker" -eq 1 ]]; then
+      printf 'ERROR: hotspot manages host NetworkManager Wi-Fi and runs directly on the host (omit --docker).\n' >&2
+      exit 1
+    fi
+    shift
+    if [[ -x "${REPO_DIR}/.venv/bin/stormlamp" ]]; then
+      exec "${REPO_DIR}/.venv/bin/stormlamp" hotspot "$@"
+    elif command -v python3 >/dev/null 2>&1; then
+      exec env PYTHONPATH="${REPO_DIR}/src${PYTHONPATH:+:${PYTHONPATH}}" python3 -m stormlamp.hotspot "$@"
+    else
+      printf 'ERROR: python3 is required on the host to run ./stormlamp hotspot.\n' >&2
+      exit 1
+    fi
+    ;;
   up)
     shift
     ensure_dotenv_and_dirs
+    export_compose_uid_gid
     cfiles=()
     while IFS= read -r line; do
       [[ -n "$line" ]] && cfiles+=("$line")
@@ -145,6 +175,7 @@ case "$subcmd" in
     ;;
   down|ps|logs|stop|restart)
     shift
+    export_compose_uid_gid
     cfiles=()
     while IFS= read -r line; do
       [[ -n "$line" ]] && cfiles+=("$line")

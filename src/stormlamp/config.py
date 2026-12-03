@@ -104,6 +104,7 @@ class StormlampSettings:
     llm_connect_timeout_seconds: float
     llm_probe_timeout_seconds: float
     tool_server_api_key: str
+    upload_api_key: str
     allow_unsafe_models: bool
     allow_unsafe_vision_model: bool
     allow_private_corpus_cloud_egress: bool
@@ -259,6 +260,12 @@ def load_settings(
             "TOOL_SERVER_API_KEY / WEBUI_SECRET_KEY is still set to the example placeholder; "
             "run './stormlamp up' or generate a random 32-byte hex secret in .env."
         )
+    upload_api_key = merged.get("UPLOAD_API_KEY", "").strip()
+    if upload_api_key in PLACEHOLDER_API_KEYS:
+        raise ValueError(
+            "UPLOAD_API_KEY is still set to an example placeholder; "
+            "leave UPLOAD_API_KEY empty for frictionless LAN uploads or set a real passcode."
+        )
 
     manifest_path = Path(get_str("STORMLAMP_MANIFEST", str(root / "manifest.toml"))).resolve()
     binder_dir = Path(get_str("STORMLAMP_BINDER_DIR", str(root / "binder"))).resolve()
@@ -284,6 +291,7 @@ def load_settings(
         llm_connect_timeout_seconds=connect_timeout_s,
         llm_probe_timeout_seconds=probe_timeout_s,
         tool_server_api_key=tool_server_api_key,
+        upload_api_key=upload_api_key,
         allow_unsafe_models=allow_unsafe_models,
         allow_unsafe_vision_model=allow_unsafe_vision_model,
         allow_private_corpus_cloud_egress=allow_private_corpus_cloud_egress,

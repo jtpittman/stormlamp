@@ -17,14 +17,6 @@ http://:8081 {
 	@maps path /maps /maps/*
 	redir @maps /emergency{uri} 307
 
-	@upload81 {
-		method POST
-		path /emergency/upload
-	}
-	handle @upload81 {
-		respond "Upload disabled on plain-HTTP :8081 — open https://<host>:{$HTTPS_PORT:8443}/emergency/upload or http://127.0.0.1:8083/emergency/upload" 403
-	}
-
 	handle /emergency* {
 		reverse_proxy tool-server:8090 {
 			header_up X-Stormlamp-Fallback 1

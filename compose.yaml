@@ -86,7 +86,7 @@ services:
     image: stormlamp/tool-server:0.1.0
     container_name: stormlamp-tool-server
     restart: unless-stopped
-    user: "65534:65534"
+    user: "${STORMLAMP_UID:-65534}:${STORMLAMP_GID:-65534}"
     read_only: true
     cap_drop:
       - ALL
@@ -105,6 +105,7 @@ services:
       FALLBACK_OPENAI_API_KEY: "${FALLBACK_OPENAI_API_KEY:-local-stormlamp}"
       FALLBACK_OPENAI_MODEL: "${FALLBACK_OPENAI_MODEL:-}"
       TOOL_SERVER_API_KEY: "${TOOL_SERVER_API_KEY:-${WEBUI_SECRET_KEY:-}}"
+      UPLOAD_API_KEY: "${UPLOAD_API_KEY:-}"
       OFFLINE_SEARCH_FALLBACK: "${OFFLINE_SEARCH_FALLBACK:-true}"
       LLM_CONNECT_TIMEOUT_SECONDS: "${LLM_CONNECT_TIMEOUT_SECONDS:-2.5}"
       LLM_PROBE_TIMEOUT_SECONDS: "${LLM_PROBE_TIMEOUT_SECONDS:-2.5}"
@@ -130,10 +131,13 @@ services:
       HF_HUB_OFFLINE: "1"
       TRANSFORMERS_OFFLINE: "1"
     tmpfs:
-      - /tmp:rw,noexec,nosuid,size=64m
+      - /tmp:rw,noexec,nosuid,size=256m
     volumes:
       - "${CORPUS_ROOT:-/data/stormlamp-corpus}:/corpus:ro"
       - "${CORPUS_ROOT:-/data/stormlamp-corpus}/pdfs/local_custom_pdfs:/corpus/pdfs/local_custom_pdfs:rw"
+      - "${CORPUS_ROOT:-/data/stormlamp-corpus}/index:/corpus/index:rw"
+      - "${CORPUS_ROOT:-/data/stormlamp-corpus}/pages:/corpus/pages:rw"
+      - "${CORPUS_ROOT:-/data/stormlamp-corpus}/tables:/corpus/tables:rw"
       - "${MODELS_EMBED_ROOT:-/data/models/embeddings}:/models/embeddings:ro"
     networks:
       - stormlamp_internal

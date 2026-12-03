@@ -12,15 +12,19 @@ Key safety guarantees:
 
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
 import fcntl
 import hashlib
 import re
+import shutil
 import sqlite3
 import sys
 import time
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from stormlamp.fetcher import compute_sha256_streaming, expected_sha256_for, verify_magic_header
 from stormlamp.manifest import (
@@ -37,6 +41,7 @@ MD_TABLE_SEP_RE = re.compile(
     r"^\|\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?\s*$",
     re.MULTILINE,
 )
+CUSTOM_PACK_ID = "local_custom_pdfs"
 
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS documents (
@@ -191,6 +196,45 @@ def finalize_readonly_safe_sqlite(conn: sqlite3.Connection) -> None:
     conn.close()
 
 
+@contextlib.contextmanager
+def _acquire_ingest_lock(corpus_root: Path, *, timeout_seconds: float = 180.0) -> Iterator[None]:
+    """Acquire an exclusive filesystem lock on `$CORPUS_ROOT/index/.ingest.lock`."""
+    index_dir = corpus_root.resolve() / "index"
+    index_dir.mkdir(parents=True, exist_ok=True)
+    lock_fd = (index_dir / ".ingest.lock").open("a+", encoding="utf-8")
+    deadline = time.monotonic() + timeout_seconds
+    while True:
+        try:
+            fcntl.flock(lock_fd.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            break
+        except BlockingIOError as exc:
+            if time.monotonic() >= deadline:
+                lock_fd.close()
+                raise TimeoutError(
+                    f"Timed out after {int(timeout_seconds)}s waiting for .ingest.lock"
+                ) from exc
+            time.sleep(0.25)
+    try:
+        yield
+    finally:
+        try:
+            fcntl.flock(lock_fd.fileno(), fcntl.LOCK_UN)
+        finally:
+            lock_fd.close()
+
+
+def custom_doc_id_for_path(doc_file: Path, *, used_ids: set[str] | None = None) -> str:
+    """Derive a deterministic, safe `custom-*` document ID for a file in `local_custom_pdfs/`."""
+    slug_clean = re.sub(r"[^a-z0-9._-]+", "-", doc_file.stem.lower()).strip("-._")
+    if not slug_clean:
+        slug_clean = hashlib.sha256(doc_file.name.encode("utf-8")).hexdigest()[:10]
+    candidate_id = f"custom-{slug_clean[:96]}"
+    if used_ids is not None and candidate_id in used_ids:
+        short_h = hashlib.sha256(doc_file.name.encode("utf-8")).hexdigest()[:6]
+        candidate_id = f"{candidate_id}-{short_h}"
+    return validate_safe_slug(candidate_id, "custom.doc_id")
+
+
 def _delete_doc_rows(conn: sqlite3.Connection, doc_id: str) -> None:
     existing_cids = [
         str(r["chunk_id"])
@@ -221,6 +265,7 @@ def ingest_single_pdf(
     parser_backend: str = "auto",
     dpi: int = 200,
     force: bool = False,
+    progress_cb: Callable[[str, int], None] | None = None,
 ) -> IngestItemResult:
     """Incrementally parse, render, and index a single PDF without touching other documents."""
     corpus_root = corpus_root.resolve()
@@ -274,7 +319,12 @@ def ingest_single_pdf(
                 parser_backend=str(existing["parser_backend"]),
             )
 
+    if progress_cb is not None:
+        progress_cb("Extracting text and tables...", 25)
     parsed = parse_pdf_document(pdf_resolved, backend=parser_backend)
+    if progress_cb is not None:
+        page_word = "page" if parsed.page_count == 1 else "pages"
+        progress_cb(f"Rendering {parsed.page_count} {page_word} for offline reader...", 55)
     image_rel_map = render_pdf_pages_webp(
         pdf_resolved,
         page_img_dir,
@@ -331,6 +381,8 @@ def ingest_single_pdf(
             fts_rows.append((chunk_id, doc_id, title, p.section_heading, chunk_md))
             texts_to_embed.append(f"{title} — {p.section_heading}\n{chunk_md}")
 
+    if progress_cb is not None:
+        progress_cb("Building search index...", 82)
     vectors = embedder.encode(texts_to_embed) if texts_to_embed else None
     now_iso = dt.datetime.now(dt.UTC).isoformat()
     pdf_rel = str(pdf_resolved.relative_to(corpus_root))
@@ -461,6 +513,7 @@ def ingest_single_markdown(
     trust_level: str,
     embedder: Embedder,
     force: bool = False,
+    progress_cb: Callable[[str, int], None] | None = None,
 ) -> IngestItemResult:
     """Incrementally index a local `.md` or `.txt` reference guide in `custom_dir`."""
     corpus_root = corpus_root.resolve()
@@ -494,6 +547,8 @@ def ingest_single_markdown(
                 parser_backend="markdown",
             )
 
+    if progress_cb is not None:
+        progress_cb("Parsing sections and tables...", 35)
     raw_text = md_resolved.read_text(encoding="utf-8", errors="replace")
     detected_title, pages = _split_markdown_into_section_pages(raw_text)
     title = detected_title or fallback_title
@@ -530,6 +585,8 @@ def ingest_single_markdown(
             fts_rows.append((chunk_id, doc_id, title, p.section_heading, chunk_md))
             texts_to_embed.append(f"{title} — {p.section_heading}\n{chunk_md}")
 
+    if progress_cb is not None:
+        progress_cb("Building search index...", 78)
     vectors = embedder.encode(texts_to_embed) if texts_to_embed else None
     now_iso = dt.datetime.now(dt.UTC).isoformat()
     doc_rel = str(md_resolved.relative_to(corpus_root))
@@ -658,6 +715,145 @@ def _ingest_zim_catalog_entry(
     )
 
 
+def ingest_custom_file(
+    corpus_root: Path,
+    file_path: Path,
+    *,
+    embedder: Embedder,
+    parser_backend: str = "poppler-xml",
+    dpi: int = 200,
+    force: bool = False,
+    progress_cb: Callable[[str, int], None] | None = None,
+) -> tuple[IngestItemResult, str]:
+    """Incrementally index a single uploaded `.pdf`/`.md`/`.txt` inside `local_custom_pdfs/`."""
+    root = corpus_root.resolve()
+    custom_dir = (root / "pdfs" / CUSTOM_PACK_ID).resolve()
+    target = file_path.resolve()
+    if not target.is_relative_to(custom_dir) or not target.is_file():
+        raise ValueError(f"Custom manual must reside inside {custom_dir}")
+    ext = target.suffix.lower()
+    if ext not in {".pdf", ".md", ".txt"}:
+        raise ValueError("Custom manual must end in .pdf, .md, or .txt")
+
+    rel_path = str(target.relative_to(root))
+    nice_title = target.stem.replace("-", " ").replace("_", " ").title()
+    db_path = root / "index" / "catalog.sqlite"
+
+    with _acquire_ingest_lock(root):
+        conn = ensure_catalog_schema(db_path)
+        try:
+            existing_rows = conn.execute(
+                "SELECT doc_id, pdf_relpath FROM documents WHERE pack_id = ?",
+                (CUSTOM_PACK_ID,),
+            ).fetchall()
+            used_by_others = {
+                str(r["doc_id"])
+                for r in existing_rows
+                if str(r["pdf_relpath"]) != rel_path
+            }
+            doc_id = custom_doc_id_for_path(target, used_ids=used_by_others)
+            if ext == ".pdf":
+                res = ingest_single_pdf(
+                    conn,
+                    corpus_root=root,
+                    pdf_path=target,
+                    doc_id=doc_id,
+                    pack_id=CUSTOM_PACK_ID,
+                    title=nice_title,
+                    tier=1,
+                    category="custom",
+                    trust_level="user_local",
+                    embedder=embedder,
+                    parser_backend=parser_backend,
+                    dpi=dpi,
+                    force=force,
+                    progress_cb=progress_cb,
+                )
+            else:
+                res = ingest_single_markdown(
+                    conn,
+                    corpus_root=root,
+                    md_path=target,
+                    doc_id=doc_id,
+                    pack_id=CUSTOM_PACK_ID,
+                    fallback_title=nice_title,
+                    tier=1,
+                    category="custom",
+                    trust_level="user_local",
+                    embedder=embedder,
+                    force=force,
+                    progress_cb=progress_cb,
+                )
+            title_row = conn.execute(
+                "SELECT title FROM documents WHERE doc_id = ?",
+                (doc_id,),
+            ).fetchone()
+            final_title = str(title_row["title"]) if title_row is not None else nice_title
+        finally:
+            finalize_readonly_safe_sqlite(conn)
+    return res, final_title
+
+
+def delete_custom_document(corpus_root: Path, doc_id: str) -> dict[str, Any]:
+    """Delete a user-uploaded custom manual, its rendered assets, and its index rows.
+
+    Curated upstream packs (`pack_id != 'local_custom_pdfs'`) are strictly protected.
+    """
+    safe_id = validate_safe_slug(doc_id, "doc_id")
+    root = corpus_root.resolve()
+    custom_dir = (root / "pdfs" / CUSTOM_PACK_ID).resolve()
+    pages_root = (root / "pages").resolve()
+    tables_root = (root / "tables").resolve()
+    db_path = root / "index" / "catalog.sqlite"
+    if not db_path.is_file():
+        raise KeyError(f"Manual {safe_id!r} not found")
+
+    with _acquire_ingest_lock(root):
+        conn = ensure_catalog_schema(db_path)
+        try:
+            row = conn.execute(
+                "SELECT doc_id, pack_id, title, pdf_relpath FROM documents WHERE doc_id = ?",
+                (safe_id,),
+            ).fetchone()
+            if row is None:
+                raise KeyError(f"Manual {safe_id!r} not found")
+            if str(row["pack_id"]) != CUSTOM_PACK_ID:
+                raise PermissionError(
+                    "Curated reference manuals are protected and cannot be deleted from the browser"
+                )
+            title = str(row["title"])
+            pdf_rel = str(row["pdf_relpath"])
+
+            removed_file = False
+            if pdf_rel:
+                src_candidate = root / pdf_rel
+                if not src_candidate.is_symlink():
+                    src_resolved = src_candidate.resolve()
+                    if src_resolved.is_relative_to(custom_dir) and src_resolved.is_file():
+                        src_resolved.unlink()
+                        removed_file = True
+
+            pages_doc_dir = (pages_root / safe_id).resolve()
+            if pages_doc_dir.is_relative_to(pages_root) and pages_doc_dir.is_dir():
+                shutil.rmtree(pages_doc_dir, ignore_errors=True)
+
+            tables_doc_dir = (tables_root / safe_id).resolve()
+            if tables_doc_dir.is_relative_to(tables_root) and tables_doc_dir.is_dir():
+                shutil.rmtree(tables_doc_dir, ignore_errors=True)
+
+            with conn:
+                _delete_doc_rows(conn, safe_id)
+        finally:
+            finalize_readonly_safe_sqlite(conn)
+
+    return {
+        "deleted": True,
+        "doc_id": safe_id,
+        "title": title,
+        "removed_file": removed_file,
+    }
+
+
 def ingest_corpus(
     manifest: CorpusManifest,
     corpus_root: Path,
@@ -671,18 +867,30 @@ def ingest_corpus(
 ) -> list[IngestItemResult]:
     """Incrementally index all present PDFs and catalog present ZIMs without rebuilding unchanged packs."""
     corpus_root = corpus_root.resolve()
-    (corpus_root / "index").mkdir(parents=True, exist_ok=True)
-    lock_fd = (corpus_root / "index" / ".ingest.lock").open("a+", encoding="utf-8")
-    deadline = time.monotonic() + 180.0
-    while True:
-        try:
-            fcntl.flock(lock_fd.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-            break
-        except BlockingIOError as exc:
-            if time.monotonic() >= deadline:
-                lock_fd.close()
-                raise TimeoutError("Timed out after 180s waiting for .ingest.lock") from exc
-            time.sleep(0.5)
+    with _acquire_ingest_lock(corpus_root):
+        return _ingest_corpus_locked(
+            manifest,
+            corpus_root,
+            embedder=embedder,
+            pack_ids=pack_ids,
+            include_optional=include_optional,
+            parser_backend=parser_backend,
+            dpi=dpi,
+            force=force,
+        )
+
+
+def _ingest_corpus_locked(
+    manifest: CorpusManifest,
+    corpus_root: Path,
+    *,
+    embedder: Embedder,
+    pack_ids: list[str] | None = None,
+    include_optional: bool = True,
+    parser_backend: str = "auto",
+    dpi: int = 200,
+    force: bool = False,
+) -> list[IngestItemResult]:
     db_path = corpus_root / "index" / "catalog.sqlite"
     locks = load_lockfile(corpus_root / "corpus-lock.json")
     conn = ensure_catalog_schema(db_path)
@@ -755,15 +963,8 @@ def ingest_corpus(
                 ]
                 seen_custom_ids: set[str] = set()
                 for doc_file in custom_files:
-                    slug_clean = re.sub(r"[^a-z0-9._-]+", "-", doc_file.stem.lower()).strip("-._")
-                    if not slug_clean:
-                        slug_clean = hashlib.sha256(doc_file.name.encode("utf-8")).hexdigest()[:10]
-                    candidate_id = f"custom-{slug_clean[:96]}"
-                    if candidate_id in seen_custom_ids:
-                        short_h = hashlib.sha256(doc_file.name.encode("utf-8")).hexdigest()[:6]
-                        candidate_id = f"{candidate_id}-{short_h}"
-                    seen_custom_ids.add(candidate_id)
-                    doc_id = validate_safe_slug(candidate_id, "custom.doc_id")
+                    doc_id = custom_doc_id_for_path(doc_file, used_ids=seen_custom_ids)
+                    seen_custom_ids.add(doc_id)
                     nice_title = doc_file.stem.replace("-", " ").replace("_", " ").title()
                     doc_kind = "pdf" if doc_file.suffix.lower() == ".pdf" else "markdown"
                     try:
@@ -867,10 +1068,6 @@ def ingest_corpus(
 
         write_kiwix_library_xml(corpus_root / "zims")
     finally:
-        try:
-            finalize_readonly_safe_sqlite(conn)
-        finally:
-            fcntl.flock(lock_fd.fileno(), fcntl.LOCK_UN)
-            lock_fd.close()
+        finalize_readonly_safe_sqlite(conn)
 
     return results

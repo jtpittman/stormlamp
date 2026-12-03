@@ -6,6 +6,7 @@ import json
 import os
 import stat
 import sys
+import time
 import types
 import uuid
 from pathlib import Path
@@ -1413,10 +1414,12 @@ def test_binder_zero_drift_custom_cards_and_drag_drop_upload(
     embedder = HashedClinicalEmbedder()
     ingest_corpus(manifest, sample_clinical_corpus, embedder=embedder, parser_backend="poppler-xml")
 
+    # 1. Default frictionless LAN uploads work even when TOOL_SERVER_API_KEY is set for /v1 & /tools
     cfg = load_settings(
         overrides={
             "CORPUS_ROOT": str(sample_clinical_corpus),
-            "TOOL_SERVER_API_KEY": "secret-upload-passcode",
+            "TOOL_SERVER_API_KEY": "secret-internal-tool-token",
+            "UPLOAD_API_KEY": "",
         }
     )
     tc = TestClient(create_app(cfg, embedder=embedder))
@@ -1427,7 +1430,9 @@ def test_binder_zero_drift_custom_cards_and_drag_drop_upload(
 
     up_page = tc.get("/emergency/upload")
     assert up_page.status_code == 200
-    assert 'id="api-key"' in up_page.text
+    assert 'id="api-key"' not in up_page.text
+    assert "Content-Security-Policy" in up_page.headers
+    assert "connect-src 'self'" in up_page.headers["Content-Security-Policy"]
 
     # Cross-site or missing CSRF header -> 403
     assert (
@@ -1440,48 +1445,135 @@ def test_binder_zero_drift_custom_cards_and_drag_drop_upload(
     )
     assert tc.post("/emergency/upload", content=b"# note\n").status_code == 403
 
-    # Missing/wrong TOOL_SERVER_API_KEY -> 401
-    assert (
-        tc.post(
-            "/emergency/upload",
-            headers={"X-Stormlamp-Upload": "1", "X-Filename": "solar-guide.md"},
-            content=b"# Solar Voc Guide\nMax Voc is 145V.\n",
-        ).status_code
-        == 401
-    )
-
     # Fake PDF without `%PDF-` magic header -> 400
     bad_pdf = tc.post(
         "/emergency/upload",
         headers={
             "X-Stormlamp-Upload": "1",
             "X-Filename": "fake.pdf",
-            "Authorization": "Bearer secret-upload-passcode",
         },
         content=b"<html>login wall</html>",
     )
     assert bad_pdf.status_code == 400
 
-    # Valid Markdown upload -> 200 + indexed immediately!
+    # Valid Markdown upload -> 202 queued + background indexing completes cleanly!
     good_md = tc.post(
         "/emergency/upload",
         headers={
             "X-Stormlamp-Upload": "1",
             "X-Filename": "solar-voc-guide.md",
-            "Authorization": "Bearer secret-upload-passcode",
         },
         content=b"# Solar Array Voc Limit\nNever exceed 145V open-circuit voltage in cold weather.\n",
     )
-    assert good_md.status_code == 200
-    assert good_md.json()["indexed_now"] is True
+    assert good_md.status_code == 202
+    up_payload = good_md.json()
+    job_id = up_payload["job_id"]
+    assert job_id
+    final_job: dict[str, object] = {}
+    for _ in range(80):
+        jr = tc.get(f"/emergency/upload/jobs/{job_id}")
+        assert jr.status_code == 200
+        final_job = jr.json()
+        if final_job.get("status") in {"ready", "error"}:
+            break
+        time.sleep(0.05)
+    assert final_job.get("status") == "ready", final_job
+    assert final_job.get("doc_id") == "custom-solar-voc-guide"
+    assert final_job.get("reader_url") == "/emergency/reader/custom-solar-voc-guide/1"
+    assert final_job.get("search_url") == "/emergency/search?doc=custom-solar-voc-guide"
+
+    # Immediately searchable via /tools/search_library (still gated by TOOL_SERVER_API_KEY)
+    assert (
+        tc.post("/tools/search_library", json={"query": "145V open-circuit voltage"}).status_code
+        == 401
+    )
     s_hit = tc.post(
         "/tools/search_library",
-        headers={"Authorization": "Bearer secret-upload-passcode"},
+        headers={"Authorization": "Bearer secret-internal-tool-token"},
         json={"query": "145V open-circuit voltage"},
     ).json()
     assert s_hit["tier1_hits"][0]["doc_id"] == "custom-solar-voc-guide"
 
-    # Read-only custom dir (e.g., Lite static mode) renders notice on GET and returns 403 on POST
+    # Curated reference manuals cannot be deleted; custom manuals CAN be deleted cleanly
+    manuals_html = tc.get("/emergency/manuals").text
+    assert 'data-del-doc="custom-solar-voc-guide"' in manuals_html
+    assert 'data-del-doc="msf-eonc"' not in manuals_html
+
+    ref_del = tc.delete(
+        "/emergency/manuals/custom/msf-eonc",
+        headers={"X-Stormlamp-Upload": "1"},
+    )
+    assert ref_del.status_code == 403
+    assert "protected" in ref_del.json()["detail"].lower()
+
+    custom_del = tc.delete(
+        "/emergency/manuals/custom/custom-solar-voc-guide",
+        headers={"X-Stormlamp-Upload": "1"},
+    )
+    assert custom_del.status_code == 200
+    assert custom_del.json()["deleted"] is True
+    assert not (
+        sample_clinical_corpus / "pdfs" / "local_custom_pdfs" / "solar-voc-guide.md"
+    ).exists()
+    assert not (sample_clinical_corpus / "tables" / "custom-solar-voc-guide").exists()
+    after_del_hits = tc.post(
+        "/tools/search_library",
+        headers={"Authorization": "Bearer secret-internal-tool-token"},
+        json={"query": "145V open-circuit voltage"},
+    ).json()
+    assert all(h["doc_id"] != "custom-solar-voc-guide" for h in after_del_hits["tier1_hits"])
+
+    # 2. Optional UPLOAD_API_KEY gates browser upload & custom delete when explicitly configured
+    gated_cfg = load_settings(
+        overrides={
+            "CORPUS_ROOT": str(sample_clinical_corpus),
+            "UPLOAD_API_KEY": "secret-upload-passcode",
+        }
+    )
+    gated_tc = TestClient(create_app(gated_cfg, embedder=embedder))
+    assert 'id="api-key"' in gated_tc.get("/emergency/upload").text
+    assert (
+        gated_tc.post(
+            "/emergency/upload",
+            headers={"X-Stormlamp-Upload": "1", "X-Filename": "gated-note.md"},
+            content=b"# Gated Note\nRequires passcode.\n",
+        ).status_code
+        == 401
+    )
+    gated_up = gated_tc.post(
+        "/emergency/upload",
+        headers={
+            "X-Stormlamp-Upload": "1",
+            "X-Filename": "gated-note.md",
+            "Authorization": "Bearer secret-upload-passcode",
+        },
+        content=b"# Gated Note\nRequires passcode.\n",
+    )
+    assert gated_up.status_code == 202
+    g_jid = gated_up.json()["job_id"]
+    for _ in range(80):
+        if gated_tc.get(f"/emergency/upload/jobs/{g_jid}").json().get("status") in {"ready", "error"}:
+            break
+        time.sleep(0.05)
+    assert (
+        gated_tc.delete(
+            "/emergency/manuals/custom/custom-gated-note",
+            headers={"X-Stormlamp-Upload": "1"},
+        ).status_code
+        == 401
+    )
+    assert (
+        gated_tc.delete(
+            "/emergency/manuals/custom/custom-gated-note",
+            headers={
+                "X-Stormlamp-Upload": "1",
+                "Authorization": "Bearer secret-upload-passcode",
+            },
+        ).status_code
+        == 200
+    )
+
+    # 3. Read-only custom dir (e.g., Lite static mode) renders notice on GET and returns 403 on POST
     custom_dir = sample_clinical_corpus / "pdfs" / "local_custom_pdfs"
     custom_dir.chmod(0o555)
     try:
@@ -1495,7 +1587,6 @@ def test_binder_zero_drift_custom_cards_and_drag_drop_upload(
             headers={
                 "X-Stormlamp-Upload": "1",
                 "X-Filename": "blocked.md",
-                "Authorization": "Bearer secret-upload-passcode",
             },
             content=b"# blocked\n",
         )

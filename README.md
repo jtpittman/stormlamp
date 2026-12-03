@@ -37,7 +37,7 @@ During multi-day storms, earthquakes, wildfires, or telecom blackouts, cloud app
    - **HTTPS `:8443`**: Blackout-safe Open WebUI wired to `tool-server`'s lightweight ~8-line `/v1` agent loop (`search_library`, `read_manual_page`, `read_zim_article`, `lookup_offline_map`, plus `<2.5s` fast-failing opportunistic `web_search`) with automatic deterministic source-page drawers and VLM camera routing.
 2. **Table-Preserving PDFs + Browser Drag-and-Drop Upload (`/emergency/upload`):**
    - `stormlamp ingest` verifies SHA-256 digests, extracts verbatim Markdown pipe tables (`Docling` or coordinate-clustered `pdftohtml -xml`), and renders every page to a 200-DPI `.webp` scan.
-   - Add your own generator, solar inverter, radio, or household PDFs/notes anytime via drag-and-drop at `/emergency/upload` or `./stormlamp add-doc <file-or-url>`.
+   - Add your own generator, solar inverter, radio, or household PDFs/notes anytime via drag-and-drop at `/emergency/upload` — files automatically index in the background with live progress and can be removed anytime from `/emergency/upload` or `/emergency/manuals` (while curated reference manuals stay protected).
 3. **Zero-CDN Offline Vector Maps (`/maps`):**
    - Vendored MapLibre GL JS + PMTiles + Protomaps v4 dark/light styles + local Unicode PBF fonts/sprites with HTTP `206` byte-range streaming, GPS locator, custom `$CORPUS_ROOT/maps/landmarks.json` pins, and a two-click distance / HF-VHF antenna azimuth / walking & cargo-bike ETA ruler.
 
@@ -103,7 +103,7 @@ Edit `.env` to point `LLM_BASE_URL` at any OpenAI-compatible `/v1` endpoint:
 - **Customize & print 0-watt prep cards:** `http://127.0.0.1:8081/emergency/binder`
 - **Offline vector maps & distance/azimuth ruler:** `http://127.0.0.1:8081/maps`
 - **Kiwix illustrated ZIM encyclopedias:** `http://127.0.0.1:8081/kiwix/`
-- **Drag-and-drop manual uploader:** `http://127.0.0.1:8083/emergency/upload` (or `https://127.0.0.1:8443/emergency/upload`)
+- **Drag-and-drop manual uploader (auto-indexes in background):** `http://127.0.0.1:8081/emergency/upload` (or `http://<lan-ip>:8081/emergency/upload`)
 - **Grounded HTTPS AI chat + mobile camera VLM:** `https://127.0.0.1:8443`
 - **Loopback health check:** `http://127.0.0.1:8083/healthz`
 
@@ -126,6 +126,27 @@ Edit `.env` to point `LLM_BASE_URL` at any OpenAI-compatible `/v1` endpoint:
 
 # Full end-to-end /v1 model answer, citation & latency check:
 ./stormlamp eval --mode e2e
+```
+
+---
+
+## Turnkey Offline Wi-Fi Hotspot (Linux Hosts)
+
+When home routers and cell towers are down, any Linux host with a Wi-Fi adapter and NetworkManager (`nmcli` — standard on Ubuntu, Debian, DGX Spark, and Raspberry Pi OS) can broadcast its own offline Wi-Fi network directly from the host (outside Docker):
+
+```bash
+# 1. Make sure BIND_IP=0.0.0.0 is set in .env and restart once so the hotspot IP is reachable
+./stormlamp up
+
+# 2. Start the offline Wi-Fi hotspot (prints SSID, passphrase, :8081/emergency URL & QR code)
+./stormlamp hotspot up
+# Optional: custom name/passphrase or open emergency Wi-Fi:
+./stormlamp hotspot up --ssid "Household-Emergency" --password "your-passphrase"
+./stormlamp hotspot up --open
+
+# 3. Check status or stop and restore normal Wi-Fi
+./stormlamp hotspot status
+./stormlamp hotspot down
 ```
 
 ---

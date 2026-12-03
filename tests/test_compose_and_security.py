@@ -50,14 +50,25 @@ def test_compose_yaml_enforces_self_contained_internal_network_ro_mounts_and_no_
         assert "ALL" in svc["cap_drop"]
         assert "no-new-privileges:true" in svc["security_opt"]
 
-    # 3. Stateless readers run as 65534:65534 with read_only rootfs; only local_custom_pdfs is :rw
-    for svc_name in ("tool-server", "kiwix-serve"):
-        svc = services[svc_name]
-        assert svc["user"] == "65534:65534"
-        assert svc["read_only"] is True
-        for vol in svc["volumes"]:
-            v_str = str(vol)
-            assert v_str.endswith(":ro") or v_str.endswith("/pdfs/local_custom_pdfs:rw")
+    # 3. Stateless readers run non-root with read_only rootfs; curated packs stay :ro while
+    #    tool-server mounts only custom uploads + derived index/pages/tables :rw for auto-indexing
+    allowed_ts_rw = (
+        "/pdfs/local_custom_pdfs:rw",
+        "/index:rw",
+        "/pages:rw",
+        "/tables:rw",
+    )
+    ts_svc = services["tool-server"]
+    assert ts_svc["user"] == "${STORMLAMP_UID:-65534}:${STORMLAMP_GID:-65534}"
+    assert ts_svc["read_only"] is True
+    for vol in ts_svc["volumes"]:
+        v_str = str(vol)
+        assert v_str.endswith(":ro") or any(v_str.endswith(sfx) for sfx in allowed_ts_rw)
+
+    kiwix_svc = services["kiwix-serve"]
+    assert kiwix_svc["user"] == "65534:65534"
+    assert kiwix_svc["read_only"] is True
+    assert all(str(v).endswith(":ro") for v in kiwix_svc["volumes"])
 
     # 4. Open WebUI MUST run without tor-egress, keep HF offline, route /v1 through grounded tool-server,
     #    and NEVER receive upstream cloud OPENAI_API_KEY

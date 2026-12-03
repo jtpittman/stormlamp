@@ -7,7 +7,9 @@ and `internal: true` bridge networking (`OFFLINE_MODE=true`, `HF_HUB_OFFLINE=1`)
 
 from __future__ import annotations
 
+import asyncio
 import base64
+import concurrent.futures
 import contextlib
 import errno
 import hashlib
@@ -17,6 +19,7 @@ import json
 import logging
 import os
 import re
+import threading
 import time
 import urllib.parse
 import uuid
@@ -42,7 +45,11 @@ from stormlamp.calc_ui import render_calculators_page
 from stormlamp.calculators import CALCULATOR_TOOL_SCHEMA, run_calculator
 from stormlamp.config import OffgridSettings, load_settings
 from stormlamp.fetcher import VerificationError
-from stormlamp.ingest import ingest_corpus
+from stormlamp.ingest import (
+    custom_doc_id_for_path,
+    delete_custom_document,
+    ingest_custom_file,
+)
 from stormlamp.llm_client import (
     FINAL_SYNTHESIS_NUDGE,
     OFFGRID_AGENT_SYSTEM_PROMPT,
@@ -64,7 +71,6 @@ from stormlamp.llm_client import (
 from stormlamp.manifest import (
     GoldenMinuteCard,
     load_binder_modules_and_cards,
-    load_manifest,
 )
 from stormlamp.maps import (
     discover_pmtiles_archives,
@@ -785,14 +791,18 @@ _MEDICAL_CATEGORIES: tuple[str, ...] = ("obstetrics", "pharmacology_peds", "trau
 _WATER_FOOD_CATEGORIES: tuple[str, ...] = ("water_food_safety", "comms_power")
 
 
-def _html_response_with_csp(html_doc: str) -> HTMLResponse:
+def _html_response_with_csp(
+    html_doc: str, *, allow_same_origin_connect: bool = False
+) -> HTMLResponse:
     script_hashes = [
         f"'sha256-{base64.b64encode(hashlib.sha256(m.group(1).encode('utf-8')).digest()).decode('ascii')}'"
         for m in re.finditer(r"<script[^>]*>(.*?)</script>", html_doc, re.DOTALL)
     ]
     script_src = " ".join(script_hashes) if script_hashes else "'none'"
+    connect_part = "connect-src 'self'; " if allow_same_origin_connect else ""
     csp = (
         f"default-src 'none'; style-src 'unsafe-inline'; script-src {script_src}; "
+        f"{connect_part}"
         "img-src 'self' data: blob:; base-uri 'none'; form-action 'self'; frame-ancestors 'self'"
     )
     return HTMLResponse(content=html_doc, headers={"Content-Security-Policy": csp})
@@ -1464,11 +1474,19 @@ def create_app(
         else None
     )
 
+    index_executor = concurrent.futures.ThreadPoolExecutor(
+        max_workers=1,
+        thread_name_prefix="stormlamp-idx",
+    )
+    index_jobs_lock = threading.Lock()
+    index_jobs: dict[str, dict[str, Any]] = {}
+
     @contextlib.asynccontextmanager
     async def _lifespan(_: FastAPI) -> AsyncIterator[None]:
         try:
             yield
         finally:
+            index_executor.shutdown(wait=False, cancel_futures=False)
             if owns_llm:
                 upstream_llm.close()
             if owns_fallback_llm and fallback_llm is not None:
@@ -3733,6 +3751,8 @@ def create_app(
         docs = searcher.list_documents()
         custom_docs = [d for d in docs if d["pack_id"] == "local_custom_pdfs"]
         ref_docs = [d for d in docs if d["pack_id"] != "local_custom_pdfs"]
+        can_manage_custom = _is_custom_upload_writable() and _is_index_writable()
+        needs_upload_key = bool(cfg.upload_api_key)
 
         cat_counts: dict[str, tuple[str, int]] = {}
         if custom_docs:
@@ -3765,8 +3785,16 @@ def create_app(
                 if d.get("url")
                 else ""
             )
+            del_html = (
+                f'<button type="button" class="row-del" '
+                f'data-del-doc="{html.escape(did_str, quote=True)}" '
+                f'data-del-title="{html.escape(title_str, quote=True)}">Remove</button>'
+                if (is_custom and can_manage_custom)
+                else ""
+            )
             return (
                 f'<div class="doc-row" data-cat="{html.escape(cat_key, quote=True)}" '
+                f'data-doc-id="{html.escape(did_str, quote=True)}" '
                 f'data-search="{search_blob}">\n'
                 '  <div class="doc-main">\n'
                 f'    <a class="doc-title" href="{reader1_esc}">{title_esc}</a>\n'
@@ -3776,7 +3804,7 @@ def create_app(
                 f'    <span class="pill-tag{" accent" if is_custom else ""}">{cat_esc}</span>\n'
                 f'    <span class="doc-len">{pages_txt}</span>\n'
                 '    <span class="doc-acts">'
-                f'<a class="row-read" href="{reader1_esc}">Read</a>{pdf_link}'
+                f'<a class="row-read" href="{reader1_esc}">Read</a>{pdf_link}{del_html}'
                 "</span>\n"
                 "  </div>\n"
                 "</div>"
@@ -4011,6 +4039,68 @@ def create_app(
     border: 1px solid var(--line);
   }}
   .row-pdf:hover {{ border-color: var(--accent); color: var(--accent); }}
+  .row-del, .row-del-confirm, .row-del-cancel {{
+    display: inline-block;
+    padding: 0.22rem 0.55rem;
+    border-radius: 6px;
+    font-size: 0.78rem;
+    font-weight: 600;
+    cursor: pointer;
+    font-family: inherit;
+    line-height: 1.3;
+  }}
+  .row-del {{
+    background: transparent;
+    color: var(--danger-ink);
+    border: 1px solid var(--line);
+  }}
+  .row-del:hover {{
+    background: var(--danger-bg);
+    border-color: var(--danger-line);
+  }}
+  .row-del-confirm {{
+    background: var(--danger-line);
+    color: #ffffff;
+    border: 1px solid var(--danger-line);
+  }}
+  .row-del-cancel {{
+    background: var(--subtle);
+    color: var(--ink);
+    border: 1px solid var(--line-strong);
+  }}
+  .del-banner {{
+    margin-bottom: 0.75rem;
+    padding: 0.65rem 0.85rem;
+    border-radius: 8px;
+    font-size: 0.86rem;
+    border: 1px solid var(--line);
+    background: var(--card);
+  }}
+  .del-banner.ok {{
+    border-left: 3px solid var(--ok);
+  }}
+  .del-banner.err {{
+    border-left: 3px solid var(--danger-line);
+    color: var(--danger-ink);
+    background: var(--danger-bg);
+  }}
+  .del-banner[hidden] {{ display: none; }}
+  .del-key-box {{
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    margin-top: 0.45rem;
+  }}
+  .del-key-box input {{
+    min-height: 34px;
+    padding: 0.3rem 0.55rem;
+    border: 1px solid var(--line-strong);
+    border-radius: 6px;
+    font-size: 0.85rem;
+    background: var(--card);
+    color: var(--ink);
+  }}
   details.cli-tip {{
     background: var(--card);
     border: 1px solid var(--line);
@@ -4036,8 +4126,9 @@ def create_app(
   </style>
 </head>
 <body>
-<div class="wrap">
+<div class="wrap" data-needs-key="{1 if needs_upload_key else 0}">
   {site_hdr}
+  <div id="del-banner" class="del-banner" hidden role="status"></div>
   {filter_bar}
   {"".join(sections_html)}
   <details class="cli-tip">
@@ -4051,20 +4142,50 @@ def create_app(
 </div>
 <script>
 (function() {{
+  const wrap = document.querySelector('.wrap');
+  const needsKey = wrap && wrap.getAttribute('data-needs-key') === '1';
+  const banner = document.getElementById('del-banner');
   const inp = document.getElementById('manual-filter');
   const countEl = document.getElementById('filter-count');
   const emptyEl = document.getElementById('filter-empty');
   const resetBtn = document.getElementById('filter-reset');
   const pills = Array.from(document.querySelectorAll('[data-cat-filter]'));
   const sections = Array.from(document.querySelectorAll('section[data-section]'));
-  const rows = Array.from(document.querySelectorAll('.doc-row'));
-  if (!inp || !rows.length) return;
 
   let activeCat = 'all';
-  const total = rows.length;
+
+  function getRows() {{
+    return Array.from(document.querySelectorAll('.doc-row'));
+  }}
+
+  function refreshPillCounts() {{
+    const allRows = getRows();
+    const byCat = {{}};
+    for (const r of allRows) {{
+      const c = r.getAttribute('data-cat') || '';
+      byCat[c] = (byCat[c] || 0) + 1;
+    }}
+    for (const pill of pills) {{
+      const c = pill.getAttribute('data-cat-filter') || 'all';
+      const base = pill.textContent.replace(/\\s*\\(\\d+\\)\\s*$/, '').trim();
+      const n = c === 'all' ? allRows.length : (byCat[c] || 0);
+      pill.textContent = base + ' (' + n + ')';
+      if (c !== 'all' && n === 0) {{
+        pill.hidden = true;
+        if (activeCat === c) {{
+          activeCat = 'all';
+          for (const p of pills) {{
+            p.classList.toggle('active', p.getAttribute('data-cat-filter') === 'all');
+          }}
+        }}
+      }}
+    }}
+  }}
 
   function applyFilter() {{
-    const terms = inp.value.trim().toLowerCase().split(/\\s+/).filter(Boolean);
+    const allRows = getRows();
+    const total = allRows.length;
+    const terms = inp ? inp.value.trim().toLowerCase().split(/\\s+/).filter(Boolean) : [];
     let shown = 0;
     for (const sec of sections) {{
       const secRows = Array.from(sec.querySelectorAll('.doc-row'));
@@ -4083,33 +4204,119 @@ def create_app(
       if (cntNode) cntNode.textContent = String(secShown);
     }}
     if (countEl) countEl.textContent = 'Showing ' + shown + ' of ' + total;
-    if (emptyEl) emptyEl.hidden = shown > 0;
+    if (emptyEl) emptyEl.hidden = shown > 0 || total === 0;
   }}
 
-  inp.addEventListener('input', applyFilter);
-  for (const pill of pills) {{
-    pill.addEventListener('click', () => {{
-      activeCat = pill.getAttribute('data-cat-filter') || 'all';
-      for (const p of pills) p.classList.toggle('active', p === pill);
-      applyFilter();
-    }});
+  if (inp) {{
+    inp.addEventListener('input', applyFilter);
+    for (const pill of pills) {{
+      pill.addEventListener('click', () => {{
+        activeCat = pill.getAttribute('data-cat-filter') || 'all';
+        for (const p of pills) p.classList.toggle('active', p === pill);
+        applyFilter();
+      }});
+    }}
+    if (resetBtn) {{
+      resetBtn.addEventListener('click', () => {{
+        inp.value = '';
+        activeCat = 'all';
+        for (const p of pills) {{
+          p.classList.toggle('active', p.getAttribute('data-cat-filter') === 'all');
+        }}
+        applyFilter();
+        inp.focus();
+      }});
+    }}
   }}
-  if (resetBtn) {{
-    resetBtn.addEventListener('click', () => {{
-      inp.value = '';
-      activeCat = 'all';
-      for (const p of pills) {{
-        p.classList.toggle('active', p.getAttribute('data-cat-filter') === 'all');
+
+  function showBanner(msg, isErr, showKeyPrompt) {{
+    if (!banner) return;
+    banner.hidden = false;
+    banner.className = 'del-banner ' + (isErr ? 'err' : 'ok');
+    banner.textContent = msg;
+    if (showKeyPrompt) {{
+      const box = document.createElement('div');
+      box.className = 'del-key-box';
+      const ki = document.createElement('input');
+      ki.type = 'password';
+      ki.id = 'del-passcode-input';
+      ki.placeholder = 'Enter upload passcode';
+      ki.value = sessionStorage.getItem('stormlamp_upload_key') || '';
+      ki.addEventListener('input', () => {{
+        sessionStorage.setItem('stormlamp_upload_key', ki.value.trim());
+      }});
+      box.appendChild(ki);
+      banner.appendChild(box);
+    }}
+  }}
+
+  async function performDelete(docId, title, row, actsEl, origBtn) {{
+    const headers = {{ 'X-Stormlamp-Upload': '1' }};
+    const savedKey = (sessionStorage.getItem('stormlamp_upload_key') || '').trim();
+    if (savedKey) headers['Authorization'] = 'Bearer ' + savedKey;
+    try {{
+      const resp = await fetch('/emergency/manuals/custom/' + encodeURIComponent(docId), {{
+        method: 'DELETE',
+        headers
+      }});
+      const data = await resp.json().catch(() => ({{}}));
+      if (!resp.ok) {{
+        showBanner(
+          'Could not remove "' + title + '": ' + (data.detail || resp.statusText),
+          true,
+          resp.status === 401 || needsKey
+        );
+        actsEl.querySelectorAll('.row-del-confirm, .row-del-cancel').forEach((n) => n.remove());
+        origBtn.hidden = false;
+        return;
       }}
+      row.remove();
+      refreshPillCounts();
       applyFilter();
-      inp.focus();
-    }});
+      showBanner('Removed "' + title + '" from your offline library.', false, false);
+    }} catch (err) {{
+      showBanner('Failed to remove "' + title + '": ' + err, true, false);
+      actsEl.querySelectorAll('.row-del-confirm, .row-del-cancel').forEach((n) => n.remove());
+      origBtn.hidden = false;
+    }}
   }}
+
+  document.addEventListener('click', (e) => {{
+    const btn = e.target && e.target.closest ? e.target.closest('.row-del') : null;
+    if (!btn) return;
+    const row = btn.closest('.doc-row');
+    const actsEl = btn.closest('.doc-acts');
+    if (!row || !actsEl) return;
+    const docId = btn.getAttribute('data-del-doc') || '';
+    const title = btn.getAttribute('data-del-title') || docId;
+    btn.hidden = true;
+    const confirmBtn = document.createElement('button');
+    confirmBtn.type = 'button';
+    confirmBtn.className = 'row-del-confirm';
+    confirmBtn.textContent = 'Confirm remove';
+    const cancelBtn = document.createElement('button');
+    cancelBtn.type = 'button';
+    cancelBtn.className = 'row-del-cancel';
+    cancelBtn.textContent = 'Cancel';
+    cancelBtn.addEventListener('click', () => {{
+      confirmBtn.remove();
+      cancelBtn.remove();
+      btn.hidden = false;
+    }});
+    confirmBtn.addEventListener('click', () => {{
+      confirmBtn.disabled = true;
+      confirmBtn.textContent = 'Removing...';
+      cancelBtn.disabled = true;
+      performDelete(docId, title, row, actsEl, btn);
+    }});
+    actsEl.appendChild(confirmBtn);
+    actsEl.appendChild(cancelBtn);
+  }});
 }})();
 </script>
 </body>
 </html>"""
-        return _html_response_with_csp(body)
+        return _html_response_with_csp(body, allow_same_origin_connect=True)
 
     @app.get("/emergency/binder", response_class=HTMLResponse, include_in_schema=False)
     def emergency_printable_binder(
@@ -4449,26 +4656,170 @@ def create_app(
 </html>"""
         return _html_response_with_csp(reader_doc)
 
-    def _is_custom_upload_writable() -> bool:
-        custom_dir = cfg.pdfs_dir / "local_custom_pdfs"
-        target = (
-            custom_dir
-            if custom_dir.exists()
-            else (cfg.pdfs_dir if cfg.pdfs_dir.exists() else cfg.corpus_root)
-        )
-        if not target.exists() or not os.access(target, os.W_OK):
+    def _is_path_writable(target_path: Path) -> bool:
+        cur = target_path
+        while not cur.exists():
+            if cur == cur.parent:
+                return False
+            cur = cur.parent
+        if not os.access(cur, os.W_OK):
             return False
         if hasattr(os, "statvfs") and hasattr(os, "ST_RDONLY"):
             try:
-                if os.statvfs(target).f_flag & os.ST_RDONLY:
+                if os.statvfs(cur).f_flag & os.ST_RDONLY:
                     return False
             except OSError:
                 return False
         return True
 
+    def _is_custom_upload_writable() -> bool:
+        return _is_path_writable(cfg.pdfs_dir / "local_custom_pdfs")
+
+    def _is_index_writable() -> bool:
+        return (
+            _is_path_writable(cfg.index_db_path.parent)
+            and _is_path_writable(cfg.pages_dir)
+            and _is_path_writable(cfg.tables_dir)
+        )
+
+    def _check_upload_auth(request: Request) -> JSONResponse | None:
+        if request.headers.get("sec-fetch-site", "").strip().lower() == "cross-site":
+            return JSONResponse(
+                status_code=403,
+                content={"detail": "Cross-site upload request blocked"},
+            )
+        if request.headers.get("x-stormlamp-upload", "").strip() != "1":
+            return JSONResponse(
+                status_code=403,
+                content={"detail": "Missing X-Stormlamp-Upload header"},
+            )
+        if cfg.upload_api_key:
+            auth_hdr = request.headers.get("authorization") or ""
+            scheme, _, bearer_tok = auth_hdr.partition(" ")
+            candidate_tok = (
+                bearer_tok.strip()
+                if scheme.lower() == "bearer"
+                else (request.headers.get("x-upload-key") or "").strip()
+            )
+            if not candidate_tok or not hmac.compare_digest(
+                candidate_tok, cfg.upload_api_key
+            ):
+                return JSONResponse(
+                    status_code=401,
+                    headers={"WWW-Authenticate": "Bearer"},
+                    content={"detail": "Valid UPLOAD_API_KEY passcode required"},
+                )
+        return None
+
+    def _update_index_job(job_id: str, **updates: Any) -> None:
+        with index_jobs_lock:
+            job = index_jobs.get(job_id)
+            if job is not None:
+                job.update(updates)
+                job["updated_at"] = time.time()
+
+    def _prune_old_jobs() -> None:
+        with index_jobs_lock:
+            if len(index_jobs) <= 200:
+                return
+            ordered = sorted(index_jobs.items(), key=lambda kv: float(kv[1].get("created_at", 0.0)))
+            for jid, job in ordered:
+                if len(index_jobs) <= 150:
+                    break
+                if job.get("status") in {"ready", "error"}:
+                    index_jobs.pop(jid, None)
+
+    def _run_background_index_job(job_id: str, saved_path: Path) -> None:
+        _update_index_job(
+            job_id,
+            status="indexing",
+            stage="Starting indexing...",
+            progress_pct=20,
+        )
+
+        def _on_progress(stage_text: str, pct: int) -> None:
+            _update_index_job(
+                job_id,
+                status="indexing",
+                stage=stage_text,
+                progress_pct=max(10, min(95, pct)),
+            )
+
+        try:
+            res, final_title = ingest_custom_file(
+                cfg.corpus_root,
+                saved_path,
+                embedder=emb,
+                parser_backend="poppler-xml",
+                dpi=cfg.pdf_render_dpi,
+                progress_cb=_on_progress,
+            )
+            unit = "section" if res.kind == "markdown" else "page"
+            if res.pages_indexed != 1:
+                unit += "s"
+            if res.kind == "pdf" and res.pages_indexed > 0 and res.chunks_indexed == 0:
+                stage_done = (
+                    f"Ready — {res.pages_indexed} {unit} rendered "
+                    "(scanned image PDF; browse in reader)"
+                )
+            else:
+                chunk_word = "section" if res.chunks_indexed == 1 else "sections"
+                stage_done = (
+                    f"Ready — {res.pages_indexed} {unit}, "
+                    f"{res.chunks_indexed} searchable {chunk_word}"
+                )
+            doc_q = urllib.parse.quote(res.doc_id)
+            _update_index_job(
+                job_id,
+                status="ready",
+                doc_id=res.doc_id,
+                title=final_title,
+                pages_indexed=res.pages_indexed,
+                chunks_indexed=res.chunks_indexed,
+                progress_pct=100,
+                stage=stage_done,
+                reader_url=f"/emergency/reader/{doc_q}/1",
+                search_url=f"/emergency/search?doc={doc_q}",
+                error="",
+            )
+        except Exception as exc:
+            logging.getLogger(__name__).exception("Background manual indexing failed for %s", saved_path)
+            _update_index_job(
+                job_id,
+                status="error",
+                stage="Indexing failed",
+                progress_pct=100,
+                error=str(exc),
+            )
+        finally:
+            _prune_old_jobs()
+
+    def _list_custom_manuals_payload() -> list[dict[str, Any]]:
+        docs = searcher.list_documents()
+        items: list[dict[str, Any]] = []
+        for d in docs:
+            if d.get("pack_id") != "local_custom_pdfs":
+                continue
+            did = str(d["doc_id"])
+            did_q = urllib.parse.quote(did)
+            items.append(
+                {
+                    "doc_id": did,
+                    "title": str(d["title"]),
+                    "page_count": int(str(d["page_count"])),
+                    "parser_backend": str(d["parser_backend"]),
+                    "url": str(d.get("url") or ""),
+                    "reader_url": f"/emergency/reader/{did_q}/1",
+                    "search_url": f"/emergency/search?doc={did_q}",
+                    "indexed_at": str(d.get("indexed_at") or ""),
+                }
+            )
+        return items
+
     @app.get("/emergency/upload", response_class=HTMLResponse, include_in_schema=False)
     def emergency_upload_page(request: Request) -> HTMLResponse:
         can_upload = _is_custom_upload_writable()
+        can_index = _is_index_writable()
         show_ai = _has_ai_chat_route(request)
         if not can_upload:
             ro_hdr = render_site_header(
@@ -4482,6 +4833,7 @@ def create_app(
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" type="image/svg+xml" href="/emergency/favicon.svg">
   <title>Add Manuals (Read-Only Mode)</title>
   <style>
 {BASE_THEME_CSS}
@@ -4511,15 +4863,37 @@ def create_app(
 </div>
 </body>
 </html>"""
-            return HTMLResponse(content=ro_html)
-        needs_key = bool(cfg.tool_server_api_key)
+            return _html_response_with_csp(ro_html)
+
+        needs_key = bool(cfg.upload_api_key)
         key_input_html = (
             '<div class="key-field">'
-            '<label for="api-key">Upload API Key (<code>TOOL_SERVER_API_KEY</code>)</label>'
-            '<input id="api-key" type="password" placeholder="Enter your upload key">'
+            '<label for="api-key">Upload Passcode (<code>UPLOAD_API_KEY</code>)</label>'
+            '<input id="api-key" type="password" placeholder="Enter your upload passcode">'
             "</div>"
             if needs_key
             else ""
+        )
+        ro_index_note = (
+            ""
+            if can_index
+            else (
+                '<div class="callout-warn">'
+                "<strong>Index folder is mounted read-only:</strong> uploaded files will be saved, "
+                "but you will need to run <code>./stormlamp ingest</code> on the host to index them."
+                "</div>"
+            )
+        )
+        intro_text = (
+            "Drop or choose <code>.pdf</code>, <code>.md</code>, or <code>.txt</code> files "
+            "(up to 150 MiB). Each file stays private on this device and is indexed automatically "
+            "in the background for offline search and the page reader."
+            if can_index
+            else (
+                "Accepted formats: <code>.pdf</code>, <code>.md</code>, or <code>.txt</code> "
+                "(up to 150 MiB). Files stay private on this device in "
+                "<code>$CORPUS_ROOT/pdfs/local_custom_pdfs/</code>."
+            )
         )
         up_hdr = render_site_header(
             title="Add Household & Equipment Manuals",
@@ -4528,6 +4902,7 @@ def create_app(
                 "or local guides to your offline library."
             ),
             active="upload",
+            right_html='<a class="btn" href="/emergency/manuals">Browse Manuals</a>',
             show_ai_chat=show_ai,
         )
         upload_html = f"""<!DOCTYPE html>
@@ -4535,6 +4910,7 @@ def create_app(
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" type="image/svg+xml" href="/emergency/favicon.svg">
   <title>Add Household &amp; Equipment Manuals</title>
   <style>
 {BASE_THEME_CSS}
@@ -4572,7 +4948,7 @@ def create_app(
   .dropzone {{
     border: 2px dashed var(--line-strong);
     border-radius: var(--radius);
-    padding: 2.1rem 1.2rem;
+    padding: 2rem 1.2rem;
     text-align: center;
     background: var(--subtle);
     cursor: pointer;
@@ -4598,13 +4974,159 @@ def create_app(
     border: 1px solid var(--line);
     border-left: 3px solid var(--accent);
     border-radius: 7px;
-    padding: 0.6rem 0.8rem;
-    margin-top: 0.5rem;
+    padding: 0.7rem 0.85rem;
+    margin-top: 0.55rem;
     background: var(--card);
     font-size: 0.88rem;
   }}
   .status-item.ok {{ border-left-color: var(--ok); }}
   .status-item.err {{ border-left-color: var(--danger-line); color: var(--danger-ink); }}
+  .job-top {{
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+  }}
+  .job-name {{ font-weight: 700; color: var(--ink); overflow-wrap: anywhere; }}
+  .job-badge {{
+    font-size: 0.74rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--accent);
+  }}
+  .status-item.ok .job-badge {{ color: var(--ok); }}
+  .status-item.err .job-badge {{ color: var(--danger-ink); }}
+  .job-stage {{
+    margin-top: 0.22rem;
+    font-size: 0.83rem;
+    color: var(--muted);
+  }}
+  .status-item.err .job-stage {{ color: var(--danger-ink); }}
+  .job-bar {{
+    height: 5px;
+    margin-top: 0.45rem;
+    background: var(--subtle);
+    border-radius: 99px;
+    overflow: hidden;
+  }}
+  .job-bar-fill {{
+    height: 100%;
+    background: var(--accent);
+    width: 10%;
+    transition: width 0.25s ease;
+  }}
+  .status-item.ok .job-bar-fill {{ background: var(--ok); }}
+  .status-item.err .job-bar-fill {{ background: var(--danger-line); }}
+  .job-actions {{
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+    margin-top: 0.6rem;
+  }}
+  .job-act {{
+    display: inline-block;
+    padding: 0.3rem 0.7rem;
+    border-radius: 6px;
+    font-size: 0.8rem;
+    font-weight: 600;
+    text-decoration: none;
+    border: 1px solid var(--line-strong);
+    color: var(--ink);
+    background: var(--card);
+  }}
+  .job-act:hover {{ border-color: var(--accent); color: var(--accent); }}
+  .job-act.primary {{
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #ffffff;
+  }}
+  .job-act.primary:hover {{ opacity: 0.92; color: #ffffff; }}
+  .custom-panel-hdr {{
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    padding-bottom: 0.55rem;
+    border-bottom: 1px solid var(--line);
+    margin-bottom: 0.35rem;
+  }}
+  .custom-panel-hdr h2 {{ margin: 0; font-size: 1rem; font-weight: 700; color: var(--ink); }}
+  .custom-empty {{
+    font-size: 0.86rem;
+    color: var(--muted);
+    margin: 0.5rem 0 0.15rem;
+  }}
+  .custom-row {{
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.5rem 0.9rem;
+    padding: 0.6rem 0;
+    border-bottom: 1px solid var(--line);
+  }}
+  .custom-row:last-child {{ border-bottom: 0; }}
+  .custom-main {{ min-width: 0; flex: 1 1 auto; }}
+  .custom-title {{
+    color: var(--ink);
+    font-weight: 600;
+    font-size: 0.9rem;
+    text-decoration: none;
+  }}
+  .custom-title:hover {{ color: var(--accent); text-decoration: underline; }}
+  .custom-meta {{
+    font-size: 0.78rem;
+    color: var(--muted);
+    margin-top: 0.1rem;
+  }}
+  .custom-acts {{
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    flex-shrink: 0;
+  }}
+  .c-btn, .c-del, .c-confirm, .c-cancel {{
+    display: inline-block;
+    padding: 0.24rem 0.58rem;
+    border-radius: 6px;
+    font-size: 0.78rem;
+    font-weight: 600;
+    text-decoration: none;
+    cursor: pointer;
+    font-family: inherit;
+    line-height: 1.3;
+  }}
+  .c-btn {{
+    background: var(--accent-soft);
+    color: var(--accent);
+    border: 1px solid transparent;
+  }}
+  .c-btn:hover {{ background: var(--accent); color: #ffffff; }}
+  .c-btn.sec {{
+    background: transparent;
+    color: var(--muted);
+    border: 1px solid var(--line);
+  }}
+  .c-btn.sec:hover {{ border-color: var(--accent); color: var(--accent); }}
+  .c-del {{
+    background: transparent;
+    color: var(--danger-ink);
+    border: 1px solid var(--line);
+  }}
+  .c-del:hover {{ background: var(--danger-bg); border-color: var(--danger-line); }}
+  .c-confirm {{
+    background: var(--danger-line);
+    color: #ffffff;
+    border: 1px solid var(--danger-line);
+  }}
+  .c-cancel {{
+    background: var(--subtle);
+    color: var(--ink);
+    border: 1px solid var(--line-strong);
+  }}
   details.cli-tip {{
     background: var(--card);
     border: 1px solid var(--line);
@@ -4624,23 +5146,33 @@ def create_app(
     gap: 0.35rem;
     margin-top: 0.5rem;
   }}
+  @media (max-width: 640px) {{
+    .custom-row {{ flex-direction: column; align-items: flex-start; }}
+  }}
   </style>
 </head>
 <body>
-<div class="wrap">
+<div class="wrap" data-can-index="{1 if can_index else 0}">
   {up_hdr}
+  {ro_index_note}
   <section class="panel">
-    <p class="intro">
-      Accepted formats: <code>.pdf</code>, <code>.md</code>, or <code>.txt</code> (up to 150 MiB).
-      Files stay private on this device in <code>$CORPUS_ROOT/pdfs/local_custom_pdfs/</code>.
-    </p>
+    <p class="intro">{intro_text}</p>
     {key_input_html}
     <div id="dropzone" class="dropzone" tabindex="0">
       <span class="dz-title">Drop PDF or Markdown manuals here</span>
       <span class="dz-sub">or click to choose files from your computer or phone</span>
       <input id="file-input" type="file" accept=".pdf,.md,.txt" multiple style="display:none">
     </div>
-    <div id="status-list"></div>
+    <div id="status-list" aria-live="polite"></div>
+  </section>
+  <section class="panel" id="custom-manuals-panel">
+    <div class="custom-panel-hdr">
+      <h2>Your Uploaded Manuals (<span id="custom-count">0</span>)</h2>
+      <span class="dz-sub">
+        Curated reference manuals stay protected on <a href="/emergency/manuals">Manuals</a>
+      </span>
+    </div>
+    <div id="custom-list"><p class="custom-empty">Loading uploaded manuals...</p></div>
   </section>
   <details class="cli-tip">
     <summary>Prefer adding manuals from the command line?</summary>
@@ -4652,10 +5184,267 @@ def create_app(
 </div>
 <script>
 (function() {{
+  const wrap = document.querySelector('.wrap');
+  const canIndex = wrap && wrap.getAttribute('data-can-index') === '1';
   const dz = document.getElementById('dropzone');
   const fi = document.getElementById('file-input');
   const list = document.getElementById('status-list');
   const keyInput = document.getElementById('api-key');
+  const customList = document.getElementById('custom-list');
+  const customCount = document.getElementById('custom-count');
+  const jobCards = new Map();
+
+  if (keyInput) {{
+    const saved = sessionStorage.getItem('stormlamp_upload_key') || '';
+    if (saved) keyInput.value = saved;
+    keyInput.addEventListener('input', () => {{
+      sessionStorage.setItem('stormlamp_upload_key', keyInput.value.trim());
+    }});
+  }}
+
+  function authHeaders(extra) {{
+    const headers = Object.assign({{ 'X-Stormlamp-Upload': '1' }}, extra || {{}});
+    const tok = keyInput
+      ? keyInput.value.trim()
+      : (sessionStorage.getItem('stormlamp_upload_key') || '').trim();
+    if (tok) headers['Authorization'] = 'Bearer ' + tok;
+    return headers;
+  }}
+
+  function createJobCard(name, initialStage) {{
+    const card = document.createElement('div');
+    card.className = 'status-item';
+    const top = document.createElement('div');
+    top.className = 'job-top';
+    const nameEl = document.createElement('span');
+    nameEl.className = 'job-name';
+    nameEl.textContent = name;
+    const badgeEl = document.createElement('span');
+    badgeEl.className = 'job-badge';
+    badgeEl.textContent = 'Uploading';
+    top.appendChild(nameEl);
+    top.appendChild(badgeEl);
+    const stageEl = document.createElement('div');
+    stageEl.className = 'job-stage';
+    stageEl.textContent = initialStage;
+    const bar = document.createElement('div');
+    bar.className = 'job-bar';
+    const fill = document.createElement('div');
+    fill.className = 'job-bar-fill';
+    bar.appendChild(fill);
+    const acts = document.createElement('div');
+    acts.className = 'job-actions';
+    acts.hidden = true;
+    card.appendChild(top);
+    card.appendChild(stageEl);
+    card.appendChild(bar);
+    card.appendChild(acts);
+    list.prepend(card);
+    return {{ card, nameEl, badgeEl, stageEl, fill, acts }};
+  }}
+
+  function renderJobState(ui, job) {{
+    const st = job.status || 'queued';
+    ui.nameEl.textContent = job.title || job.filename || ui.nameEl.textContent;
+    ui.fill.style.width = String(job.progress_pct || 15) + '%';
+    if (st === 'ready') {{
+      ui.card.classList.remove('err');
+      ui.card.classList.add('ok');
+      ui.card.setAttribute('data-job-status', 'ready');
+      ui.badgeEl.textContent = 'Ready';
+      ui.stageEl.textContent = job.stage || 'Indexed and ready.';
+      ui.acts.innerHTML = '';
+      if (job.reader_url) {{
+        const aRead = document.createElement('a');
+        aRead.className = 'job-act primary';
+        aRead.href = job.reader_url;
+        aRead.textContent = 'Open in Reader';
+        ui.acts.appendChild(aRead);
+      }}
+      if (job.search_url) {{
+        const aSearch = document.createElement('a');
+        aSearch.className = 'job-act';
+        aSearch.href = job.search_url;
+        aSearch.textContent = 'Search Manual';
+        ui.acts.appendChild(aSearch);
+      }}
+      ui.acts.hidden = false;
+    }} else if (st === 'error') {{
+      ui.card.classList.remove('ok');
+      ui.card.classList.add('err');
+      ui.card.setAttribute('data-job-status', 'error');
+      ui.badgeEl.textContent = 'Error';
+      ui.stageEl.textContent = (job.stage || 'Indexing failed') + (job.error ? ': ' + job.error : '');
+    }} else {{
+      ui.card.setAttribute('data-job-status', st);
+      ui.badgeEl.textContent = st === 'indexing' ? 'Indexing' : 'Queued';
+      ui.stageEl.textContent = job.stage || 'Indexing in background...';
+    }}
+  }}
+
+  function pollJob(jobId, ui) {{
+    let active = true;
+    async function tick() {{
+      if (!active) return;
+      try {{
+        const resp = await fetch('/emergency/upload/jobs/' + encodeURIComponent(jobId));
+        if (!resp.ok) {{
+          active = false;
+          return;
+        }}
+        const job = await resp.json();
+        renderJobState(ui, job);
+        if (job.status === 'ready') {{
+          active = false;
+          loadCustomManuals();
+          return;
+        }}
+        if (job.status === 'error') {{
+          active = false;
+          return;
+        }}
+      }} catch (_err) {{
+        // retry on transient error
+      }}
+      if (active) setTimeout(tick, 400);
+    }}
+    setTimeout(tick, 300);
+  }}
+
+  async function loadCustomManuals() {{
+    try {{
+      const resp = await fetch('/emergency/manuals/custom');
+      if (!resp.ok) return;
+      const data = await resp.json();
+      const items = Array.isArray(data.manuals) ? data.manuals : [];
+      customCount.textContent = String(items.length);
+      customList.innerHTML = '';
+      if (!items.length) {{
+        const p = document.createElement('p');
+        p.className = 'custom-empty';
+        p.textContent = 'No household manuals uploaded yet. Drop a PDF or Markdown file above to add one.';
+        customList.appendChild(p);
+        return;
+      }}
+      for (const m of items) {{
+        const row = document.createElement('div');
+        row.className = 'custom-row';
+        row.setAttribute('data-doc-id', m.doc_id);
+        const main = document.createElement('div');
+        main.className = 'custom-main';
+        const link = document.createElement('a');
+        link.className = 'custom-title';
+        link.href = m.reader_url;
+        link.textContent = m.title;
+        const meta = document.createElement('div');
+        meta.className = 'custom-meta';
+        const unit = m.parser_backend === 'markdown'
+          ? (m.page_count === 1 ? 'section' : 'sections')
+          : (m.page_count === 1 ? 'page' : 'pages');
+        meta.textContent = m.doc_id + ' · ' + m.page_count + ' ' + unit;
+        main.appendChild(link);
+        main.appendChild(meta);
+
+        const acts = document.createElement('div');
+        acts.className = 'custom-acts';
+        const readA = document.createElement('a');
+        readA.className = 'c-btn';
+        readA.href = m.reader_url;
+        readA.textContent = 'Read';
+        const searchA = document.createElement('a');
+        searchA.className = 'c-btn sec';
+        searchA.href = m.search_url;
+        searchA.textContent = 'Search';
+        acts.appendChild(readA);
+        acts.appendChild(searchA);
+
+        if (canIndex) {{
+          const delBtn = document.createElement('button');
+          delBtn.type = 'button';
+          delBtn.className = 'c-del';
+          delBtn.textContent = 'Remove';
+          delBtn.addEventListener('click', () => {{
+            delBtn.hidden = true;
+            const okBtn = document.createElement('button');
+            okBtn.type = 'button';
+            okBtn.className = 'c-confirm';
+            okBtn.textContent = 'Confirm remove';
+            const noBtn = document.createElement('button');
+            noBtn.type = 'button';
+            noBtn.className = 'c-cancel';
+            noBtn.textContent = 'Cancel';
+            noBtn.addEventListener('click', () => {{
+              okBtn.remove();
+              noBtn.remove();
+              delBtn.hidden = false;
+            }});
+            okBtn.addEventListener('click', async () => {{
+              okBtn.disabled = true;
+              okBtn.textContent = 'Removing...';
+              noBtn.disabled = true;
+              try {{
+                const r = await fetch('/emergency/manuals/custom/' + encodeURIComponent(m.doc_id), {{
+                  method: 'DELETE',
+                  headers: authHeaders()
+                }});
+                const payload = await r.json().catch(() => ({{}}));
+                if (!r.ok) {{
+                  const errMsg = 'Could not remove: ' + (payload.detail || r.statusText);
+                  const ui = createJobCard(m.title, errMsg);
+                  ui.card.classList.add('err');
+                  ui.badgeEl.textContent = 'Error';
+                  ui.fill.style.width = '100%';
+                  okBtn.remove();
+                  noBtn.remove();
+                  delBtn.hidden = false;
+                  return;
+                }}
+                loadCustomManuals();
+              }} catch (err) {{
+                const ui = createJobCard(m.title, 'Remove failed: ' + err);
+                ui.card.classList.add('err');
+                ui.badgeEl.textContent = 'Error';
+                ui.fill.style.width = '100%';
+                okBtn.remove();
+                noBtn.remove();
+                delBtn.hidden = false;
+              }}
+            }});
+            acts.appendChild(okBtn);
+            acts.appendChild(noBtn);
+          }});
+          acts.appendChild(delBtn);
+        }}
+
+        row.appendChild(main);
+        row.appendChild(acts);
+        customList.appendChild(row);
+      }}
+    }} catch (_err) {{
+      customList.innerHTML = '<p class="custom-empty">Could not load uploaded manuals.</p>';
+    }}
+  }}
+
+  async function restoreActiveJobs() {{
+    try {{
+      const resp = await fetch('/emergency/upload/jobs');
+      if (!resp.ok) return;
+      const data = await resp.json();
+      const jobs = Array.isArray(data.jobs) ? data.jobs : [];
+      for (const job of jobs.slice(0, 5)) {{
+        if (job.status === 'queued' || job.status === 'indexing') {{
+          if (!jobCards.has(job.job_id)) {{
+            const ui = createJobCard(job.filename, job.stage || 'Indexing...');
+            jobCards.set(job.job_id, ui);
+            renderJobState(ui, job);
+            pollJob(job.job_id, ui);
+          }}
+        }}
+      }}
+    }} catch (_err) {{
+      // ignore
+    }}
+  }}
 
   dz.addEventListener('click', () => fi.click());
   dz.addEventListener('keydown', (e) => {{
@@ -4668,71 +5457,137 @@ def create_app(
     dz.classList.remove('drag');
     if (e.dataTransfer && e.dataTransfer.files) handleFiles(e.dataTransfer.files);
   }});
-  fi.addEventListener('change', () => {{ if (fi.files) handleFiles(fi.files); }});
+  fi.addEventListener('change', () => {{
+    if (fi.files && fi.files.length) {{
+      const chosen = Array.from(fi.files);
+      fi.value = '';
+      handleFiles(chosen);
+    }}
+  }});
 
   async function handleFiles(files) {{
     for (const file of Array.from(files)) {{
-      const row = document.createElement('div');
-      row.className = 'status-item';
-      row.textContent = 'Uploading ' + file.name + ' (' + Math.round(file.size / 1024) + ' KB)...';
-      list.prepend(row);
-      const headers = {{
-        'X-Stormlamp-Upload': '1',
-        'X-Filename': encodeURIComponent(file.name)
-      }};
-      if (keyInput && keyInput.value.trim()) {{
-        headers['Authorization'] = 'Bearer ' + keyInput.value.trim();
-      }}
+      const kb = Math.max(1, Math.round(file.size / 1024));
+      const ui = createJobCard(file.name, 'Uploading (' + kb + ' KB)...');
+      ui.fill.style.width = '10%';
+      const headers = authHeaders({{ 'X-Filename': encodeURIComponent(file.name) }});
       try {{
         const resp = await fetch('/emergency/upload', {{ method: 'POST', headers, body: file }});
-        const data = await resp.json();
+        const data = await resp.json().catch(() => ({{}}));
         if (!resp.ok) {{
-          row.textContent = 'Error (' + file.name + '): ' + (data.detail || resp.statusText);
-          row.classList.add('err');
+          ui.card.classList.add('err');
+          ui.card.setAttribute('data-job-status', 'error');
+          ui.badgeEl.textContent = 'Error';
+          ui.stageEl.textContent = data.detail || resp.statusText || 'Upload failed';
+          ui.fill.style.width = '100%';
+        }} else if (data.job_id) {{
+          jobCards.set(data.job_id, ui);
+          renderJobState(ui, {{
+            filename: data.filename,
+            status: data.status || 'queued',
+            stage: data.indexing_note || 'Queued for indexing...',
+            progress_pct: 15
+          }});
+          pollJob(data.job_id, ui);
         }} else {{
-          row.textContent = 'Saved ' + data.filename + ' — ' + data.indexing_note;
-          row.classList.add('ok');
+          ui.card.classList.add('ok');
+          ui.card.setAttribute('data-job-status', 'saved_only');
+          ui.badgeEl.textContent = 'Saved';
+          ui.stageEl.textContent = data.indexing_note || 'Saved to local_custom_pdfs.';
+          ui.fill.style.width = '100%';
         }}
       }} catch (err) {{
-        row.textContent = 'Upload failed (' + file.name + '): ' + err;
-        row.classList.add('err');
+        ui.card.classList.add('err');
+        ui.card.setAttribute('data-job-status', 'error');
+        ui.badgeEl.textContent = 'Error';
+        ui.stageEl.textContent = 'Upload failed: ' + err;
+        ui.fill.style.width = '100%';
       }}
     }}
   }}
+
+  loadCustomManuals();
+  restoreActiveJobs();
 }})();
 </script>
 </body>
 </html>"""
-        return HTMLResponse(content=upload_html)
+        return _html_response_with_csp(upload_html, allow_same_origin_connect=True)
+
+    @app.get("/emergency/upload/jobs", include_in_schema=False)
+    def emergency_upload_jobs_list() -> JSONResponse:
+        with index_jobs_lock:
+            items = sorted(
+                (dict(v) for v in index_jobs.values()),
+                key=lambda item: float(item.get("created_at", 0.0)),
+                reverse=True,
+            )[:25]
+        return JSONResponse(status_code=200, content={"jobs": items})
+
+    @app.get("/emergency/upload/jobs/{job_id}", include_in_schema=False)
+    def emergency_upload_job_status(job_id: str) -> JSONResponse:
+        if not re.fullmatch(r"[a-f0-9]{6,32}", job_id):
+            raise HTTPException(status_code=400, detail="Invalid job ID")
+        with index_jobs_lock:
+            job = index_jobs.get(job_id)
+            payload = dict(job) if job is not None else None
+        if payload is None:
+            raise HTTPException(status_code=404, detail=f"Indexing job {job_id!r} not found")
+        return JSONResponse(status_code=200, content=payload)
+
+    @app.get("/emergency/manuals/custom", include_in_schema=False)
+    def emergency_custom_manuals_list() -> JSONResponse:
+        return JSONResponse(
+            status_code=200,
+            content={
+                "manuals": _list_custom_manuals_payload(),
+                "writable": _is_custom_upload_writable() and _is_index_writable(),
+            },
+        )
+
+    async def _handle_delete_custom_manual(doc_id: str, request: Request) -> JSONResponse:
+        auth_err = _check_upload_auth(request)
+        if auth_err is not None:
+            return auth_err
+        if not (_is_custom_upload_writable() and _is_index_writable()):
+            return JSONResponse(
+                status_code=403,
+                content={
+                    "detail": (
+                        "Deleting manuals is disabled in read-only mode. Remove the file from "
+                        "$CORPUS_ROOT/pdfs/local_custom_pdfs/ on the host and run './stormlamp ingest'."
+                    )
+                },
+            )
+        try:
+            result = await asyncio.to_thread(delete_custom_document, cfg.corpus_root, doc_id)
+        except ValueError as exc:
+            return JSONResponse(status_code=400, content={"detail": str(exc)})
+        except KeyError as exc:
+            return JSONResponse(status_code=404, content={"detail": str(exc.args[0])})
+        except PermissionError as exc:
+            return JSONResponse(status_code=403, content={"detail": str(exc)})
+        except OSError as exc:
+            is_ro = exc.errno in {errno.EROFS, errno.EACCES, errno.EPERM}
+            return JSONResponse(
+                status_code=403 if is_ro else 500,
+                content={"detail": f"Could not delete manual ({exc})"},
+            )
+        return JSONResponse(status_code=200, content=result)
+
+    @app.delete("/emergency/manuals/custom/{doc_id}", include_in_schema=False)
+    async def emergency_delete_custom_manual(doc_id: str, request: Request) -> JSONResponse:
+        return await _handle_delete_custom_manual(doc_id, request)
+
+    @app.post("/emergency/manuals/custom/{doc_id}/delete", include_in_schema=False)
+    async def emergency_delete_custom_manual_post(doc_id: str, request: Request) -> JSONResponse:
+        return await _handle_delete_custom_manual(doc_id, request)
 
     @app.post("/emergency/upload", include_in_schema=False)
     async def emergency_upload_post(request: Request) -> JSONResponse:
-        if request.headers.get("sec-fetch-site", "").strip().lower() == "cross-site":
-            return JSONResponse(
-                status_code=403,
-                content={"detail": "Cross-site upload request blocked"},
-            )
-        if request.headers.get("x-stormlamp-upload", "").strip() != "1":
-            return JSONResponse(
-                status_code=403,
-                content={"detail": "Missing X-Stormlamp-Upload header"},
-            )
-        if cfg.tool_server_api_key:
-            auth_hdr = request.headers.get("authorization") or ""
-            scheme, _, bearer_tok = auth_hdr.partition(" ")
-            candidate_tok = (
-                bearer_tok.strip()
-                if scheme.lower() == "bearer"
-                else (request.headers.get("x-upload-key") or "").strip()
-            )
-            if not candidate_tok or not hmac.compare_digest(
-                candidate_tok, cfg.tool_server_api_key
-            ):
-                return JSONResponse(
-                    status_code=401,
-                    headers={"WWW-Authenticate": "Bearer"},
-                    content={"detail": "Valid TOOL_SERVER_API_KEY required to upload manuals"},
-                )
+        auth_err = _check_upload_auth(request)
+        if auth_err is not None:
+            return auth_err
 
         if not _is_custom_upload_writable():
             return JSONResponse(
@@ -4784,41 +5639,55 @@ def create_app(
                 content={"detail": f"local_custom_pdfs is not writable ({exc})"},
             )
 
-        indexed_now = False
-        idx_dir = cfg.index_db_path.parent
-        corpus_writable = (
-            idx_dir.is_dir() and os.access(idx_dir, os.W_OK)
-        ) or (not idx_dir.exists() and os.access(cfg.corpus_root, os.W_OK))
-        pages_writable = (
-            cfg.pages_dir.is_dir() and os.access(cfg.pages_dir, os.W_OK)
-        ) or (not cfg.pages_dir.exists() and os.access(cfg.corpus_root, os.W_OK))
-
-        if corpus_writable and pages_writable and cfg.manifest_path.is_file():
-            try:
-                ingest_corpus(
-                    load_manifest(cfg.manifest_path),
-                    cfg.corpus_root,
-                    embedder=emb,
-                    pack_ids=["local_custom_pdfs"],
-                )
-                indexed_now = True
-            except Exception:
-                indexed_now = False
-
-        note = (
-            "Indexed immediately and ready for search!"
-            if indexed_now
-            else (
-                "Saved to local_custom_pdfs. Run './stormlamp ingest' (or wait ~15s if "
-                "stormlamp-watch is active) to index pages."
+        saved_path = cfg.pdfs_dir / "local_custom_pdfs" / str(saved_info["filename"])
+        if _is_index_writable():
+            job_id = uuid.uuid4().hex[:12]
+            initial_doc_id = custom_doc_id_for_path(saved_path)
+            now_ts = time.time()
+            job_record: dict[str, Any] = {
+                "job_id": job_id,
+                "filename": str(saved_info["filename"]),
+                "doc_id": initial_doc_id,
+                "title": saved_path.stem.replace("-", " ").replace("_", " ").title(),
+                "status": "queued",
+                "stage": "Saved — queued for background indexing...",
+                "progress_pct": 15,
+                "pages_indexed": 0,
+                "chunks_indexed": 0,
+                "reader_url": "",
+                "search_url": "",
+                "error": "",
+                "created_at": now_ts,
+                "updated_at": now_ts,
+            }
+            with index_jobs_lock:
+                index_jobs[job_id] = job_record
+            index_executor.submit(_run_background_index_job, job_id, saved_path)
+            return JSONResponse(
+                status_code=202,
+                content={
+                    **saved_info,
+                    "job_id": job_id,
+                    "job_url": f"/emergency/upload/jobs/{job_id}",
+                    "doc_id": initial_doc_id,
+                    "status": "queued",
+                    "indexed_now": False,
+                    "indexing_note": "Uploaded — indexing in the background...",
+                },
             )
-        )
+
         return JSONResponse(
             status_code=200,
             content={
                 **saved_info,
-                "indexed_now": indexed_now,
-                "indexing_note": note,
+                "job_id": "",
+                "job_url": "",
+                "doc_id": custom_doc_id_for_path(saved_path),
+                "status": "saved_only",
+                "indexed_now": False,
+                "indexing_note": (
+                    "Saved to local_custom_pdfs. Run './stormlamp ingest' on the host to index pages."
+                ),
             },
         )
 

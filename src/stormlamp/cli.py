@@ -31,6 +31,7 @@ from stormlamp.fetcher import (
     verify_corpus,
     verify_magic_header,
 )
+from stormlamp.hotspot import add_hotspot_subparser, run_hotspot_args
 from stormlamp.ingest import ingest_corpus
 from stormlamp.llm_client import (
     ClinicalLLMClient,
@@ -287,6 +288,8 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     bn_sub.add_parser("lint", help="Check built-in binder cards against cognitive-load limits")
 
+    add_hotspot_subparser(sub)
+
     return parser
 
 
@@ -467,6 +470,10 @@ def _resolve_settings(args: argparse.Namespace) -> OffgridSettings:
 def main(argv: list[str] | None = None) -> int:
     parser = _build_parser()
     args = parser.parse_args(argv)
+
+    if args.command == "hotspot":
+        dotenv_p = args.dotenv if args.dotenv is not None else (repo_root() / ".env")
+        return run_hotspot_args(args, dotenv_path=dotenv_p)
 
     try:
         cfg = _resolve_settings(args)

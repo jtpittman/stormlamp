@@ -18,8 +18,8 @@ Self-hosted emergency medical manuals, zero-CDN vector maps, Kiwix encyclopedias
    - By default, `tool-server`, `kiwix-serve`, and `open-webui` run on an `internal: true` Docker bridge (`stormlamp_internal`) with `OFFLINE_MODE=true`, `HF_HUB_OFFLINE=1`, and `TRANSFORMERS_OFFLINE=1`. Never route through Tor (`tor-egress` hangs during WAN blackouts).
    - Optional live web search (`Exa` / `Brave` / `Kagi` / `DuckDuckGo`) is enabled via explicit Compose overlays (`compose.wan.yaml` or `compose.ext-wan.yaml`) and fast-fails in `<2.2s` when offline.
 3. **Least-privilege container execution:**
-   - Mount `CORPUS_ROOT` and `MODELS_EMBED_ROOT` **read-only (`:ro`)** into runtime containers (only `pdfs/local_custom_pdfs` is writable on `tool-server` for explicit `save_to_offgrid_library` tool saves).
-   - Run stateless corpus containers as `65534:65534` (`nobody`) with `--cap-drop=ALL`, `--security-opt=no-new-privileges:true`, and `read_only: true` root filesystems.
+   - Mount `CORPUS_ROOT` and `MODELS_EMBED_ROOT` **read-only (`:ro`)** into runtime containers, with only `pdfs/local_custom_pdfs`, `index`, `pages`, and `tables` mounted writable on `tool-server` so browser uploads auto-index and custom manuals can be removed while curated upstream packs (`pdfs/<pack>/`, `zims/`, `maps/`, `binder/`) stay read-only (`compose.lite.yaml` mounts `/corpus` strictly `:ro`).
+   - Run stateless corpus containers non-root (`65534:65534` by default, or non-root host UID/GID via `STORMLAMP_UID`/`STORMLAMP_GID` on `tool-server`) with `--cap-drop=ALL`, `--security-opt=no-new-privileges:true`, and `read_only: true` root filesystems.
    - Never mount `/var/run/docker.sock`, `~/.ssh`, `~/.gnupg`, `~/.config/sops`, or a full user home directory into any container.
 
 ## 2. Clinical & Life-Safety Engineering Invariants
