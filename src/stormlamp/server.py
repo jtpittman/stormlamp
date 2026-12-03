@@ -246,9 +246,10 @@ class PrepPlannerRequest(BaseModel):
     cats: StrictInt = Field(default=0)
     dwelling: str = Field(default="house")
     private_well: StrictBool = Field(default=False)
-    hazards: list[str] = Field(default_factory=list)
+    food_mode: str = Field(default="auto")
     grid_down_capabilities: list[str] = Field(default_factory=list)
     medical_needs: list[str] = Field(default_factory=list)
+    conditions: list[str] = Field(default_factory=list)
 
 
 class ChatCompletionsRequest(BaseModel):

@@ -1816,7 +1816,7 @@ def test_emergency_prep_planner_portal_rest_mcp_and_agent_tool(
                                                     "days": 30,
                                                     "adults": 2,
                                                     "dwelling": "apartment",
-                                                    "hazards": ["earthquake"],
+                                                    "conditions": ["extreme_cold"],
                                                 }
                                             ),
                                         },
@@ -1837,8 +1837,8 @@ def test_emergency_prep_planner_portal_rest_mcp_and_agent_tool(
                         "message": {
                             "role": "assistant",
                             "content": (
-                                "Store 28 gallons (14-day FEMA target, ~233.5 lb) of water "
-                                "and plan no-cook foods unless you have safe outdoor cooking."
+                                "30 days for 2 adults needs 60 gallons (~500 lb) of water; "
+                                "in an apartment, consider storing 1-2 weeks plus a filter."
                             ),
                         },
                         "finish_reason": "stop",
@@ -1875,19 +1875,28 @@ def test_emergency_prep_planner_portal_rest_mcp_and_agent_tool(
                 "children": 1,
                 "dwelling": "house",
                 "private_well": True,
-                "hazards": ["extreme_cold"],
+                "conditions": ["extreme_cold"],
                 "grid_down_capabilities": ["wood_stove"],
             },
         )
         assert ok_resp.status_code == 200
         ok_data = ok_resp.json()
-        assert ok_data["water"]["stored_days"] == 14
-        assert ok_data["food"]["has_safe_offgrid_cooking"] is True
+        assert ok_data["water"]["days"] == 60
+        assert ok_data["water"]["total_gal"] == 180.0
+        assert ok_data["food"]["has_offgrid_cooking"] is True
+        assert ok_data["food"]["food_mode"] == "mix"
         json.dumps(ok_data, allow_nan=False)
+
+        custom_resp = tc.post(
+            "/tools/plan_household_supplies",
+            json={"days": 7, "adults": 2},
+        )
+        assert custom_resp.status_code == 200
+        assert custom_resp.json()["water"]["total_gal"] == 14.0
 
         bad_resp = tc.post(
             "/tools/plan_household_supplies",
-            json={"days": 7, "adults": 2},
+            json={"days": 0, "adults": 2},
         )
         assert bad_resp.status_code == 400
 
@@ -1953,7 +1962,7 @@ def test_emergency_prep_planner_portal_rest_mcp_and_agent_tool(
         assert mcp_call.status_code == 200
         mcp_result = mcp_call.json()["result"]
         assert mcp_result["isError"] is False
-        assert len(mcp_result["structuredContent"]["conflicts"]) >= 1
+        assert len(mcp_result["structuredContent"]["safety_notes"]) >= 1
 
         # 5. Agent loop /v1/chat/completions invokes plan_household_supplies
         chat_resp = tc.post(
@@ -1965,7 +1974,7 @@ def test_emergency_prep_planner_portal_rest_mcp_and_agent_tool(
             },
         )
         assert chat_resp.status_code == 200
-        assert "28 gallons" in chat_resp.json()["choices"][0]["message"]["content"]
+        assert "60 gallons" in chat_resp.json()["choices"][0]["message"]["content"]
 
         # 6. /emergency/prep still renders 200 OK if SQLite catalog fails
         with patch.object(
