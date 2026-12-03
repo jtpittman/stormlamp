@@ -18,6 +18,7 @@ import re
 from pathlib import Path
 
 from stormlamp.manifest import BinderModule, GoldenMinuteCard, load_binder_modules_and_cards
+from stormlamp.ui_theme import BASE_THEME_CSS, render_site_header
 
 PRESET_MODULES: dict[str, tuple[str, tuple[str, ...]]] = {
     "starter": ("Default Core (9 cards)", ("core", "home", "grid", "local")),
@@ -231,6 +232,17 @@ def render_interactive_binder_html(
     full_chk = " checked" if clean_layout == "full" else ""
     half_chk = " checked" if clean_layout == "half" else ""
     presets_json = json.dumps({k: list(v[1]) for k, v in PRESET_MODULES.items()})
+    site_hdr = render_site_header(
+        title="Stormlamp Zero-Watt Printable Prep Cards",
+        subtitle=(
+            "Pick the modules that fit your household, optionally pre-fill local numbers "
+            "and shutoffs, and print on any monochrome printer."
+        ),
+        active="binder",
+        right_html='<button type="button" class="btn primary print-btn" onclick="window.print()">'
+        "Print / Save PDF</button>",
+        extra_class="screen-only",
+    )
 
     return f"""<!doctype html>
 <html lang="en">
@@ -239,135 +251,151 @@ def render_interactive_binder_html(
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Stormlamp Printable 0-Watt Emergency Cards</title>
 <style>
+{BASE_THEME_CSS}
   :root {{
     --fg: #000000;
-    --bg: #ffffff;
-    --muted: #222222;
-    --ui-bg: #f4f5f7;
-    --ui-border: #cbd5e1;
-  }}
-  * {{ box-sizing: border-box; }}
-  body {{
-    margin: 0;
-    padding: 0;
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-    color: var(--fg);
-    background: var(--ui-bg);
-    line-height: 1.38;
+    --ui-border: var(--line);
   }}
   /* Screen-only builder toolbar (never printed) */
-  .builder-bar {{
-    max-width: 980px;
-    margin: 1rem auto;
-    background: #ffffff;
-    border: 2px solid #0f172a;
-    border-radius: 8px;
-    padding: 1rem 1.2rem;
+  .binder-shell {{
+    max-width: 880px;
+    margin: 0 auto;
+    padding: 1rem 1rem 0 1rem;
   }}
-  .builder-top {{
+  .builder-bar {{
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 0.95rem 1.1rem;
+    margin-bottom: 1rem;
+  }}
+  .builder-meta {{
     display: flex;
-    flex-wrap: wrap;
     justify-content: space-between;
     align-items: center;
-    gap: 0.75rem;
-    border-bottom: 2px solid #e2e8f0;
-    padding-bottom: 0.75rem;
-    margin-bottom: 0.75rem;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    padding-bottom: 0.65rem;
+    margin-bottom: 0.7rem;
+    border-bottom: 1px solid var(--line);
+    font-size: 0.86rem;
+    color: var(--muted);
   }}
-  .builder-top h1 {{ margin: 0; font-size: 1.3rem; }}
-  .builder-sub {{ margin: 0.2rem 0 0; font-size: 0.9rem; color: #334155; }}
+  .builder-meta strong {{ color: var(--ink); }}
   .print-btn {{
-    background: #0f172a;
-    color: #ffffff;
-    border: 2px solid #0f172a;
-    border-radius: 6px;
-    padding: 0.6rem 1.1rem;
-    font-size: 1rem;
-    font-weight: 700;
-    cursor: pointer;
+    padding: 0.45rem 0.95rem;
+    font-size: 0.88rem;
   }}
   .preset-row {{ display: flex; flex-wrap: wrap; gap: 0.4rem; margin-bottom: 0.75rem; }}
   .preset-btn {{
-    background: #f8fafc;
-    color: #0f172a;
-    border: 1.5px solid #475569;
-    border-radius: 999px;
-    padding: 0.3rem 0.75rem;
-    font-size: 0.85rem;
+    background: var(--card);
+    color: var(--ink);
+    border: 1px solid var(--line-strong);
+    border-radius: 7px;
+    padding: 0.32rem 0.7rem;
+    font-size: 0.83rem;
     font-weight: 600;
     cursor: pointer;
+    min-height: 34px;
   }}
-  .preset-btn:hover {{ background: #e2e8f0; }}
+  .preset-btn:hover {{
+    border-color: var(--accent);
+    color: var(--accent);
+    background: var(--accent-soft);
+  }}
   .mod-grid {{
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-    gap: 0.4rem;
+    grid-template-columns: repeat(auto-fill, minmax(255px, 1fr));
+    gap: 0.45rem;
     margin-bottom: 0.75rem;
   }}
   .mod-chip {{
     display: flex;
     align-items: center;
-    gap: 0.4rem;
-    font-size: 0.88rem;
-    padding: 0.3rem 0.5rem;
-    border: 1px solid var(--ui-border);
-    border-radius: 5px;
-    background: #f8fafc;
+    gap: 0.45rem;
+    font-size: 0.84rem;
+    padding: 0.38rem 0.55rem;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    background: var(--subtle);
     cursor: pointer;
+    color: var(--ink);
   }}
+  .mod-chip:hover {{ border-color: var(--accent); background: var(--accent-soft); }}
+  .mod-chip input {{ accent-color: var(--accent); }}
   .mod-tab {{
     font-weight: 800;
-    border: 1.5px solid #000;
+    border: 1.5px solid var(--ink);
     padding: 0.05rem 0.35rem;
-    border-radius: 3px;
-    font-size: 0.78rem;
+    border-radius: 4px;
+    font-size: 0.75rem;
     background: #fff;
+    flex-shrink: 0;
   }}
-  .mod-cnt {{ color: #475569; font-size: 0.8rem; }}
+  .mod-cnt {{ color: var(--muted); font-size: 0.78rem; margin-left: auto; }}
   .layout-row {{
     display: flex;
     flex-wrap: wrap;
-    gap: 1rem;
+    gap: 0.65rem 1.1rem;
     align-items: center;
-    font-size: 0.9rem;
-    padding: 0.5rem 0;
-    border-top: 1px solid #e2e8f0;
+    font-size: 0.85rem;
+    padding: 0.6rem 0;
+    border-top: 1px solid var(--line);
+    color: var(--ink);
   }}
+  .layout-row input {{ accent-color: var(--accent); }}
   details.adv-panel {{
-    margin-top: 0.5rem;
-    border-top: 1px solid #e2e8f0;
-    padding-top: 0.5rem;
-    font-size: 0.88rem;
+    margin-top: 0.45rem;
+    border-top: 1px solid var(--line);
+    padding-top: 0.55rem;
+    font-size: 0.85rem;
   }}
-  details.adv-panel summary {{ cursor: pointer; font-weight: 700; }}
+  details.adv-panel summary {{
+    cursor: pointer;
+    font-weight: 600;
+    color: var(--accent);
+  }}
   .card-pick-grid {{
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(270px, 1fr));
     gap: 0.35rem;
     margin-top: 0.5rem;
   }}
-  .card-pick {{ font-size: 0.83rem; display: block; }}
-  .pick-place {{ color: #475569; font-size: 0.78rem; }}
+  .card-pick {{ font-size: 0.82rem; display: block; color: var(--ink); }}
+  .pick-place {{ color: var(--muted); font-size: 0.76rem; }}
   .prefill-grid {{
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-    gap: 0.5rem;
-    margin-top: 0.5rem;
+    grid-template-columns: repeat(auto-fill, minmax(245px, 1fr));
+    gap: 0.55rem;
+    margin-top: 0.55rem;
   }}
-  .prefill-grid label {{ display: flex; flex-direction: column; font-size: 0.8rem; font-weight: 600; }}
+  .prefill-grid label {{
+    display: flex;
+    flex-direction: column;
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: var(--muted);
+  }}
   .prefill-grid input {{
-    margin-top: 0.2rem;
-    padding: 0.35rem 0.5rem;
-    border: 1px solid #64748b;
-    border-radius: 4px;
-    font-size: 0.88rem;
+    margin-top: 0.22rem;
+    padding: 0.4rem 0.55rem;
+    border: 1px solid var(--line-strong);
+    border-radius: 6px;
+    font-size: 0.86rem;
+    color: var(--ink);
+    background: var(--card);
+  }}
+  .prefill-grid input:focus {{
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px rgba(29, 53, 87, 0.14);
   }}
 
   /* Printable Card Container — Pure Black & White / Red-Headlamp Safe */
   .binder-sheet-wrap {{
-    max-width: 980px;
+    max-width: 880px;
     margin: 0 auto 2.5rem;
-    padding: 0 0.5rem;
+    padding: 0 1rem;
   }}
   .prep-card {{
     background: #ffffff;
@@ -502,7 +530,7 @@ def render_interactive_binder_html(
     flex-wrap: wrap;
     gap: 0.4rem;
     font-size: 0.73rem;
-    color: var(--muted);
+    color: #222222;
   }}
 
   /* Half-sheet 2-up kit mode */
@@ -516,9 +544,14 @@ def render_interactive_binder_html(
   body.layout-half .dont-box {{ font-size: 0.8rem; }}
   body.layout-half .fill-val {{ min-height: 6mm; }}
 
+  @media (max-width: 640px) {{
+    .binder-shell {{ padding: 0.6rem 0.6rem 0 0.6rem; }}
+    .binder-sheet-wrap {{ padding: 0 0.6rem; }}
+  }}
+
   @media print {{
-    body {{ background: #ffffff; }}
-    .builder-bar {{ display: none !important; }}
+    body {{ background: #ffffff; padding: 0; }}
+    .screen-only, .builder-bar, .binder-shell {{ display: none !important; }}
     .binder-sheet-wrap {{ max-width: none; margin: 0; padding: 0; }}
     body.layout-full .prep-card {{
       page-break-after: always;
@@ -534,71 +567,68 @@ def render_interactive_binder_html(
 </style>
 </head>
 <body class="layout-{clean_layout}">
-  <div class="builder-bar">
-    <div class="builder-top">
-      <div>
-        <h1>Stormlamp Zero-Watt Printable Prep Cards</h1>
-        <p class="builder-sub">
-          In a 60-second emergency, nobody waits for a computer to boot. Pick the modules that fit your
-          household, optionally pre-fill local numbers/shutoffs, and print
-          (<strong id="sel-count">0</strong> cards selected).
-          <a href="/emergency">Back to /emergency</a>
-        </p>
+  <div class="binder-shell screen-only">
+    {site_hdr}
+    <div class="builder-bar">
+      <div class="builder-meta">
+        <span>
+          <strong id="sel-count">0</strong> cards selected &middot; Pure black &amp; white print
+          layout for laser printers and red headlamps
+        </span>
       </div>
-      <button type="button" class="print-btn" onclick="window.print()">Print / Save PDF</button>
-    </div>
 
-    <div class="preset-row">
-      {preset_buttons_html}
-    </div>
-
-    <div class="mod-grid">
-      {"".join(module_checks_html)}
-    </div>
-
-    <div class="layout-row">
-      <strong>Print Size:</strong>
-      <label><input type="radio" name="layout_mode" value="full"{full_chk}>
-        Full-Page Wall / Fridge / Binder (1 card per sheet, largest text)</label>
-      <label><input type="radio" name="layout_mode" value="half"{half_chk}>
-        Compact Kit / Go-Bag Mode (2 cards per sheet)</label>
-    </div>
-
-    <details class="adv-panel">
-      <summary>Pre-Fill Household Numbers &amp; Shutoffs Before Printing (Stays 100% in Browser)</summary>
-      <div class="prefill-grid">
-        <label>Home Address &amp; Cross-Street
-          <input type="text" data-prefill="address" placeholder="e.g. 742 Evergreen Ter (at Oak St)">
-        </label>
-        <label>Local Emergency &amp; Poison #
-          <input type="text" data-prefill="emergency|poison"
-            placeholder="e.g. 911 / Poison: 1-800-222-1222">
-        </label>
-        <label>Nearest 24/7 Trauma / Burn / Peds ER
-          <input type="text" data-prefill="trauma|burn|er|hospital"
-            placeholder="e.g. County General ER — 2.4 mi N">
-        </label>
-        <label>Gas / Water / Breaker Shutoffs
-          <input type="text" data-prefill="gas|breaker|water"
-            placeholder="e.g. Gas: East alley; Breaker: Garage">
-        </label>
-        <label>First-Aid / Tourniquet / EpiPen Location
-          <input type="text" data-prefill="kit|tourniquet|epipen|naloxone|aed"
-            placeholder="e.g. Hall closet top red pouch">
-        </label>
-        <label>24/7 Emergency Vet &amp; Radio Channel
-          <input type="text" data-prefill="vet|radio|channel|meeting"
-            placeholder="e.g. Valley Vet 555-0199 / GMRS Ch 1">
-        </label>
+      <div class="preset-row">
+        {preset_buttons_html}
       </div>
-    </details>
 
-    <details class="adv-panel">
-      <summary>Pick or Exclude Individual Cards</summary>
-      <div class="card-pick-grid">
-        {"".join(card_toggles_html)}
+      <div class="mod-grid">
+        {"".join(module_checks_html)}
       </div>
-    </details>
+
+      <div class="layout-row">
+        <strong>Print Size:</strong>
+        <label><input type="radio" name="layout_mode" value="full"{full_chk}>
+          Full-Page Wall / Fridge / Binder (1 card per sheet, largest text)</label>
+        <label><input type="radio" name="layout_mode" value="half"{half_chk}>
+          Compact Kit / Go-Bag Mode (2 cards per sheet)</label>
+      </div>
+
+      <details class="adv-panel">
+        <summary>Pre-fill household numbers &amp; shutoffs before printing (stays in browser)</summary>
+        <div class="prefill-grid">
+          <label>Home Address &amp; Cross-Street
+            <input type="text" data-prefill="address" placeholder="e.g. 742 Evergreen Ter (at Oak St)">
+          </label>
+          <label>Local Emergency &amp; Poison #
+            <input type="text" data-prefill="emergency|poison"
+              placeholder="e.g. 911 / Poison: 1-800-222-1222">
+          </label>
+          <label>Nearest 24/7 Trauma / Burn / Peds ER
+            <input type="text" data-prefill="trauma|burn|er|hospital"
+              placeholder="e.g. County General ER — 2.4 mi N">
+          </label>
+          <label>Gas / Water / Breaker Shutoffs
+            <input type="text" data-prefill="gas|breaker|water"
+              placeholder="e.g. Gas: East alley; Breaker: Garage">
+          </label>
+          <label>First-Aid / Tourniquet / EpiPen Location
+            <input type="text" data-prefill="kit|tourniquet|epipen|naloxone|aed"
+              placeholder="e.g. Hall closet top red pouch">
+          </label>
+          <label>24/7 Emergency Vet &amp; Radio Channel
+            <input type="text" data-prefill="vet|radio|channel|meeting"
+              placeholder="e.g. Valley Vet 555-0199 / GMRS Ch 1">
+          </label>
+        </div>
+      </details>
+
+      <details class="adv-panel">
+        <summary>Pick or exclude individual cards</summary>
+        <div class="card-pick-grid">
+          {"".join(card_toggles_html)}
+        </div>
+      </details>
+    </div>
   </div>
 
   <main class="binder-sheet-wrap">

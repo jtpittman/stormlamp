@@ -9,124 +9,87 @@ from __future__ import annotations
 
 import html
 
-_CSS = """
+from stormlamp.ui_theme import BASE_THEME_CSS, render_site_header
+
+_CSS = (
+    BASE_THEME_CSS
+    + """
   :root {
     --red: #991b1b;
     --red-dark: #7f1d1d;
     --red-bg: #fef2f2;
-    --amber: #92400e;
-    --amber-border: #d97706;
+    --amber: #713f12;
+    --amber-border: #eab308;
     --amber-bg: #fffbeb;
-    --green: #065f46;
-    --green-border: #059669;
-    --green-bg: #ecfdf5;
-    --blue: #1e3a8a;
-    --ink: #111827;
-    --muted: #4b5563;
-    --border: #d1d5db;
-    --slate-bg: #f8fafc;
+    --green: #166534;
+    --green-border: #86efac;
+    --green-bg: #f0fdf4;
+    --blue: #1d3557;
+    --border: #e4e1d9;
+    --slate-bg: #f6f5f2;
     --card-bg: #ffffff;
   }
-  * { box-sizing: border-box; }
-  html { scroll-behavior: smooth; }
-  body {
-    font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-    margin: 0 auto;
-    max-width: 980px;
-    padding: 0.9rem;
-    color: var(--ink);
-    background: var(--slate-bg);
-    line-height: 1.45;
-  }
-  header.site-hdr {
-    border-bottom: 4px solid var(--red);
-    padding-bottom: 0.8rem;
-    margin-bottom: 1rem;
-    background: var(--card-bg);
-    padding: 0.95rem;
-    border-radius: 8px 8px 0 0;
-  }
-  h1 {
-    margin: 0 0 0.25rem 0;
-    color: var(--red);
-    font-size: 1.45rem;
-    line-height: 1.2;
-  }
-  .subtitle {
-    color: var(--muted);
-    font-size: 0.92rem;
-    margin-bottom: 0.7rem;
-  }
-  .navlinks {
-    display: flex;
-    gap: 0.75rem;
-    flex-wrap: wrap;
-    font-size: 0.92rem;
-  }
-  .navlinks a {
-    color: var(--blue);
-    text-decoration: underline;
-    font-weight: 600;
-  }
   .safety-banner {
-    background: var(--red-bg);
-    border: 2px solid var(--red);
-    border-left: 6px solid var(--red);
-    border-radius: 8px;
-    padding: 0.85rem 1rem;
-    margin-bottom: 1rem;
-    font-size: 0.95rem;
+    background: var(--card);
+    border: 1px solid #fecaca;
+    border-left: 3px solid var(--brand);
+    border-radius: var(--radius);
+    padding: 0.7rem 0.95rem;
+    margin-bottom: 0.85rem;
+    font-size: 0.86rem;
+    color: var(--ink);
   }
-  .safety-banner strong {
-    color: var(--red);
-  }
+  .safety-banner strong { color: var(--brand); }
   .jump-bar {
     position: sticky;
-    top: 0;
+    top: 0.5rem;
     z-index: 20;
     display: flex;
-    gap: 0.45rem;
+    gap: 0.35rem;
     flex-wrap: wrap;
-    background: var(--card-bg);
-    border: 2px solid var(--border);
-    border-radius: 8px;
-    padding: 0.55rem;
-    margin-bottom: 1rem;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 0.45rem 0.55rem;
+    margin-bottom: 0.9rem;
+    box-shadow: 0 2px 8px rgba(24, 24, 27, 0.05);
   }
   .jump-link {
     display: inline-flex;
     align-items: center;
-    min-height: 40px;
-    padding: 0.35rem 0.7rem;
-    border-radius: 6px;
-    border: 1px solid var(--border);
-    background: var(--slate-bg);
+    min-height: 34px;
+    padding: 0.25rem 0.65rem;
+    border-radius: 7px;
+    border: 1px solid var(--line);
+    background: var(--subtle);
     color: var(--ink);
     text-decoration: none;
-    font-weight: 700;
-    font-size: 0.9rem;
+    font-weight: 600;
+    font-size: 0.82rem;
+    transition: background 0.1s, border-color 0.1s, color 0.1s;
   }
   .jump-link:hover, .jump-link:focus {
-    border-color: var(--red);
-    color: var(--red);
+    border-color: var(--accent);
+    color: var(--accent);
+    background: var(--accent-soft);
   }
   .jump-link.active {
-    background: var(--red);
-    border-color: var(--red);
+    background: var(--accent);
+    border-color: var(--accent);
     color: #ffffff;
   }
   section.calc-card {
-    background: var(--card-bg);
-    border: 2px solid var(--border);
-    border-radius: 8px;
-    padding: 1rem;
-    margin-bottom: 1.15rem;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 1rem 1.15rem;
+    margin-bottom: 0.9rem;
     scroll-margin-top: 4.5rem;
   }
   section.calc-card:target,
   section.calc-card.calc-active {
-    border-color: var(--red);
-    box-shadow: 0 0 0 2px rgba(153, 27, 27, 0.16);
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px rgba(29, 53, 87, 0.12);
   }
   .calc-head {
     display: flex;
@@ -134,25 +97,28 @@ _CSS = """
     align-items: baseline;
     gap: 0.5rem;
     flex-wrap: wrap;
-    border-bottom: 2px solid #e5e7eb;
-    padding-bottom: 0.5rem;
-    margin-bottom: 0.8rem;
+    border-bottom: 1px solid var(--line);
+    padding-bottom: 0.55rem;
+    margin-bottom: 0.85rem;
   }
   .calc-head h2 {
     margin: 0;
-    font-size: 1.2rem;
+    font-size: 1.05rem;
+    font-weight: 700;
     color: var(--ink);
   }
   .calc-tag {
-    font-size: 0.78rem;
-    font-weight: 700;
-    color: var(--red);
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
+    font-size: 0.74rem;
+    font-weight: 600;
+    color: var(--muted);
+    background: var(--subtle);
+    border: 1px solid var(--line);
+    border-radius: 5px;
+    padding: 0.12rem 0.48rem;
   }
   .form-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
     gap: 0.75rem;
     margin-bottom: 0.8rem;
   }
@@ -162,13 +128,30 @@ _CSS = """
     gap: 0.3rem;
   }
   .field label {
-    font-weight: 700;
-    font-size: 0.9rem;
+    font-weight: 600;
+    font-size: 0.84rem;
     color: var(--ink);
   }
   .field .hint {
-    font-size: 0.8rem;
+    font-size: 0.78rem;
     color: var(--muted);
+  }
+  input[type="number"],
+  input[type="text"],
+  select {
+    width: 100%;
+    min-height: 40px;
+    padding: 0.45rem 0.65rem;
+    font-size: 16px;
+    color: var(--ink);
+    background: var(--card);
+    border: 1px solid var(--line-strong);
+    border-radius: 7px;
+  }
+  input:focus, select:focus {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px rgba(29, 53, 87, 0.14);
   }
   .input-row {
     display: flex;
@@ -176,73 +159,60 @@ _CSS = """
     align-items: stretch;
   }
   .input-row > input {
-    flex: 1 1 auto;
+    flex: 1 1 0%;
+    width: auto;
     min-width: 0;
   }
   .input-row > select {
     flex: 0 0 auto;
-    min-width: 84px;
-  }
-  input[type="number"],
-  input[type="text"],
-  select {
-    width: 100%;
-    min-height: 44px;
-    padding: 0.55rem 0.65rem;
-    font-size: 16px;
-    color: var(--ink);
-    background: #ffffff;
-    border: 2px solid #6b7280;
-    border-radius: 6px;
-  }
-  input:focus, select:focus {
-    outline: none;
-    border-color: var(--blue);
-    box-shadow: 0 0 0 2px rgba(30, 58, 138, 0.18);
+    width: auto;
+    min-width: 82px;
   }
   .check-group {
     display: flex;
     flex-direction: column;
-    gap: 0.5rem;
+    gap: 0.35rem;
     margin-bottom: 0.8rem;
   }
   .check-label {
     display: flex;
     align-items: flex-start;
-    gap: 0.55rem;
-    font-size: 0.95rem;
-    font-weight: 600;
+    gap: 0.5rem;
+    font-size: 0.88rem;
+    font-weight: 500;
+    color: var(--ink);
     cursor: pointer;
-    min-height: 36px;
-    padding: 0.2rem 0;
+    min-height: 32px;
+    padding: 0.15rem 0;
   }
   .check-label input[type="checkbox"] {
-    width: 22px;
-    height: 22px;
-    margin-top: 0.05rem;
+    width: 18px;
+    height: 18px;
+    margin-top: 0.12rem;
     flex: 0 0 auto;
-    accent-color: var(--red);
+    accent-color: var(--accent);
   }
   .chip-row {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.4rem;
+    gap: 0.35rem;
     margin: 0.35rem 0 0.7rem 0;
   }
   .chip-btn {
-    min-height: 38px;
-    padding: 0.35rem 0.7rem;
-    font-size: 16px;
+    min-height: 34px;
+    padding: 0.25rem 0.65rem;
+    font-size: 0.82rem;
     font-weight: 600;
-    background: #f3f4f6;
+    background: var(--card);
     color: var(--ink);
-    border: 2px solid #9ca3af;
-    border-radius: 6px;
+    border: 1px solid var(--line-strong);
+    border-radius: 7px;
     cursor: pointer;
   }
+  .chip-btn:hover { border-color: var(--accent); color: var(--accent); }
   .chip-btn.active {
-    background: var(--blue);
-    border-color: var(--blue);
+    background: var(--accent);
+    border-color: var(--accent);
     color: #ffffff;
   }
   .mode-tabs {
@@ -251,195 +221,188 @@ _CSS = """
     flex-wrap: wrap;
     margin-bottom: 0.65rem;
   }
-  .btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-height: 42px;
-    padding: 0.45rem 0.85rem;
-    background: var(--blue);
-    color: #ffffff;
-    text-decoration: none;
-    border: 0;
-    border-radius: 6px;
-    font-size: 16px;
-    font-weight: 700;
-    cursor: pointer;
+  .btn.secondary {
+    background: var(--card);
+    color: var(--ink);
+    border: 1px solid var(--line-strong);
   }
-  .btn.secondary { background: #374151; }
-  .btn.danger { background: var(--red); }
+  .btn.secondary:hover {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
   .btn.small {
-    min-height: 38px;
-    font-size: 0.9rem;
-    padding: 0.35rem 0.75rem;
+    min-height: 32px;
+    font-size: 0.8rem;
+    padding: 0.22rem 0.6rem;
   }
   .result-box {
-    background: var(--slate-bg);
-    border: 2px solid #94a3b8;
+    background: var(--subtle);
+    border: 1px solid var(--line);
     border-radius: 8px;
-    padding: 0.9rem;
-    margin-top: 0.75rem;
+    padding: 0.85rem;
+    margin-top: 0.7rem;
   }
   .stat-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
-    gap: 0.65rem;
-    margin-bottom: 0.65rem;
+    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+    gap: 0.55rem;
+    margin-bottom: 0.6rem;
   }
   .stat {
-    background: #ffffff;
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    padding: 0.65rem 0.75rem;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 0.6rem 0.75rem;
   }
   .stat-label {
-    font-size: 0.78rem;
+    font-size: 0.72rem;
     font-weight: 700;
     text-transform: uppercase;
-    letter-spacing: 0.03em;
+    letter-spacing: 0.04em;
     color: var(--muted);
   }
   .stat-value {
-    font-size: 1.35rem;
-    font-weight: 800;
+    font-size: 1.25rem;
+    font-weight: 700;
     color: var(--ink);
     margin-top: 0.15rem;
   }
   .stat-sub {
-    font-size: 0.84rem;
+    font-size: 0.8rem;
     color: var(--muted);
-    margin-top: 0.15rem;
+    margin-top: 0.12rem;
   }
   .stat.ok {
-    border-color: var(--green-border);
-    background: var(--green-bg);
+    border-color: var(--ok-line);
+    background: var(--ok-bg);
   }
-  .stat.ok .stat-value { color: var(--green); }
+  .stat.ok .stat-value { color: var(--ok); }
   .stat.danger {
-    border-color: var(--red);
-    background: var(--red-bg);
+    border-color: #fecaca;
+    background: var(--danger-bg);
   }
-  .stat.danger .stat-value { color: var(--red); }
+  .stat.danger .stat-value { color: var(--brand); }
   .badge-row {
     display: flex;
-    gap: 0.45rem;
+    gap: 0.4rem;
     flex-wrap: wrap;
-    margin-bottom: 0.6rem;
+    margin-bottom: 0.55rem;
   }
   .flag-badge {
     display: inline-block;
-    padding: 0.25rem 0.6rem;
-    border-radius: 4px;
-    font-size: 0.82rem;
-    font-weight: 800;
+    padding: 0.18rem 0.55rem;
+    border-radius: 5px;
+    font-size: 0.74rem;
+    font-weight: 700;
     letter-spacing: 0.03em;
     text-transform: uppercase;
   }
-  .flag-badge.danger {
-    background: var(--red);
-    color: #ffffff;
-  }
-  .flag-badge.warn {
-    background: var(--amber-border);
-    color: #ffffff;
-  }
-  .flag-badge.ok {
-    background: var(--green);
-    color: #ffffff;
-  }
+  .flag-badge.danger { background: var(--brand); color: #ffffff; }
+  .flag-badge.warn { background: #d97706; color: #ffffff; }
+  .flag-badge.ok { background: var(--ok); color: #ffffff; }
   .callout-danger {
-    background: var(--red-bg);
-    border: 2px solid var(--red);
-    border-left: 5px solid var(--red);
-    border-radius: 6px;
-    padding: 0.65rem 0.85rem;
-    margin: 0.6rem 0;
+    background: var(--danger-bg);
+    border: 1px solid #fecaca;
+    border-left: 3px solid var(--danger-line);
+    border-radius: 7px;
+    padding: 0.6rem 0.8rem;
+    margin: 0.55rem 0;
+    font-size: 0.85rem;
+    color: var(--danger-ink);
   }
-  .callout-danger strong { color: var(--red); }
+  .callout-danger strong { color: var(--brand); }
   .callout-warn {
-    background: var(--amber-bg);
-    border: 2px solid var(--amber-border);
-    border-left: 5px solid var(--amber-border);
-    border-radius: 6px;
-    padding: 0.65rem 0.85rem;
-    margin: 0.6rem 0;
+    background: var(--warn-bg);
+    border: 1px solid #f5d87d;
+    border-left: 3px solid var(--warn-line);
+    border-radius: 7px;
+    padding: 0.6rem 0.8rem;
+    margin: 0.55rem 0;
+    font-size: 0.85rem;
+    color: var(--warn-ink);
   }
-  .callout-warn strong { color: var(--amber); }
+  .callout-warn strong { color: var(--warn-ink); }
   .callout-info {
-    background: #eff6ff;
-    border: 1px solid #93c5fd;
-    border-left: 5px solid var(--blue);
-    border-radius: 6px;
-    padding: 0.6rem 0.85rem;
-    margin: 0.6rem 0;
-    font-size: 0.92rem;
+    background: var(--accent-soft);
+    border: 1px solid #cbd9ec;
+    border-left: 3px solid var(--accent);
+    border-radius: 7px;
+    padding: 0.55rem 0.8rem;
+    margin: 0.55rem 0;
+    font-size: 0.85rem;
+    color: var(--ink);
   }
   .callout-list {
-    margin: 0.35rem 0 0 0;
-    padding-left: 1.2rem;
+    margin: 0.3rem 0 0 0;
+    padding-left: 1.15rem;
   }
-  .callout-list li { margin: 0.25rem 0; }
+  .callout-list li { margin: 0.2rem 0; }
   .timer-box {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 0.75rem;
     flex-wrap: wrap;
-    background: #ffffff;
-    border: 2px solid #374151;
+    background: var(--card);
+    border: 1px solid var(--line-strong);
     border-radius: 8px;
-    padding: 0.75rem 0.9rem;
-    margin-top: 0.75rem;
+    padding: 0.7rem 0.9rem;
+    margin-top: 0.7rem;
   }
   .timer-display {
     font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-    font-size: 2rem;
-    font-weight: 800;
+    font-size: 1.75rem;
+    font-weight: 700;
     color: var(--ink);
-    letter-spacing: 0.04em;
+    letter-spacing: 0.03em;
   }
   .timer-status {
-    font-size: 0.88rem;
-    font-weight: 700;
+    font-size: 0.82rem;
+    font-weight: 600;
     color: var(--muted);
   }
-  .timer-status.done { color: var(--green); }
-  .timer-status.warn { color: var(--amber); }
-  .btn:disabled {
-    opacity: 0.45;
-    cursor: not-allowed;
-  }
+  .timer-status.done { color: var(--ok); }
+  .timer-status.warn { color: var(--warn-ink); }
+  .btn:disabled { opacity: 0.45; cursor: not-allowed; }
   .unit-msg-err {
-    color: var(--red);
-    font-weight: 700;
-    font-size: 0.88rem;
-    margin-bottom: 0.55rem;
+    color: var(--brand);
+    font-weight: 600;
+    font-size: 0.84rem;
+    margin-bottom: 0.5rem;
   }
   .unit-msg-info {
-    color: var(--blue);
+    color: var(--accent);
     font-weight: 600;
-    font-size: 0.88rem;
-    margin-bottom: 0.55rem;
+    font-size: 0.84rem;
+    margin-bottom: 0.5rem;
   }
   .timer-controls {
     display: flex;
-    gap: 0.45rem;
+    gap: 0.4rem;
     flex-wrap: wrap;
   }
   .ref-bar {
     display: flex;
-    gap: 0.5rem;
+    gap: 0.35rem 0.75rem;
     flex-wrap: wrap;
     align-items: center;
     margin-top: 0.8rem;
     padding-top: 0.65rem;
-    border-top: 1px solid #e5e7eb;
+    border-top: 1px solid var(--line);
+    font-size: 0.82rem;
   }
   .ref-label {
-    font-size: 0.84rem;
-    font-weight: 700;
+    font-size: 0.8rem;
+    font-weight: 600;
     color: var(--muted);
   }
+  .ref-link {
+    color: var(--accent);
+    font-weight: 600;
+    text-decoration: none;
+  }
+  .ref-link:hover { text-decoration: underline; }
   .hidden { display: none !important; }
   .unit-pair {
     display: grid;
@@ -449,54 +412,62 @@ _CSS = """
     margin-bottom: 0.75rem;
   }
   .unit-arrow {
-    font-size: 1.3rem;
-    font-weight: 800;
+    font-size: 1.15rem;
+    font-weight: 700;
     color: var(--muted);
-    padding-bottom: 0.55rem;
+    padding-bottom: 0.5rem;
     text-align: center;
   }
   .ref-table {
     width: 100%;
     border-collapse: collapse;
-    font-size: 0.88rem;
-    margin-top: 0.5rem;
+    font-size: 0.85rem;
+    margin-top: 0.6rem;
   }
   .ref-table th, .ref-table td {
-    border: 1px solid #9ca3af;
-    padding: 0.35rem 0.5rem;
+    border-bottom: 1px solid var(--line);
+    padding: 0.4rem 0.55rem;
     text-align: left;
   }
-  .ref-table th { background: #f3f4f6; }
-  footer.site-ftr {
-    margin-top: 1.2rem;
-    padding: 0.8rem 0;
-    border-top: 2px solid var(--border);
-    font-size: 0.85rem;
+  .ref-table th {
+    background: var(--subtle);
+    font-size: 0.74rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
     color: var(--muted);
+  }
+  footer.site-ftr {
+    margin-top: 0.8rem;
+    padding: 0.65rem 0.2rem;
+    font-size: 0.8rem;
+    color: var(--muted);
+    text-align: center;
   }
   @media (max-width: 640px) {
     .jump-bar { position: static; }
   }
   @media (max-width: 560px) {
-    body { padding: 0.55rem; }
-    section.calc-card { padding: 0.8rem; }
+    section.calc-card { padding: 0.8rem 0.85rem; }
     .unit-pair { grid-template-columns: 1fr; }
     .unit-arrow { display: none; }
   }
   @media print {
-    body { background: #ffffff; max-width: 100%; padding: 0; color: #000000; }
+    body { background: #ffffff; padding: 0; color: #000000; }
+    .wrap { max-width: 100%; padding: 0; }
     .navlinks, .jump-bar, .timer-controls, .chip-row, .ref-bar { display: none !important; }
     section.calc-card {
       break-inside: avoid;
-      border: 2px solid #000000;
+      border: 1.5px solid #000000;
       box-shadow: none;
     }
     .safety-banner, .callout-danger {
-      border: 2px solid #000000;
+      border: 1.5px solid #000000;
       background: #ffffff;
     }
   }
 """
+)
 
 
 _ENGINE_JS = """(function (root) {
@@ -2307,8 +2278,8 @@ _UI_JS = """(function () {
 
 
 def _ref_link(href: str, label: str, *, secondary: bool = False) -> str:
-    cls = "btn small secondary" if secondary else "btn small"
-    return f'<a class="{cls}" href="{html.escape(href, quote=True)}">{html.escape(label)}</a>'
+    _ = secondary
+    return f'<a class="ref-link" href="{html.escape(href, quote=True)}">{html.escape(label)}</a>'
 
 
 def _build_reference_bars(indexed_doc_ids: set[str]) -> dict[str, str]:
@@ -2405,11 +2376,11 @@ def _build_reference_bars(indexed_doc_ids: set[str]) -> dict[str, str]:
     ]
 
     return {
-        "water": "".join(water_links),
-        "ors": "".join(ors_links),
-        "dosing": "".join(dosing_links),
-        "canning": "".join(canning_links),
-        "power": "".join(power_links),
+        "water": " &middot; ".join(water_links),
+        "ors": " &middot; ".join(ors_links),
+        "dosing": " &middot; ".join(dosing_links),
+        "canning": " &middot; ".join(canning_links),
+        "power": " &middot; ".join(power_links),
     }
 
 
@@ -2417,38 +2388,33 @@ def render_calculators_page(indexed_doc_ids: set[str] | None = None) -> str:
     """Render the standalone, zero-CDN offline emergency calculators page."""
     docs = set(indexed_doc_ids) if indexed_doc_ids is not None else set()
     refs = _build_reference_bars(docs)
+    site_hdr = render_site_header(
+        title="Emergency Calculators",
+        subtitle=(
+            "Offline water disinfection, oral rehydration, weight-based dosing, "
+            "pressure canning, battery runtime, and unit conversion."
+        ),
+        active="calc",
+        nav_label="Emergency portal navigation",
+    )
 
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Stormlamp Offline Emergency Calculators (:8081 Zero-CDN)</title>
+  <title>Emergency Calculators — Stormlamp</title>
   <style>{_CSS}</style>
 </head>
 <body>
-  <header class="site-hdr">
-    <h1>OFF-GRID EMERGENCY CALCULATORS</h1>
-    <div class="subtitle">
-      100% client-side, zero-CDN arithmetic helpers. Keeps working on your phone
-      even if LAN, WAN, and AI servers go offline after load.
-    </div>
-    <nav class="navlinks" aria-label="Emergency portal navigation">
-      <a href="/emergency">Emergency Search</a>
-      <a href="/emergency/maps">Offline Maps</a>
-      <a href="/emergency/binder">Printable Prep Cards</a>
-      <a href="/emergency/prep">Prep &amp; Supply Planner</a>
-      <a href="/emergency/manuals">All Manuals</a>
-      <a href="/kiwix/">Kiwix</a>
-    </nav>
-  </header>
+<div class="wrap">
+  {site_hdr}
 
   <main>
   <noscript>
     <div class="callout-danger" role="alert">
-      <strong>JAVASCRIPT REQUIRED FOR INTERACTIVE CALCULATORS:</strong>
-      These interactive emergency calculators require JavaScript to run in your browser.
-      Static zero-JS reference tables remain available in
+      <strong>JavaScript is required for interactive calculators.</strong>
+      Static reference tables remain available in
       <a href="/emergency/binder">Printable Prep Cards</a> and
       <a href="/emergency/manuals">All Emergency Manuals</a>.
     </div>
@@ -2456,10 +2422,9 @@ def render_calculators_page(indexed_doc_ids: set[str] | None = None) -> str:
 
   <div class="safety-banner" role="alert">
     <strong>LIFE-SAFETY VERIFICATION REQUIRED:</strong>
-    These calculators handle arithmetic deterministically, NOT clinical diagnosis.
-    Always verify drug names, indications, contraindications, and bottle concentrations
-    directly on the original scanned manual page before administering any medication or
-    preserving low-acid food.
+    These tools handle arithmetic only, not diagnosis. Always verify drug names,
+    contraindications, and bottle labels on the original manual page before giving
+    medication or canning low-acid food.
   </div>
 
   <nav class="jump-bar" aria-label="Calculator jump links">
@@ -2873,8 +2838,9 @@ def render_calculators_page(indexed_doc_ids: set[str] | None = None) -> str:
   </main>
 
   <footer class="site-ftr">
-    Stormlamp Offline Emergency Portal (:8081) &middot; Zero-CDN, Zero-LLM Static Utility.
+    Stormlamp Emergency Calculators &middot; Runs locally in your browser offline.
   </footer>
+</div>
 
   <script id="stormlamp-calc-engine">
 {_ENGINE_JS}

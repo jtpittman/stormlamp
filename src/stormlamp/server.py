@@ -84,6 +84,7 @@ from stormlamp.search import (
     expand_query_tokens,
     wrap_retrieved_evidence,
 )
+from stormlamp.ui_theme import BASE_THEME_CSS, render_site_header
 from stormlamp.web_agent import (
     MAX_CUSTOM_DOWNLOAD_BYTES,
     BrowseConcurrencyError,
@@ -699,6 +700,39 @@ def _markdown_snippet_to_safe_html(md: str) -> str:
     return "\n".join(out)
 
 
+_CATEGORY_LABELS: dict[str, str] = {
+    "obstetrics": "Obstetrics & Midwifery",
+    "pharmacology_peds": "Medical & Pediatrics",
+    "trauma_pcc": "Trauma & Field Care",
+    "water_food_safety": "Water & Food Safety",
+    "comms_power": "Comms, Power & Local",
+    "local_custom": "Household & Equipment",
+}
+
+_QUICK_SEARCH_TOPICS: tuple[tuple[str, str], ...] = (
+    ("Severe bleeding", "bleeding tourniquet"),
+    ("Choking", "choking"),
+    ("Burns", "burns"),
+    ("Water bleach", "bleach water disinfection"),
+    ("Oral rehydration", "WHO oral rehydration"),
+    ("Pediatric dosing", "amoxicillin mg/kg"),
+    ("Pressure canning", "USDA pressure canning altitude PSI"),
+    ("Childbirth", "deliver a baby shoulder dystocia"),
+)
+
+
+def _format_category_label(raw: str) -> str:
+    return _CATEGORY_LABELS.get(raw, raw.replace("_", " ").title())
+
+
+def _format_trust_label(raw: str) -> str:
+    if raw == "user_local":
+        return "Household manual"
+    if raw == "curated_clinical":
+        return "Reference manual"
+    return raw.replace("_", " ").capitalize()
+
+
 def _render_emergency_portal_html(
     *,
     query: str,
@@ -707,71 +741,112 @@ def _render_emergency_portal_html(
     tier1_hits: list[SearchHit],
     zim_hits: list[ZimHit],
     stats: dict[str, int],
+    show_ai_chat: bool = True,
 ) -> str:
     escaped_q = html.escape(query)
+    has_query = bool(query.strip())
     default_cards = [c for c in cards if c.default_selected] or cards
-    active_cards = matched_cards if query.strip() and matched_cards else default_cards
+    active_cards = matched_cards if has_query and matched_cards else default_cards
 
-    cards_html: list[str] = []
-    for c in active_cards:
+    def _render_card_article(c: GoldenMinuteCard) -> str:
         first_html = (
-            f'<div class="first-act"><strong>FIRST:</strong> {html.escape(c.first_action)}</div>'
+            f'<div class="first-act"><strong>First:</strong> {html.escape(c.first_action)}</div>'
             if c.first_action
             else ""
         )
         never_items = "".join(f"<li>{html.escape(n)}</li>" for n in c.never_do)
         step_items = "".join(f"<li>{html.escape(s)}</li>" for s in c.steps)
-        cards_html.append(
-            f"""
-            <article class="card" id="{html.escape(c.id)}">
-              <div class="badge">TIER 0 PREP CARD &bull; {html.escape(c.code or c.urgency.upper())}</div>
-              <h3>{html.escape(c.title)}</h3>
-              <p>{html.escape(c.summary)}</p>
-              {first_html}
-              <ol>{step_items}</ol>
-              <div class="never"><strong>DO NOT:</strong><ul>{never_items}</ul></div>
-            </article>
-            """
+        code_txt = html.escape(c.code or c.urgency.upper())
+        return (
+            f'<article class="emerg-card" id="{html.escape(c.id)}">\n'
+            f'  <div class="card-head">\n'
+            f'    <span class="code-pill">{code_txt}</span>\n'
+            f"    <h3>{html.escape(c.title)}</h3>\n"
+            f"  </div>\n"
+            f'  <p class="card-summary">{html.escape(c.summary)}</p>\n'
+            f"  {first_html}\n"
+            f'  <ol class="card-steps">{step_items}</ol>\n'
+            f'  <div class="never"><strong>Do not:</strong><ul>{never_items}</ul></div>\n'
+            f"</article>"
         )
 
+    cards_html = [_render_card_article(c) for c in active_cards]
+
+    card_jump_pills = "".join(
+        f'<a class="jump-pill" href="#{html.escape(c.id)}">'
+        f'<span class="jp-code">{html.escape(c.code or "")}</span>'
+        f"{html.escape(c.title.split(':')[0].split('(')[0].strip())}</a>"
+        for c in active_cards
+    )
+
+    topic_chips = "".join(
+        f'<a class="topic-chip" href="/emergency/search?q={urllib.parse.quote_plus(q_val)}">'
+        f"{html.escape(lbl)}</a>"
+        for lbl, q_val in _QUICK_SEARCH_TOPICS
+    )
+
     results_html = ""
-    if query.strip():
-        hit_blocks: list[str] = []
-        for h in tier1_hits:
-            reader_href = f"/emergency/reader/{urllib.parse.quote(h.doc_id)}/{h.page_start}"
-            img_tag = (
-                f'<div class="diagram"><a href="{html.escape(reader_href)}">'
-                f'<img src="{html.escape(h.diagram_url)}" '
-                f'alt="{html.escape(h.citation)} page diagram" loading="lazy">'
-                f"</a></div>"
-                if h.diagram_url
-                else ""
+    matched_cards_section = ""
+    if has_query:
+        if matched_cards:
+            matched_cards_section = (
+                '<section class="section-blk">\n'
+                '  <div class="section-hdr">\n'
+                f"    <h2>Matching Quick Cards ({len(matched_cards)})</h2>\n"
+                '    <a class="section-link" href="/emergency/binder">All printable cards &rarr;</a>\n'
+                "  </div>\n"
+                f"  {''.join(_render_card_article(c) for c in matched_cards)}\n"
+                "</section>"
             )
+
+        hit_blocks: list[str] = []
+        for idx, h in enumerate(tier1_hits):
+            reader_href = f"/emergency/reader/{urllib.parse.quote(h.doc_id)}/{h.page_start}"
+            img_tag = ""
+            if h.diagram_url:
+                scan_inner = (
+                    f'<div class="diagram"><a href="{html.escape(reader_href)}">'
+                    f'<img src="{html.escape(h.diagram_url)}" '
+                    f'alt="{html.escape(h.citation)} page diagram" loading="lazy">'
+                    f"</a></div>"
+                )
+                if idx < 2:
+                    img_tag = scan_inner
+                else:
+                    img_tag = (
+                        '<details class="scan-toggle">'
+                        f"<summary>Show scanned page {h.page_start}</summary>"
+                        f"{scan_inner}</details>"
+                    )
             reader_link = (
-                f'<a class="btn" href="{html.escape(reader_href)}">'
-                f"Open Exact Page {h.page_start}</a>"
+                f'<a class="btn primary" href="{html.escape(reader_href)}">'
+                f"Open Page {h.page_start}</a>"
             )
             pdf_link = (
-                f'<a class="btn secondary" href="{html.escape(h.pdf_url)}">'
-                f"Full PDF {html.escape(h.citation)}</a>"
+                f'<a class="btn" href="{html.escape(h.pdf_url)}">Full PDF</a>'
                 if h.pdf_url
                 else ""
             )
             diag_link = (
-                f'<a class="btn secondary" href="{html.escape(h.diagram_url)}">200-DPI Scan</a>'
+                f'<a class="btn" href="{html.escape(h.diagram_url)}">Page Scan</a>'
                 if h.diagram_url
                 else ""
             )
             sec_txt = html.escape(h.section_heading)
-            trust_txt = html.escape(h.trust_level)
+            trust_label = html.escape(_format_trust_label(h.trust_level))
+            trust_cls = "pill-tag accent" if h.trust_level == "user_local" else "pill-tag"
+            meta_sec = f"<span>{sec_txt}</span>" if h.section_heading else ""
             hit_blocks.append(
                 f"""
                 <article class="hit">
                   <div class="hit-head">
-                    <strong>{html.escape(h.title)}</strong>
+                    <h3>{html.escape(h.title)}</h3>
                     <span class="cite">{html.escape(h.citation)}</span>
                   </div>
-                  <div class="meta">Section: {sec_txt} &bull; Trust: {trust_txt}</div>
+                  <div class="meta">
+                    <span class="{trust_cls}">{trust_label}</span>
+                    {meta_sec}
+                  </div>
                   <div class="md-body">{_markdown_snippet_to_safe_html(h.content_markdown)}</div>
                   <div class="actions">{reader_link} {pdf_link} {diag_link}</div>
                   {img_tag}
@@ -784,22 +859,72 @@ def _render_emergency_portal_html(
                 f"""
                 <article class="hit zim">
                   <div class="hit-head">
-                    <strong>[ZIM: {html.escape(zh.zim_id)}] {html.escape(zh.title)}</strong>
+                    <h3>{html.escape(zh.title)}</h3>
+                    <span class="pill-tag">Kiwix &middot; {html.escape(zh.zim_id)}</span>
                   </div>
-                  <p>{html.escape(zh.snippet)}</p>
+                  <p class="zim-snippet">{html.escape(zh.snippet)}</p>
                   <div class="actions">
-                    <a class="btn secondary" href="{kurl}">Open Full Illustrated Kiwix Article</a>
+                    <a class="btn" href="{kurl}">Open Illustrated Article</a>
                   </div>
                 </article>
                 """
             )
         if not hit_blocks:
             hit_blocks.append(
-                "<p class='empty'>No indexed manual chunks matched. "
-                "Check Tier 0 cards below or browse /kiwix/.</p>"
+                '<div class="panel empty-msg">No indexed manual passages matched '
+                f"&ldquo;{escaped_q}&rdquo;. Try shorter keywords, check the quick cards below, "
+                'or browse <a href="/emergency/manuals">all manuals</a> and '
+                '<a href="/kiwix/">Kiwix</a>.</div>'
             )
+
+        counts_parts: list[str] = []
+        if tier1_hits:
+            counts_parts.append(f"{len(tier1_hits)} manual {'page' if len(tier1_hits) == 1 else 'pages'}")
+        if zim_hits:
+            counts_parts.append(f"{len(zim_hits)} Kiwix {'article' if len(zim_hits) == 1 else 'articles'}")
+        counts_txt = " &middot; ".join(counts_parts) if counts_parts else "No manual matches"
         results_html = (
-            f"<section><h2>Search Results for &ldquo;{escaped_q}&rdquo;</h2>{''.join(hit_blocks)}</section>"
+            f"{matched_cards_section}\n"
+            '<section class="section-blk">\n'
+            '  <div class="section-hdr">\n'
+            f"    <h2>Manual &amp; Encyclopedia Results for &ldquo;{escaped_q}&rdquo;</h2>\n"
+            f'    <span class="res-meta">{counts_txt} &middot; '
+            '<a class="section-link" href="/emergency">Clear search</a></span>\n'
+            "  </div>\n"
+            f"  {''.join(hit_blocks)}\n"
+            "</section>"
+        )
+
+    doc_cnt = stats["documents"]
+    page_cnt = stats["pages"]
+    subtitle = (
+        f"Offline medical manuals, quick-reference cards, and household guides "
+        f"({doc_cnt} manuals, {page_cnt:,} pages). Works without internet or AI."
+    )
+    site_hdr = render_site_header(
+        title="Stormlamp Emergency Library",
+        subtitle=subtitle,
+        active="emergency",
+        show_ai_chat=show_ai_chat,
+    )
+
+    cards_section = ""
+    if not has_query or not matched_cards:
+        cards_heading = (
+            "Quick Emergency Cards"
+            if not has_query
+            else "Core Quick Emergency Cards"
+        )
+        cards_section = (
+            '<section class="section-blk">\n'
+            '  <div class="section-hdr">\n'
+            f"    <h2>{cards_heading}</h2>\n"
+            f'    <a class="section-link" href="/emergency/binder">'
+            f"Customize &amp; print all {len(cards)} cards &rarr;</a>\n"
+            "  </div>\n"
+            f'  <nav class="jump-strip" aria-label="Jump to quick card">{card_jump_pills}</nav>\n'
+            f"  {''.join(cards_html)}\n"
+            "</section>"
         )
 
     return f"""<!DOCTYPE html>
@@ -807,91 +932,299 @@ def _render_emergency_portal_html(
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Stormlamp Emergency Library (:8081 Zero-TLS Fallback)</title>
+  <title>Stormlamp Emergency Library</title>
   <style>
-    body {{
-      font-family: system-ui, -apple-system, sans-serif;
-      margin: 0 auto; max-width: 980px; padding: 1rem; color: #111827; line-height: 1.45;
-    }}
-    header {{ border-bottom: 4px solid #991b1b; padding-bottom: 0.8rem; margin-bottom: 1rem; }}
-    h1 {{ margin: 0 0 0.3rem 0; color: #991b1b; font-size: 1.45rem; }}
-    form.search {{ display: flex; gap: 0.5rem; margin: 0.9rem 0; flex-wrap: wrap; }}
-    input[type=search] {{
-      flex: 1 1 260px; padding: 0.65rem; font-size: 1rem;
-      border: 2px solid #374151; border-radius: 6px;
-    }}
-    button {{
-      padding: 0.65rem 1.1rem; font-size: 1rem; font-weight: 700;
-      background: #991b1b; color: #fff; border: 0; border-radius: 6px; cursor: pointer;
-    }}
-    .navlinks {{ display: flex; gap: 0.75rem; flex-wrap: wrap; font-size: 0.92rem; }}
-    .card, .hit {{
-      border: 2px solid #d1d5db; border-radius: 8px;
-      padding: 0.95rem; margin-bottom: 1rem; background: #fff;
-    }}
-    .first-act {{
-      border: 2px solid #111827; border-radius: 5px;
-      padding: 0.45rem 0.7rem; margin: 0.45rem 0; background: #f9fafb;
-    }}
-    .never {{
-      background: #fef2f2; border-left: 5px solid #991b1b;
-      padding: 0.5rem 0.8rem; margin: 0.5rem 0;
-    }}
-    .never strong {{ color: #991b1b; }}
-    .badge {{ font-size: 0.75rem; font-weight: 700; color: #991b1b; letter-spacing: 0.04em; }}
-    .cite {{
-      background: #eff6ff; color: #1e3a8a; font-family: monospace;
-      padding: 0.15rem 0.4rem; border-radius: 4px;
-    }}
-    .hit-head {{ display: flex; justify-content: space-between; gap: 0.5rem; flex-wrap: wrap; }}
-    .meta {{ color: #4b5563; font-size: 0.85rem; margin: 0.25rem 0 0.5rem 0; }}
-    .actions {{ display: flex; gap: 0.5rem; margin-top: 0.6rem; flex-wrap: wrap; }}
-    .btn {{
-      display: inline-block; padding: 0.4rem 0.75rem; background: #1e3a8a; color: #fff;
-      text-decoration: none; border-radius: 5px; font-size: 0.88rem; font-weight: 600;
-    }}
-    .btn.secondary {{ background: #374151; }}
-    .diagram img {{
-      max-width: 100%; height: auto; border: 1px solid #9ca3af;
-      border-radius: 4px; margin-top: 0.65rem;
-    }}
-    table {{ width: 100%; border-collapse: collapse; margin: 0.5rem 0; font-size: 0.9rem; }}
-    th, td {{ border: 1px solid #9ca3af; padding: 0.35rem 0.5rem; text-align: left; }}
-    th {{ background: #f3f4f6; }}
+{BASE_THEME_CSS}
+  .search-panel {{
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 0.9rem 1.1rem;
+    margin-bottom: 1rem;
+  }}
+  form.search {{
+    display: flex;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+  }}
+  input[type=search] {{
+    flex: 1 1 260px;
+    min-height: 42px;
+    padding: 0.55rem 0.75rem;
+    font-size: 0.98rem;
+    color: var(--ink);
+    background: var(--card);
+    border: 1px solid var(--line-strong);
+    border-radius: 7px;
+  }}
+  input[type=search]:focus {{
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px rgba(29, 53, 87, 0.14);
+  }}
+  .search-btn {{
+    min-height: 42px;
+    padding: 0.5rem 1.15rem;
+    font-size: 0.94rem;
+  }}
+  .topic-row {{
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+    flex-wrap: wrap;
+    margin-top: 0.6rem;
+    font-size: 0.8rem;
+  }}
+  .topic-lbl {{
+    color: var(--muted);
+    font-weight: 600;
+    margin-right: 0.15rem;
+  }}
+  .topic-chip {{
+    color: var(--muted);
+    background: var(--subtle);
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    padding: 0.16rem 0.6rem;
+    text-decoration: none;
+    font-weight: 500;
+  }}
+  .topic-chip:hover {{
+    color: var(--accent);
+    border-color: var(--accent);
+    background: var(--accent-soft);
+  }}
+
+  .section-blk {{ margin-bottom: 1.25rem; }}
+  .section-hdr {{
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 0.45rem 0.8rem;
+    margin: 0 0 0.65rem 0;
+  }}
+  .section-hdr h2 {{
+    margin: 0;
+    font-size: 1.05rem;
+    font-weight: 700;
+    color: var(--ink);
+  }}
+  .section-link {{
+    font-size: 0.84rem;
+    font-weight: 600;
+    color: var(--accent);
+    text-decoration: none;
+  }}
+  .section-link:hover {{ text-decoration: underline; }}
+  .res-meta {{ font-size: 0.83rem; color: var(--muted); }}
+
+  .jump-strip {{
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    margin-bottom: 0.8rem;
+  }}
+  .jump-pill {{
+    display: inline-flex;
+    align-items: center;
+    gap: 0.32rem;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    padding: 0.28rem 0.6rem;
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: var(--ink);
+    text-decoration: none;
+  }}
+  .jump-pill:hover {{
+    border-color: var(--accent);
+    color: var(--accent);
+    background: var(--accent-soft);
+  }}
+  .jp-code {{
+    font-size: 0.72rem;
+    font-weight: 700;
+    color: var(--brand);
+    background: var(--danger-bg);
+    padding: 0.05rem 0.32rem;
+    border-radius: 4px;
+  }}
+
+  .emerg-card, .hit {{
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 0.95rem 1.1rem;
+    margin-bottom: 0.8rem;
+    scroll-margin-top: 1rem;
+  }}
+  .card-head {{
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    flex-wrap: wrap;
+    margin-bottom: 0.3rem;
+  }}
+  .code-pill {{
+    font-size: 0.74rem;
+    font-weight: 800;
+    letter-spacing: 0.03em;
+    background: var(--ink);
+    color: #ffffff;
+    padding: 0.14rem 0.48rem;
+    border-radius: 5px;
+    flex-shrink: 0;
+  }}
+  .emerg-card h3, .hit h3 {{
+    margin: 0;
+    font-size: 1.02rem;
+    font-weight: 700;
+    color: var(--ink);
+    line-height: 1.25;
+  }}
+  .card-summary {{
+    margin: 0.15rem 0 0.6rem 0;
+    font-size: 0.88rem;
+    color: var(--muted);
+  }}
+  .first-act {{
+    background: var(--accent-soft);
+    border: 1px solid #cbd9ec;
+    border-left: 3px solid var(--accent);
+    border-radius: 7px;
+    padding: 0.5rem 0.75rem;
+    margin: 0.45rem 0 0.65rem 0;
+    font-size: 0.9rem;
+    color: var(--ink);
+  }}
+  .first-act strong {{ color: var(--accent); }}
+  .card-steps {{
+    margin: 0.35rem 0 0.65rem 0;
+    padding-left: 1.35rem;
+    font-size: 0.9rem;
+  }}
+  .card-steps li {{ margin-bottom: 0.3rem; }}
+  .never {{
+    background: var(--danger-bg);
+    border: 1px solid #fecaca;
+    border-left: 3px solid var(--danger-line);
+    border-radius: 7px;
+    padding: 0.5rem 0.75rem;
+    margin-top: 0.5rem;
+    font-size: 0.86rem;
+    color: var(--danger-ink);
+  }}
+  .never strong {{ color: var(--brand); }}
+  .never ul {{ margin: 0.25rem 0 0 0; padding-left: 1.2rem; }}
+  .never li {{ margin-bottom: 0.15rem; }}
+
+  .hit-head {{
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+  }}
+  .cite {{
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 0.78rem;
+    background: var(--accent-soft);
+    color: var(--accent);
+    padding: 0.14rem 0.45rem;
+    border-radius: 5px;
+    white-space: nowrap;
+  }}
+  .meta {{
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+    color: var(--muted);
+    font-size: 0.82rem;
+    margin: 0.35rem 0 0.6rem 0;
+  }}
+  .md-body {{
+    font-size: 0.88rem;
+    color: var(--ink);
+    overflow-x: auto;
+  }}
+  .md-body p {{ margin: 0.35rem 0; }}
+  .md-body h4 {{ margin: 0.6rem 0 0.25rem; font-size: 0.92rem; color: var(--ink); }}
+  .md-body table {{
+    width: 100%;
+    border-collapse: collapse;
+    margin: 0.5rem 0;
+    font-size: 0.84rem;
+  }}
+  .md-body th, .md-body td {{
+    border: 1px solid var(--line);
+    padding: 0.35rem 0.5rem;
+    text-align: left;
+  }}
+  .md-body th {{ background: var(--subtle); font-weight: 700; }}
+  .zim-snippet {{ margin: 0.4rem 0 0.6rem; font-size: 0.88rem; color: var(--muted); }}
+  .actions {{
+    display: flex;
+    gap: 0.45rem;
+    margin-top: 0.7rem;
+    flex-wrap: wrap;
+  }}
+  .diagram {{
+    margin-top: 0.75rem;
+    padding: 0.5rem;
+    background: var(--subtle);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    text-align: center;
+  }}
+  .diagram img {{
+    max-width: 100%;
+    max-height: 460px;
+    width: auto;
+    height: auto;
+    border-radius: 4px;
+    background: #ffffff;
+  }}
+  details.scan-toggle {{
+    margin-top: 0.65rem;
+    border-top: 1px solid var(--line);
+    padding-top: 0.55rem;
+  }}
+  details.scan-toggle summary {{
+    cursor: pointer;
+    font-size: 0.84rem;
+    font-weight: 600;
+    color: var(--accent);
+  }}
+  .empty-msg {{ font-size: 0.9rem; color: var(--muted); }}
+  .empty-msg a {{ color: var(--accent); font-weight: 600; }}
+
+  @media (max-width: 640px) {{
+    .search-panel, .emerg-card, .hit {{ padding: 0.8rem 0.85rem; }}
+    .search-btn {{ width: 100%; }}
+  }}
   </style>
 </head>
 <body>
-  <header>
-    <h1>OFF-GRID EMERGENCY MEDICAL &amp; SURVIVAL LIBRARY</h1>
-    <div>
-      Non-AI static &amp; hybrid index active ({stats["documents"]} PDFs,
-      {stats["pages"]} rendered pages, {stats["chunks"]} chunks). Works when GPU LLM is off.
-    </div>
+<div class="wrap">
+  {site_hdr}
+  <section class="search-panel" aria-label="Search offline library">
     <form class="search" action="/emergency/search" method="get">
       <input type="search" name="q" value="{escaped_q}"
-        placeholder="e.g. deliver a baby, shoulder dystocia, amoxicillin mg/kg, canning PSI..."
+        placeholder="Search manuals: bleeding, choking, amoxicillin mg/kg, canning PSI, generator..."
         aria-label="Search manuals">
-      <button type="submit">Search Manuals</button>
+      <button type="submit" class="btn primary search-btn">Search Library</button>
     </form>
-    <nav class="navlinks">
-      <a href="/"><strong>Off-Grid AI Assistant (Grounded Chat)</strong></a>
-      <a href="/emergency/maps"><strong>Offline Maps (/maps)</strong></a>
-      <a href="/emergency/binder"><strong>Printable Prep Cards ({len(cards)} Modular)</strong></a>
-      <a href="/emergency/calc"><strong>Emergency Calculators</strong></a>
-      <a href="/emergency/prep"><strong>Prep &amp; Supply Planner</strong></a>
-      <a href="/emergency/manuals">All Indexed Manuals ({stats["documents"]})</a>
-      <a href="/emergency/upload">Add / Upload Manuals</a>
-      <a href="/kiwix/">Kiwix ZIM Encyclopedia (/kiwix/)</a>
-    </nav>
-  </header>
-  {results_html}
-  <section>
-    <h2>
-      Tier 0: Immediate 0-Watt Prep Cards
-      (<a href="/emergency/binder">Customize &amp; Print All {len(cards)} &rarr;</a>)
-    </h2>
-    {"".join(cards_html)}
+    <div class="topic-row">
+      <span class="topic-lbl">Common lookups:</span>
+      {topic_chips}
+    </div>
   </section>
+  {results_html}
+  {cards_section}
+</div>
 </body>
 </html>"""
 
@@ -3152,6 +3485,7 @@ def create_app(
             tier1_hits=[],
             zim_hits=[],
             stats=searcher.stats(),
+            show_ai_chat=cfg.llm_mode != "none",
         )
         return HTMLResponse(content=html_doc)
 
@@ -3168,79 +3502,249 @@ def create_app(
             tier1_hits=tier1,
             zim_hits=zims,
             stats=searcher.stats(),
+            show_ai_chat=cfg.llm_mode != "none",
         )
         return HTMLResponse(content=html_doc)
 
     @app.get("/emergency/manuals", response_class=HTMLResponse, include_in_schema=False)
     def emergency_manuals_catalog() -> HTMLResponse:
         docs = searcher.list_documents()
-        rows_html: list[str] = []
-        for d in docs:
-            badge = (
-                "<strong>[Custom Operator Doc]</strong> "
-                if d["pack_id"] == "local_custom_pdfs"
-                else ""
-            )
+        custom_docs = [d for d in docs if d["pack_id"] == "local_custom_pdfs"]
+        ref_docs = [d for d in docs if d["pack_id"] != "local_custom_pdfs"]
+
+        def _render_doc_row(d: dict[str, Any], *, is_custom: bool) -> str:
             title_esc = html.escape(str(d["title"]))
             did_str = str(d["doc_id"])
             did_esc = html.escape(did_str)
-            cat_esc = html.escape(str(d["category"]))
+            cat_label = (
+                "Household"
+                if is_custom
+                else _format_category_label(str(d["category"]))
+            )
+            cat_esc = html.escape(cat_label)
             url_esc = html.escape(str(d["url"]))
             reader1_esc = html.escape(f"/emergency/reader/{urllib.parse.quote(did_str)}/1")
-            pages_txt = f"{d['page_count']} {'sections' if d['parser_backend'] == 'markdown' else 'pages'}"
-            rows_html.append(
-                f"<tr><td>{badge}<a href=\"{reader1_esc}\"><strong>{title_esc}</strong></a> "
-                f"(<a href=\"{url_esc}\" target=\"_blank\" rel=\"noopener\">Full PDF</a>)"
-                f"<br><small><code>{did_esc}</code></small></td>"
-                f"<td>{cat_esc}</td><td>{pages_txt}</td></tr>"
+            cnt = int(d["page_count"])
+            if d["parser_backend"] == "markdown":
+                unit_lbl = "section" if cnt == 1 else "sections"
+            else:
+                unit_lbl = "page" if cnt == 1 else "pages"
+            pages_txt = f"{cnt} {unit_lbl}"
+            pdf_link = (
+                f'<a class="row-pdf" href="{url_esc}" target="_blank" rel="noopener">PDF</a>'
+                if d.get("url")
+                else ""
             )
+            return (
+                '<div class="doc-row">\n'
+                '  <div class="doc-main">\n'
+                f'    <a class="doc-title" href="{reader1_esc}">{title_esc}</a>\n'
+                f'    <div class="doc-id">{did_esc}</div>\n'
+                "  </div>\n"
+                '  <div class="doc-meta">\n'
+                f'    <span class="pill-tag{" accent" if is_custom else ""}">{cat_esc}</span>\n'
+                f'    <span class="doc-len">{pages_txt}</span>\n'
+                '    <span class="doc-acts">'
+                f'<a class="row-read" href="{reader1_esc}">Read</a>{pdf_link}'
+                "</span>\n"
+                "  </div>\n"
+                "</div>"
+            )
+
+        sections_html: list[str] = []
+        if custom_docs:
+            custom_rows = "\n".join(_render_doc_row(d, is_custom=True) for d in custom_docs)
+            sections_html.append(
+                '<section class="panel list-panel" id="household">\n'
+                '  <div class="tbl-hdr">\n'
+                f"    <h2>Household &amp; Equipment Manuals ({len(custom_docs)})</h2>\n"
+                '    <span class="tbl-sub">Private guides stored on this device</span>\n'
+                "  </div>\n"
+                f'  <div class="doc-list">{custom_rows}</div>\n'
+                "</section>"
+            )
+
+        if ref_docs:
+            ref_rows = "\n".join(_render_doc_row(d, is_custom=False) for d in ref_docs)
+            sections_html.append(
+                '<section class="panel list-panel" id="reference">\n'
+                '  <div class="tbl-hdr">\n'
+                f"    <h2>Reference Library Manuals ({len(ref_docs)})</h2>\n"
+                '    <span class="tbl-sub">Medical, trauma, water, food &amp; field references</span>\n'
+                "  </div>\n"
+                f'  <div class="doc-list">{ref_rows}</div>\n'
+                "</section>"
+            )
+
+        if not sections_html:
+            sections_html.append(
+                '<section class="panel">'
+                "<p>No manuals are indexed yet. Use "
+                '<a href="/emergency/upload">Add Manuals</a> or run '
+                "<code>./stormlamp ingest</code>.</p></section>"
+            )
+
+        jump_bar = ""
+        if custom_docs and ref_docs:
+            jump_bar = (
+                '<div class="cat-jump">'
+                f'<a class="jump-link" href="#household">Household Manuals ({len(custom_docs)})</a>'
+                f'<a class="jump-link" href="#reference">Reference Library ({len(ref_docs)})</a>'
+                "</div>"
+            )
+
+        site_hdr = render_site_header(
+            title="Offline Manuals & Guides",
+            subtitle=(
+                f"{len(docs)} indexed manuals and household guides. "
+                "Select any title to read page by page."
+            ),
+            active="manuals",
+            right_html='<a class="btn primary" href="/emergency/upload">Add Manual</a>',
+            show_ai_chat=cfg.llm_mode != "none",
+        )
+
         body = f"""<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>All Indexed Manuals — Stormlamp</title>
+  <title>Offline Manuals &amp; Guides — Stormlamp</title>
   <style>
-    body {{
-      font-family: system-ui, sans-serif; max-width: 980px; margin: 0 auto; padding: 1rem; color: #111827;
-    }}
-    header {{ border-bottom: 4px solid #991b1b; padding-bottom: 0.8rem; margin-bottom: 1rem; }}
-    h1 {{ margin: 0 0 0.35rem 0; color: #991b1b; font-size: 1.45rem; }}
-    .navlinks {{ display: flex; gap: 0.8rem; flex-wrap: wrap; margin-top: 0.6rem; }}
-    table {{ width: 100%; border-collapse: collapse; margin-top: 1rem; }}
-    th, td {{ border: 1px solid #d1d5db; padding: 0.55rem; text-align: left; vertical-align: top; }}
-    th {{ background: #f3f4f6; }}
-    .hint {{
-      background: #f9fafb; border: 1px solid #d1d5db; border-radius: 6px;
-      padding: 0.8rem; margin: 0.8rem 0; font-size: 0.92rem;
-    }}
-    code {{ background: #eff6ff; padding: 0.1rem 0.35rem; border-radius: 4px; }}
+{BASE_THEME_CSS}
+  .cat-jump {{
+    display: flex;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+    margin-bottom: 0.85rem;
+  }}
+  .jump-link {{
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    padding: 0.35rem 0.7rem;
+    font-size: 0.84rem;
+    font-weight: 600;
+    color: var(--ink);
+    text-decoration: none;
+  }}
+  .jump-link:hover {{
+    border-color: var(--accent);
+    color: var(--accent);
+    background: var(--accent-soft);
+  }}
+  .list-panel {{ padding: 0.9rem 1.1rem 0.35rem; }}
+  .tbl-hdr {{
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 0.35rem 0.75rem;
+    padding-bottom: 0.6rem;
+    border-bottom: 1px solid var(--line);
+  }}
+  .tbl-hdr h2 {{ margin: 0; font-size: 1rem; font-weight: 700; color: var(--ink); }}
+  .tbl-sub {{ font-size: 0.8rem; color: var(--muted); }}
+  .doc-row {{
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.5rem 1rem;
+    padding: 0.65rem 0;
+    border-bottom: 1px solid var(--line);
+  }}
+  .doc-row:last-child {{ border-bottom: 0; }}
+  .doc-main {{ min-width: 0; flex: 1 1 auto; }}
+  .doc-title {{
+    color: var(--ink);
+    font-weight: 600;
+    font-size: 0.92rem;
+    text-decoration: none;
+    line-height: 1.3;
+  }}
+  .doc-title:hover {{ color: var(--accent); text-decoration: underline; }}
+  .doc-id {{
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 0.73rem;
+    color: var(--muted);
+    margin-top: 0.12rem;
+    overflow-wrap: anywhere;
+  }}
+  .doc-meta {{
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-shrink: 0;
+  }}
+  .doc-len {{
+    font-size: 0.8rem;
+    color: var(--muted);
+    min-width: 64px;
+    text-align: right;
+    white-space: nowrap;
+  }}
+  .doc-acts {{
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    white-space: nowrap;
+  }}
+  .row-read, .row-pdf {{
+    display: inline-block;
+    padding: 0.22rem 0.55rem;
+    border-radius: 6px;
+    font-size: 0.78rem;
+    font-weight: 600;
+    text-decoration: none;
+  }}
+  .row-read {{
+    background: var(--accent-soft);
+    color: var(--accent);
+  }}
+  .row-read:hover {{ background: var(--accent); color: #ffffff; }}
+  .row-pdf {{
+    color: var(--muted);
+    border: 1px solid var(--line);
+  }}
+  .row-pdf:hover {{ border-color: var(--accent); color: var(--accent); }}
+  details.cli-tip {{
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 0.7rem 1rem;
+    font-size: 0.85rem;
+    color: var(--muted);
+  }}
+  details.cli-tip summary {{
+    cursor: pointer;
+    font-weight: 600;
+    color: var(--ink);
+  }}
+  details.cli-tip p {{ margin: 0.45rem 0 0; }}
+  details.cli-tip a {{ color: var(--accent); font-weight: 600; text-decoration: none; }}
+  details.cli-tip a:hover {{ text-decoration: underline; }}
+  @media (max-width: 640px) {{
+    .list-panel {{ padding: 0.8rem 0.85rem 0.3rem; }}
+    .doc-row {{ flex-direction: column; align-items: flex-start; gap: 0.45rem; }}
+    .doc-meta {{ width: 100%; flex-wrap: wrap; justify-content: space-between; }}
+    .doc-len {{ min-width: 0; text-align: left; }}
+  }}
   </style>
 </head>
 <body>
-  <header>
-    <h1>INDEXED MANUALS &amp; OPERATOR GUIDES ({len(docs)})</h1>
-    <div class="navlinks">
-      <a href="/"><strong>Off-Grid AI Assistant</strong></a>
-      <a href="/emergency/maps"><strong>Offline Maps (/maps)</strong></a>
-      <a href="/emergency/binder"><strong>Printable Prep Cards</strong></a>
-      <a href="/emergency/calc"><strong>Emergency Calculators</strong></a>
-      <a href="/emergency/prep"><strong>Prep &amp; Supply Planner</strong></a>
-      <a href="/emergency">Emergency Search</a>
-      <a href="/emergency/upload"><strong>Upload PDF / Markdown</strong></a>
-      <a href="/kiwix/">Kiwix ZIMs (/kiwix/)</a>
-    </div>
-  </header>
-  <div class="hint">
-    <strong>Add your own manuals anytime:</strong> Use
-    <a href="/emergency/upload"><strong>Browser Drag-and-Drop Upload</strong></a>,
-    drop files into <code>$CORPUS_ROOT/pdfs/local_custom_pdfs/</code>, or run
-    <code>./stormlamp add-doc &lt;url-or-file&gt;</code>.
-  </div>
-  <table>
-    <thead><tr><th>Manual / Guide</th><th>Category</th><th>Length</th></tr></thead>
-    <tbody>{"".join(rows_html)}</tbody>
-  </table>
+<div class="wrap">
+  {site_hdr}
+  {jump_bar}
+  {"".join(sections_html)}
+  <details class="cli-tip">
+    <summary>Adding manuals from the command line</summary>
+    <p>
+      Upload directly in the browser on <a href="/emergency/upload">Add Manuals</a>, drop files
+      into <code>$CORPUS_ROOT/pdfs/local_custom_pdfs/</code>, or run
+      <code>./stormlamp add-doc &lt;url-or-file&gt;</code>.
+    </p>
+  </details>
+</div>
 </body>
 </html>"""
         return HTMLResponse(content=body)
@@ -3341,18 +3845,18 @@ def create_app(
         )
         q_doc = urllib.parse.quote(doc_id)
         prev_btn = (
-            f'<a class="btn" href="/emergency/reader/{q_doc}/{page_num - 1}">&larr; Prev Page</a>'
+            f'<a class="btn" href="/emergency/reader/{q_doc}/{page_num - 1}">&larr; Prev</a>'
             if page_num > 1
-            else '<span class="btn disabled">&larr; Prev Page</span>'
+            else '<span class="btn disabled">&larr; Prev</span>'
         )
         next_btn = (
-            f'<a class="btn" href="/emergency/reader/{q_doc}/{page_num + 1}">Next Page &rarr;</a>'
+            f'<a class="btn primary" href="/emergency/reader/{q_doc}/{page_num + 1}">Next &rarr;</a>'
             if page_num < total_pages
-            else '<span class="btn disabled">Next Page &rarr;</span>'
+            else '<span class="btn disabled">Next &rarr;</span>'
         )
         pdf_btn = (
-            f'<a class="btn secondary" href="{html.escape(rec.pdf_url)}" target="_blank" rel="noopener">'
-            f"Full PDF #page={page_num}</a>"
+            f'<a class="btn" href="{html.escape(rec.pdf_url)}" target="_blank" rel="noopener">'
+            f"Open PDF (p. {page_num})</a>"
             if rec.pdf_url
             else ""
         )
@@ -3366,6 +3870,12 @@ def create_app(
         )
         text_open_attr = " open" if not rec.diagram_url or rec.has_table else ""
         extracted_html = _markdown_snippet_to_safe_html(rec.markdown_text)
+        site_hdr = render_site_header(
+            title=rec.title,
+            subtitle=f"Original manual reader ({rec.citation})",
+            active="manuals",
+            show_ai_chat=cfg.llm_mode != "none",
+        )
 
         reader_doc = f"""<!DOCTYPE html>
 <html lang="en">
@@ -3374,53 +3884,93 @@ def create_app(
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{html.escape(rec.title)} — Page {page_num} ({html.escape(rec.citation)})</title>
   <style>
-    body {{
-      font-family: system-ui, -apple-system, sans-serif;
-      max-width: 1020px; margin: 0 auto; padding: 0.9rem; color: #111827; background: #f8fafc;
-    }}
-    .verify-banner {{
-      background: #fffbeb; border: 2px solid #92400e; border-radius: 6px;
-      padding: 0.55rem 0.8rem; font-size: 0.9rem; margin-bottom: 0.75rem;
-    }}
-    .topbar {{
-      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
-      gap: 0.6rem; background: #fff; border: 2px solid #cbd5e1; border-radius: 8px;
-      padding: 0.75rem 0.9rem; margin-bottom: 0.9rem;
-    }}
-    .title-blk h1 {{ margin: 0; font-size: 1.15rem; }}
-    .title-blk small {{ color: #475569; }}
-    .pager {{ display: flex; flex-wrap: wrap; gap: 0.45rem; align-items: center; }}
-    .btn {{
-      display: inline-block; padding: 0.45rem 0.8rem; background: #1e3a8a; color: #fff;
-      text-decoration: none; border-radius: 5px; font-size: 0.9rem; font-weight: 600;
-    }}
-    .btn.secondary {{ background: #334155; }}
-    .btn.disabled {{ background: #cbd5e1; color: #64748b; pointer-events: none; }}
-    .scan-frame {{
-      background: #fff; border: 2px solid #94a3b8; border-radius: 8px;
-      padding: 0.5rem; text-align: center; margin-bottom: 0.9rem;
-    }}
-    .scan-frame img {{ max-width: 100%; height: auto; border-radius: 4px; }}
-    details.extracted {{
-      background: #fff; border: 2px solid #cbd5e1; border-radius: 8px; padding: 0.8rem 1rem;
-    }}
-    details.extracted summary {{ cursor: pointer; font-weight: 700; }}
-    table {{ width: 100%; border-collapse: collapse; margin: 0.6rem 0; font-size: 0.9rem; }}
-    th, td {{ border: 1px solid #9ca3af; padding: 0.35rem 0.5rem; text-align: left; }}
-    th {{ background: #f1f5f9; }}
+{BASE_THEME_CSS}
+  .reader-bar {{
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.6rem;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 0.7rem 1rem;
+    margin-bottom: 0.85rem;
+  }}
+  .reader-meta {{
+    font-size: 0.88rem;
+    color: var(--muted);
+  }}
+  .reader-meta strong {{ color: var(--ink); }}
+  .reader-meta a {{
+    color: var(--accent);
+    font-weight: 600;
+    text-decoration: none;
+  }}
+  .reader-meta a:hover {{ text-decoration: underline; }}
+  .pager {{
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+    align-items: center;
+  }}
+  .scan-frame {{
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 0.65rem;
+    text-align: center;
+    margin-bottom: 0.85rem;
+  }}
+  .scan-frame img {{
+    max-width: 100%;
+    height: auto;
+    border-radius: 5px;
+    border: 1px solid var(--line);
+  }}
+  details.extracted {{
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 0.8rem 1.05rem;
+  }}
+  details.extracted summary {{
+    cursor: pointer;
+    font-weight: 600;
+    font-size: 0.9rem;
+    color: var(--accent);
+  }}
+  .md-body {{
+    margin-top: 0.65rem;
+    font-size: 0.9rem;
+    overflow-x: auto;
+  }}
+  .md-body table {{
+    width: 100%;
+    border-collapse: collapse;
+    margin: 0.6rem 0;
+    font-size: 0.86rem;
+  }}
+  .md-body th, .md-body td {{
+    border: 1px solid var(--line);
+    padding: 0.38rem 0.55rem;
+    text-align: left;
+  }}
+  .md-body th {{ background: var(--subtle); font-weight: 700; }}
   </style>
 </head>
 <body>
-  <div class="verify-banner">
-    <strong>Original Source Page ({html.escape(rec.citation)}):</strong>
-    AI models can misread tables or hallucinate dosages. Verify exact numbers, units, and
-    warnings directly on this manual page.
+<div class="wrap">
+  {site_hdr}
+  <div class="callout-warn">
+    <strong>Verify on the original page ({html.escape(rec.citation)}):</strong>
+    Always confirm exact dosages, units, and warnings directly on this manual page rather than
+    relying on AI summaries.
   </div>
-  <div class="topbar">
-    <div class="title-blk">
-      <h1>{html.escape(rec.title)}</h1>
-      <small>Page <strong>{page_num}</strong> of <strong>{total_pages}</strong> &bull;
-      <a href="/emergency/manuals">All Manuals</a> &bull; <a href="/emergency">Search</a></small>
+  <div class="reader-bar">
+    <div class="reader-meta">
+      Page <strong>{page_num}</strong> of <strong>{total_pages}</strong>
+      &middot; <a href="/emergency/manuals">All Manuals</a>
     </div>
     <div class="pager">
       {prev_btn}
@@ -3430,9 +3980,10 @@ def create_app(
   </div>
   {scan_html}
   <details class="extracted"{text_open_attr}>
-    <summary>Extracted Verbatim Text &amp; Tables (Page {page_num})</summary>
+    <summary>Extracted text &amp; tables (Page {page_num})</summary>
     <div class="md-body">{extracted_html}</div>
   </details>
+</div>
 </body>
 </html>"""
         return HTMLResponse(content=reader_doc)
@@ -3457,128 +4008,187 @@ def create_app(
     @app.get("/emergency/upload", response_class=HTMLResponse, include_in_schema=False)
     def emergency_upload_page() -> HTMLResponse:
         can_upload = _is_custom_upload_writable()
-        ai_nav = "" if cfg.llm_mode == "none" else '<a href="/">Grounded AI Chat</a>'
+        show_ai = cfg.llm_mode != "none"
         if not can_upload:
+            ro_hdr = render_site_header(
+                title="Add Household Manuals (Read-Only Mode)",
+                subtitle="Browser uploads are turned off while the library is mounted read-only.",
+                active="upload",
+                show_ai_chat=show_ai,
+            )
             ro_html = f"""<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Upload Disabled (Read-Only Mode) — Stormlamp</title>
+  <title>Add Manuals (Read-Only Mode) — Stormlamp</title>
   <style>
-    body {{
-      font-family: system-ui, -apple-system, sans-serif;
-      max-width: 820px; margin: 0 auto; padding: 1rem; color: #111827; line-height: 1.5;
-    }}
-    header {{ border-bottom: 4px solid #0f172a; padding-bottom: 0.75rem; margin-bottom: 1rem; }}
-    h1 {{ margin: 0 0 0.3rem; font-size: 1.4rem; }}
-    .navlinks {{ display: flex; gap: 0.8rem; flex-wrap: wrap; font-size: 0.92rem; }}
-    .notice {{
-      background: #fef3c7; border: 2px solid #d97706; border-radius: 8px;
-      padding: 1rem 1.1rem; margin: 1rem 0; color: #78350f;
-    }}
-    .cli-box {{
-      background: #f1f5f9; border: 1px solid #cbd5e1; border-radius: 8px;
-      padding: 0.85rem 1rem; margin-top: 1rem; font-size: 0.92rem;
-    }}
-    code {{ background: #e2e8f0; padding: 0.1rem 0.35rem; border-radius: 4px; }}
+{BASE_THEME_CSS}
+  .cli-lines {{
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    margin-top: 0.5rem;
+  }}
   </style>
 </head>
 <body>
-  <header>
-    <h1>Household &amp; Equipment Manuals (Read-Only Mode)</h1>
-    <nav class="navlinks">
-      <a href="/emergency">Emergency Search</a>
-      <a href="/emergency/manuals">All Indexed Manuals</a>
-      <a href="/emergency/binder">Printable Prep Cards</a>
-      <a href="/emergency/calc">Emergency Calculators</a>
-      <a href="/emergency/prep">Prep &amp; Supply Planner</a>
-      {ai_nav}
-    </nav>
-  </header>
-  <div class="notice">
-    <strong>Browser uploads are disabled in read-only / Lite mode.</strong><br>
-    <code>$CORPUS_ROOT/pdfs/local_custom_pdfs/</code> is mounted strictly read-only for
-    maximum appliance hardening.
+<div class="wrap">
+  {ro_hdr}
+  <div class="callout-warn">
+    <strong>Browser uploads are disabled in Read-Only Mode.</strong><br>
+    Your custom manuals folder (<code>$CORPUS_ROOT/pdfs/local_custom_pdfs/</code>) is mounted
+    read-only for extra protection.
   </div>
-  <div class="cli-box">
-    <strong>Add manuals from the host CLI instead:</strong><br>
-    <code>./stormlamp add-doc ./inverter-manual.pdf</code><br>
-    <code>./stormlamp ingest</code>
-  </div>
+  <section class="panel">
+    <strong>Add manuals from the host command line instead:</strong>
+    <div class="cli-lines">
+      <div><code>./stormlamp add-doc ./inverter-manual.pdf</code></div>
+      <div><code>./stormlamp ingest</code></div>
+    </div>
+  </section>
+</div>
 </body>
 </html>"""
             return HTMLResponse(content=ro_html)
         needs_key = bool(cfg.tool_server_api_key)
         key_input_html = (
-            '<label style="display:block;margin:0.75rem 0;">'
-            "<strong>Upload API Key (<code>TOOL_SERVER_API_KEY</code>):</strong><br>"
-            '<input id="api-key" type="password" placeholder="Enter TOOL_SERVER_API_KEY" '
-            'style="width:100%;max-width:420px;padding:0.5rem;margin-top:0.25rem;'
-            'border:2px solid #334155;border-radius:5px;">'
-            "</label>"
+            '<div class="key-field">'
+            '<label for="api-key">Upload API Key (<code>TOOL_SERVER_API_KEY</code>)</label>'
+            '<input id="api-key" type="password" placeholder="Enter your upload key">'
+            "</div>"
             if needs_key
             else ""
+        )
+        up_hdr = render_site_header(
+            title="Add Household & Equipment Manuals",
+            subtitle=(
+                "Add generator, inverter, water filter, radio, "
+                "or local guides to your offline library."
+            ),
+            active="upload",
+            show_ai_chat=show_ai,
         )
         upload_html = f"""<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Upload Household &amp; Equipment Manuals — Stormlamp</title>
+  <title>Add Household &amp; Equipment Manuals — Stormlamp</title>
   <style>
-    body {{
-      font-family: system-ui, -apple-system, sans-serif;
-      max-width: 820px; margin: 0 auto; padding: 1rem; color: #111827; line-height: 1.45;
-    }}
-    header {{ border-bottom: 4px solid #0f172a; padding-bottom: 0.75rem; margin-bottom: 1rem; }}
-    h1 {{ margin: 0 0 0.3rem; font-size: 1.4rem; }}
-    .navlinks {{ display: flex; gap: 0.8rem; flex-wrap: wrap; font-size: 0.92rem; }}
-    .dropzone {{
-      border: 3px dashed #334155; border-radius: 10px; padding: 2rem 1.2rem;
-      text-align: center; background: #f8fafc; cursor: pointer; margin: 1rem 0;
-    }}
-    .dropzone.drag {{ background: #e0f2fe; border-color: #0284c7; }}
-    .status-item {{
-      border: 1px solid #cbd5e1; border-radius: 6px; padding: 0.6rem 0.8rem;
-      margin: 0.5rem 0; background: #fff; font-size: 0.92rem;
-    }}
-    .cli-box {{
-      background: #f1f5f9; border: 1px solid #cbd5e1; border-radius: 8px;
-      padding: 0.8rem 1rem; margin-top: 1.2rem; font-size: 0.9rem;
-    }}
-    code {{ background: #e2e8f0; padding: 0.1rem 0.35rem; border-radius: 4px; }}
+{BASE_THEME_CSS}
+  .intro {{
+    margin: 0 0 0.9rem 0;
+    font-size: 0.9rem;
+    color: var(--muted);
+  }}
+  .key-field {{
+    margin-bottom: 0.9rem;
+  }}
+  .key-field label {{
+    display: block;
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: var(--ink);
+    margin-bottom: 0.3rem;
+  }}
+  .key-field input {{
+    width: 100%;
+    max-width: 420px;
+    min-height: 40px;
+    padding: 0.45rem 0.65rem;
+    font-size: 0.92rem;
+    border: 1px solid var(--line-strong);
+    border-radius: 7px;
+    background: var(--card);
+    color: var(--ink);
+  }}
+  .key-field input:focus {{
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px rgba(29, 53, 87, 0.14);
+  }}
+  .dropzone {{
+    border: 2px dashed var(--line-strong);
+    border-radius: var(--radius);
+    padding: 2.1rem 1.2rem;
+    text-align: center;
+    background: var(--subtle);
+    cursor: pointer;
+    transition: border-color 0.12s, background 0.12s;
+  }}
+  .dropzone:hover, .dropzone.drag {{
+    background: var(--accent-soft);
+    border-color: var(--accent);
+  }}
+  .dz-title {{
+    display: block;
+    font-size: 0.98rem;
+    font-weight: 700;
+    color: var(--ink);
+    margin-bottom: 0.25rem;
+  }}
+  .dz-sub {{
+    font-size: 0.85rem;
+    color: var(--muted);
+  }}
+  #status-list {{ margin-top: 0.85rem; }}
+  .status-item {{
+    border: 1px solid var(--line);
+    border-left: 3px solid var(--accent);
+    border-radius: 7px;
+    padding: 0.6rem 0.8rem;
+    margin-top: 0.5rem;
+    background: var(--card);
+    font-size: 0.88rem;
+  }}
+  .status-item.ok {{ border-left-color: var(--ok); }}
+  .status-item.err {{ border-left-color: var(--danger-line); color: var(--danger-ink); }}
+  details.cli-tip {{
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 0.75rem 1rem;
+    font-size: 0.85rem;
+    color: var(--muted);
+  }}
+  details.cli-tip summary {{
+    cursor: pointer;
+    font-weight: 600;
+    color: var(--ink);
+  }}
+  .cli-lines {{
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    margin-top: 0.5rem;
+  }}
   </style>
 </head>
 <body>
-  <header>
-    <h1>Add Household &amp; Equipment Manuals</h1>
-    <nav class="navlinks">
-      <a href="/emergency">Emergency Search</a>
-      <a href="/emergency/manuals">All Indexed Manuals</a>
-      <a href="/emergency/binder">Printable Prep Cards</a>
-      <a href="/emergency/calc">Emergency Calculators</a>
-      <a href="/emergency/prep">Prep &amp; Supply Planner</a>
-      {ai_nav}
-    </nav>
-  </header>
-  <p>
-    Drop your generator, solar inverter, water filter, radio, or local emergency plan
-    (<code>.pdf</code>, <code>.md</code>, or <code>.txt</code>, up to 150 MiB). Files stay strictly in your
-    private <code>$CORPUS_ROOT/pdfs/local_custom_pdfs/</code> directory.
-  </p>
-  {key_input_html}
-  <div id="dropzone" class="dropzone" tabindex="0">
-    <strong>Drag &amp; drop PDF / Markdown files here</strong><br>
-    <span>or click to choose files from your computer/phone</span>
-    <input id="file-input" type="file" accept=".pdf,.md,.txt" multiple style="display:none">
-  </div>
-  <div id="status-list"></div>
-  <div class="cli-box">
-    <strong>Prefer CLI or AI agent automation?</strong><br>
-    <code>./stormlamp add-doc ./inverter-manual.pdf</code><br>
-    <code>./stormlamp add-doc https://example.com/service-manual.pdf</code>
-  </div>
+<div class="wrap">
+  {up_hdr}
+  <section class="panel">
+    <p class="intro">
+      Accepted formats: <code>.pdf</code>, <code>.md</code>, or <code>.txt</code> (up to 150 MiB).
+      Files stay private on this device in <code>$CORPUS_ROOT/pdfs/local_custom_pdfs/</code>.
+    </p>
+    {key_input_html}
+    <div id="dropzone" class="dropzone" tabindex="0">
+      <span class="dz-title">Drop PDF or Markdown manuals here</span>
+      <span class="dz-sub">or click to choose files from your computer or phone</span>
+      <input id="file-input" type="file" accept=".pdf,.md,.txt" multiple style="display:none">
+    </div>
+    <div id="status-list"></div>
+  </section>
+  <details class="cli-tip">
+    <summary>Prefer adding manuals from the command line?</summary>
+    <div class="cli-lines">
+      <div><code>./stormlamp add-doc ./inverter-manual.pdf</code></div>
+      <div><code>./stormlamp add-doc https://example.com/service-manual.pdf</code></div>
+    </div>
+  </details>
+</div>
 <script>
 (function() {{
   const dz = document.getElementById('dropzone');
@@ -3587,6 +4197,9 @@ def create_app(
   const keyInput = document.getElementById('api-key');
 
   dz.addEventListener('click', () => fi.click());
+  dz.addEventListener('keydown', (e) => {{
+    if (e.key === 'Enter' || e.key === ' ') {{ e.preventDefault(); fi.click(); }}
+  }});
   dz.addEventListener('dragover', (e) => {{ e.preventDefault(); dz.classList.add('drag'); }});
   dz.addEventListener('dragleave', () => dz.classList.remove('drag'));
   dz.addEventListener('drop', (e) => {{
@@ -3614,14 +4227,14 @@ def create_app(
         const data = await resp.json();
         if (!resp.ok) {{
           row.textContent = 'Error (' + file.name + '): ' + (data.detail || resp.statusText);
-          row.style.borderColor = '#dc2626';
+          row.classList.add('err');
         }} else {{
           row.textContent = 'Saved ' + data.filename + ' — ' + data.indexing_note;
-          row.style.borderColor = '#16a34a';
+          row.classList.add('ok');
         }}
       }} catch (err) {{
         row.textContent = 'Upload failed (' + file.name + '): ' + err;
-        row.style.borderColor = '#dc2626';
+        row.classList.add('err');
       }}
     }}
   }}

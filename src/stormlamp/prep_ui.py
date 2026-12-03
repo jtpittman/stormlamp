@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import html
 
+from stormlamp.ui_theme import render_nav_links
+
 _CSS = """
   :root {
     --bg: #f6f5f2;
@@ -103,10 +105,11 @@ _CSS = """
   }
   .navlinks {
     display: flex;
-    gap: 0.85rem;
+    gap: 0.25rem 0.35rem;
     flex-wrap: wrap;
-    margin-top: 0.55rem;
-    padding-top: 0.5rem;
+    align-items: center;
+    margin-top: 0.65rem;
+    padding-top: 0.55rem;
     border-top: 1px solid var(--line);
     font-size: 0.82rem;
   }
@@ -114,8 +117,17 @@ _CSS = """
     color: var(--muted);
     text-decoration: none;
     font-weight: 500;
+    padding: 0.22rem 0.5rem;
+    border-radius: 6px;
+    transition: background 0.1s, color 0.1s;
+    white-space: nowrap;
   }
-  .navlinks a:hover { color: var(--accent); text-decoration: underline; }
+  .navlinks a:hover { color: var(--accent); background: var(--subtle); }
+  .navlinks a.active {
+    color: var(--accent);
+    background: var(--accent-soft);
+    font-weight: 700;
+  }
 
   .setup-card {
     background: var(--card);
@@ -1795,12 +1807,7 @@ def render_prep_planner_page(
       Practical water, food, and home supply checklist for any disruption. Works offline.
     </p>
     <nav class="navlinks" aria-label="Stormlamp sections">
-      <a href="/emergency">Emergency Search</a>
-      <a href="/emergency/calc">Calculators</a>
-      <a href="/emergency/binder">Printable Prep Cards</a>
-      <a href="/maps">Offline Maps</a>
-      <a href="/emergency/manuals">Manuals</a>
-      <a href="/kiwix/">Kiwix</a>
+      {render_nav_links(active="prep")}
     </nav>
   </header>
 
