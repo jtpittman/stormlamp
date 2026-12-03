@@ -322,7 +322,7 @@ def render_nav_links(
                 )
         items.append(
             f'<a href="{html.escape(STATIC_REPO_URL, quote=True)}" '
-            'target="_blank" rel="noopener">GitHub Repo</a>'
+            'target="_blank" rel="noopener">Source on GitHub</a>'
         )
         return "\n      ".join(items)
 

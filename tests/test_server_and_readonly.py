@@ -170,7 +170,7 @@ def test_tool_server_openapi_mcp_portal_and_readonly_0555_mount(
 
         binder_resp = client.get("/emergency/binder", params={"preset": "family", "layout": "half"})
         assert binder_resp.status_code == 200
-        assert "Stormlamp Zero-Watt Printable Prep Cards" in binder_resp.text
+        assert "Printable Emergency Cards" in binder_resp.text
         assert 'class="layout-half"' in binder_resp.text
         assert "FIRST:" in binder_resp.text
 

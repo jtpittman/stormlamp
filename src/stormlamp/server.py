@@ -1012,10 +1012,10 @@ def _render_emergency_portal_html(
     page_cnt = stats["pages"]
     subtitle = (
         f"Offline medical manuals, quick-reference cards, and household guides "
-        f"({doc_cnt} manuals, {page_cnt:,} pages). Works without internet or AI."
+        f"({doc_cnt} manuals, {page_cnt:,} pages)."
     )
     site_hdr = render_site_header(
-        title="Stormlamp Emergency Library",
+        title="Emergency Library",
         subtitle=subtitle,
         active="emergency",
         show_ai_chat=show_ai_chat,
@@ -1046,7 +1046,7 @@ def _render_emergency_portal_html(
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="icon" type="image/svg+xml" href="/emergency/favicon.svg">
-  <title>Stormlamp Emergency Library</title>
+  <title>Emergency Library</title>
   <style>
 {BASE_THEME_CSS}
   .search-panel {{
@@ -3863,7 +3863,7 @@ def create_app(
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="icon" type="image/svg+xml" href="/emergency/favicon.svg">
-  <title>Offline Manuals &amp; Guides — Stormlamp</title>
+  <title>Offline Manuals &amp; Guides</title>
   <style>
 {BASE_THEME_CSS}
   .filter-panel {{ padding: 0.8rem 1rem; }}
@@ -4482,7 +4482,7 @@ def create_app(
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Add Manuals (Read-Only Mode) — Stormlamp</title>
+  <title>Add Manuals (Read-Only Mode)</title>
   <style>
 {BASE_THEME_CSS}
   .cli-lines {{
@@ -4535,7 +4535,7 @@ def create_app(
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Add Household &amp; Equipment Manuals — Stormlamp</title>
+  <title>Add Household &amp; Equipment Manuals</title>
   <style>
 {BASE_THEME_CSS}
   .intro {{

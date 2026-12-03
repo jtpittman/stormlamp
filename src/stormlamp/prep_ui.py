@@ -1820,12 +1820,20 @@ def render_prep_planner_page(
         static_site=static_site,
         static_prefix="../",
     )
+    prompt_hint = (
+        "Copy a prompt to paste into any AI chat (ChatGPT, Claude, local LLM, etc.) "
+        "to tailor this list for dietary preferences, allergies, budget, or specific stores. "
+        "Stays on your device until pasted."
+        if static_site
+        else "Paste the chat prompt into AI chat to tailor this list for dietary preferences, "
+        "allergies, budget, or specific stores. Stays on your device until pasted."
+    )
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Stormlamp Household Supply Planner</title>
+<title>Household Supply Planner</title>
 <style>{_CSS}</style>
 </head>
 <body>
@@ -2094,8 +2102,7 @@ def render_prep_planner_page(
         <button type="button" class="btn" id="btn-prompt">Copy Prompt for Chat</button>
       </div>
       <p class="export-hint">
-        Paste the chat prompt into Stormlamp to tailor this list for dietary preferences,
-        allergies, budget, or specific stores. Stays on your device until pasted.
+        {prompt_hint}
       </p>
     </div>
     <div class="toast" id="toast" role="status" aria-live="polite"></div>

@@ -2435,7 +2435,7 @@ def render_calculators_page(
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Emergency Calculators — Stormlamp</title>
+  <title>Emergency Calculators</title>
   <style>{_CSS}</style>
 </head>
 <body>
@@ -2868,7 +2868,7 @@ def render_calculators_page(
   </main>
 
   <footer class="site-ftr">
-    Stormlamp Emergency Calculators &middot; Runs locally in your browser offline.
+    Runs locally in your browser &middot; Works offline after load.
   </footer>
 </div>
 

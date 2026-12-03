@@ -202,7 +202,7 @@ def render_interactive_binder_html(
 
         ref_parts = [f"[{s}]" for s in card.sources]
         ref_parts.extend(card.deeper_refs)
-        footer_txt = " · ".join(ref_parts) if ref_parts else "Stormlamp Offline Binder"
+        footer_txt = " · ".join(ref_parts) if ref_parts else "Household Reference"
 
         cards_html.append(
             f'<section class="prep-card{hidden_cls}" id="card-{html.escape(card.id)}" '
@@ -226,7 +226,7 @@ def render_interactive_binder_html(
             f"{fill_block}"
             f'<footer class="card-ftr">'
             f"<span>Sources &amp; deeper manuals: {html.escape(footer_txt)}</span>"
-            f"<span>0-Watt Physical Prep Card · Verify local numbers yearly</span>"
+            f"<span>Emergency Reference Card · Verify local numbers yearly</span>"
             f"</footer>"
             f"</section>"
         )
@@ -235,7 +235,7 @@ def render_interactive_binder_html(
     half_chk = " checked" if clean_layout == "half" else ""
     presets_json = json.dumps({k: list(v[1]) for k, v in PRESET_MODULES.items()})
     site_hdr = render_site_header(
-        title="Stormlamp Zero-Watt Printable Prep Cards",
+        title="Printable Emergency Cards",
         subtitle=(
             "Pick the modules that fit your household, optionally pre-fill local numbers "
             "and shutoffs, and print on any monochrome printer."
@@ -254,7 +254,7 @@ def render_interactive_binder_html(
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Stormlamp Printable 0-Watt Emergency Cards</title>
+<title>Printable Emergency Cards</title>
 <style>
 {BASE_THEME_CSS}
   :root {{
