@@ -373,9 +373,9 @@ def render_landing_page(*, base_path: str = "/") -> str:
         <span class="pill-tag danger">0 Watts</span>
       </div>
       <p>
-        23 modular, pure black-and-white / red-headlamp-safe emergency cards across 10 household
-        modules (trauma, shutoffs, water/CO, infant/child, birth, power, pets). Pick a preset,
-        pre-fill local numbers in your browser, and print on any monochrome laser printer.
+        24 modular, pure black-and-white / red-headlamp-safe emergency cards across 11 household
+        modules (trauma, shutoffs, water/CO, infant/child, birth, power, pets, 5-minute evacuation).
+        Pick a preset, pre-fill local numbers in your browser, and print on any monochrome laser printer.
       </p>
       <div class="tool-card-actions">
         <a class="btn primary" href="{html.escape(b + "binder/", quote=True)}">

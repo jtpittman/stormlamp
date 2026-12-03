@@ -43,7 +43,7 @@ PRESET_MODULES: dict[str, tuple[str, tuple[str, ...]]] = {
         ("core", "home", "grid", "pets", "local"),
     ),
     "all": (
-        "All Modules (23 cards)",
+        "All Modules (24 cards)",
         (
             "core",
             "home",
@@ -55,6 +55,7 @@ PRESET_MODULES: dict[str, tuple[str, tuple[str, ...]]] = {
             "power",
             "climate",
             "pets",
+            "evac",
             "local",
         ),
     ),

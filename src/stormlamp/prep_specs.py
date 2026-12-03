@@ -30,8 +30,8 @@ PREP_BUYING_SPECS: dict[str, PrepBuyingSpec] = {
         "specs": (
             "Food-grade HDPE (recycling #2), BPA-free, stored out of direct sunlight.",
             (
-                "5-7 gal rigid jugs (42-58 lb full) for houses, or stackable 3.5 gal bricks "
-                "for stairs/apartments."
+                "5-7 gal rigid jugs (42-58 lb full) for houses, or carryable <=10 L "
+                "(2.5-3 gal) jugs / stackable bricks for stairs and apartments."
             ),
             "55-gal drums for 30+ day storage require a bung wrench and dedicated manual siphon pump.",
         ),
@@ -129,18 +129,24 @@ PREP_BUYING_SPECS: dict[str, PrepBuyingSpec] = {
         ),
     },
     "radio": {
-        "title": "NOAA Weather Alert Radio",
+        "title": "Battery AM/FM & Weather Alert Radio",
         "risk_class": "standard",
-        "summary": "Battery-powered NOAA VHF + AM/FM radio with SAME county alert filtering.",
+        "summary": (
+            "AA-powered AM/FM + local weather alert radio that keeps working when cell networks fail."
+        ),
         "specs": (
-            "Receives all 7 NOAA Weather Radio channels (162.400-162.550 MHz) plus AM/FM bands.",
+            (
+                "Receives AM/FM broadcast bands plus your region's weather/alert band "
+                "(e.g. all 7 NOAA VHF channels 162.400-162.550 MHz with SAME county filtering "
+                "in North America, or DAB / shortwave where used)."
+            ),
             (
                 "Standard AA or AAA battery bay required (treat hand-crank / tiny solar panels "
                 "as last-resort backup only)."
             ),
             (
-                "SAME (Specific Area Message Encoding) county filtering avoids false wake-ups "
-                "for distant counties."
+                "Simple physical tuning dial or pre-programmed local stations so anyone in the "
+                "household can use it in the dark."
             ),
         ),
         "safety_note": "",
@@ -174,7 +180,14 @@ PREP_BUYING_SPECS: dict[str, PrepBuyingSpec] = {
         "summary": "UL 2743 LiFePO4 battery station sized to real measured loads and inverter tare.",
         "specs": (
             "LiFePO4 (LFP) chemistry (3,000+ cycles, higher thermal stability than NMC).",
-            "UL 2743 listing, pure sine wave AC inverter, and verified 0 C (32 F) low-temp charge cutoff.",
+            (
+                "UL 2743 / CE safety listing, pure sine wave AC output matched to local voltage "
+                "(120V/230V), and verified 0 C (32 F) low-temp charge cutoff."
+            ),
+            (
+                "Fast AC wall recharge rate (0-80% in ~1 hour) matters during rolling blackouts "
+                "when grid power only returns for 1-2 hours at a time."
+            ),
             (
                 "Use direct DC / USB-C ports when possible (AC inverters draw 10-25 W idle "
                 "even with tiny loads)."
@@ -207,15 +220,22 @@ PREP_BUYING_SPECS: dict[str, PrepBuyingSpec] = {
         "safety_note": "",
     },
     "cold_gear": {
-        "title": "Cold-Weather Sleep System & Shutoff Wrench",
+        "title": "Cold-Weather Sleep System, Thermos & Shutoff Wrench",
         "risk_class": "standard",
-        "summary": "ISO-rated synthetic sleeping bags, insulated floor pads, and matched utility wrenches.",
+        "summary": (
+            "ISO-rated synthetic sleeping bags, insulated floor pads, thermos/hot-water bottle, "
+            "and matched utility wrenches."
+        ),
         "specs": (
             (
                 "Sleeping bags with ISO/EN comfort rating matched to unheated indoor winter lows "
                 "(synthetic handles dampness well)."
             ),
             "Closed-cell foam sleeping pad (R-value >= 2.0) to stop heat loss into cold floors.",
+            (
+                "Vacuum thermos (boil water once during power/stove windows) and rubber "
+                "hot-water bottle (fill with hot, not boiling, water; never pair with an electric blanket)."
+            ),
             "Water-main curb key and non-sparking gas shutoff wrench test-fitted to your actual valves.",
         ),
         "safety_note": "",

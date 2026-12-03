@@ -67,6 +67,12 @@ label = "Dogs & Cats"
 tab = "P ◆"
 default_on = false
 
+[[modules]]
+id = "evac"
+label = "5-Minute Evacuation (Grab-and-Go)"
+tab = "E ▸"
+default_on = false
+
 # ------------------------------------------------------------------------------
 # DEFAULT ON: CORE LIFE-SAVING + FRIDGE SHEET (6 cards)
 # ------------------------------------------------------------------------------
@@ -592,7 +598,7 @@ first_action = "PLACE FUEL GENERATORS >=20 FT OUTDOORS & verify LiFePO4 battery 
 summary = "Anti-backfeed, hot-refuel fire prevention, freezing LiFePO4 protection, and LAN URLs for Stormlamp."
 steps = [
     "GENERATOR RULES: Run >=20 ft (6 m) outdoors away from windows; use heavy-duty outdoor extension cords OR an installed transfer switch/interlock. Let engine cool >=5 min before refueling.",
-    "SUB-ZERO LiFePO4 RULE: Discharging works below freezing, but NEVER bulk-charge bare LiFePO4 cells below 0°C / 32°F (causes metallic lithium plating & internal short fire) — warm battery above 5°C / 41°F first.",
+    "SUB-ZERO LiFePO4 RULE: Discharging works below freezing, but NEVER bulk-charge bare LiFePO4 cells (wall AC, generator, or solar) below 0°C / 32°F (causes metallic lithium plating & internal short fire) — warm battery above 5°C / 41°F first.",
     "SOLAR INPUT `Voc` LIMIT: Never wire solar panels in series above your inverter/power-station max open-circuit voltage (`Voc` rises ~15% in freezing morning sun!).",
     "OPEN STORMLAMP ON ANY PHONE/LAPTOP: Connect to local Wi-Fi -> open plain HTTP `:8081` (zero cert warnings: `/emergency`, `/maps`, `/kiwix/`) or HTTPS `:8443` (AI chat). Suspend server when done to save battery.",
 ]
@@ -618,17 +624,17 @@ placement = "Radio Pouch / Go-Bag"
 title = "No Phone Service: Emergency Radio Channels & Mayday Script"
 use_when = "Cell towers and internet are down and you need weather alerts, local relays, or life-safety rescue."
 first_action = "LISTEN FIRST for 30 seconds before transmitting; hold mic 2 in from mouth & speak slowly."
-summary = "Standard US VHF/FRS/GMRS/NOAA simplex frequencies, satellite SOS tips, and 4-line distress format."
-table_headers = ["Band / Service", "Standard Calling / Emergency Channel"]
+summary = "AM/FM broadcast, regional handheld calling channels (US/EU/AU), phone satellite SOS, and 4-line Mayday script."
+table_headers = ["Band / Service", "Standard Calling / Alert Channel (Check Local Rules)"]
 table_rows = [
-    ["FRS / GMRS Walkie-Talkie", "Channel 1 (462.5625 MHz) or Ch 20 (462.6750 MHz, no tone)"],
-    ["VHF 2m Amateur Simplex", "146.520 MHz FM (no offset, no tone)"],
-    ["Marine VHF (Coastal)", "Channel 16 (156.800 MHz — life-safety distress)"],
-    ["NOAA Weather Radio", "162.400 – 162.550 MHz (receive-only alerts)"],
+    ["AM / FM & Weather Band", "Local news stations; NOAA 162.400–162.550 MHz (US/CA)"],
+    ["License-Free Handhelds", "FRS/GMRS Ch 1/20 (US/CA) · PMR446 Ch 1/8 (EU/UK) · UHF CB Ch 5 (AU/NZ)"],
+    ["VHF 2m Amateur Simplex", "146.520 MHz (North America) · 145.500 MHz (EU/UK/AU)"],
+    ["Marine VHF (Coastal)", "Channel 16 (156.800 MHz — international distress)"],
 ]
 steps = [
-    "LIFE-THREATENING DISTRESS CALL: Say 'MAYDAY, MAYDAY, MAYDAY' -> (1) WHO you are / callsign, (2) WHERE you are (address, landmark, or GPS lat/lon), (3) WHAT happened & number injured, (4) HELP needed — then RELEASE PTT button and listen!",
-    "PHONE SATELLITE SOS: Walk to open sky away from trees/buildings and trigger built-in Satellite Emergency SOS (iPhone 14+ / Pixel 9+ / Garmin inReach).",
+    "LIFE-THREATENING DISTRESS CALL: Say 'MAYDAY, MAYDAY, MAYDAY' -> (1) WHO you are / callsign, (2) WHERE you are (address, landmark, or GPS lat/lon), (3) WHAT happened & number injured, (4) HELP needed — then RELEASE PTT button and listen! (Note: simplex channels are not guaranteed to be monitored by rescue dispatch.)",
+    "PHONE SATELLITE SOS: Walk to open sky away from trees/buildings and trigger built-in Satellite Emergency SOS if your phone/region supports it (or a dedicated satellite messenger).",
     "SCHEDULED BATTERY SAVING: Monitor top of each hour for 5 minutes (':00 to :05') with family/neighbors rather than draining handheld radio batteries all day.",
 ]
 never_do = [
@@ -716,3 +722,39 @@ never_do = [
 fill_in_fields = ["24/7 Emergency Vet Hospital & Phone #", "ASPCA Animal Poison # (888-426-4435)"]
 sources = ["fema-food-water-emergency"]
 deeper_refs = ["Veterinary references in Kiwix: /kiwix/ (wikivet)"]
+
+# ------------------------------------------------------------------------------
+# OPT-IN MODULE: 5-MINUTE EVACUATION / GRAB-AND-GO (1 card)
+# ------------------------------------------------------------------------------
+
+[[cards]]
+id = "evacuation-grab-and-go"
+code = "E1"
+module = "evac"
+category = "comms_power"
+urgency = "immediate"
+default_selected = false
+placement = "Inside Front Closet / Go-Bag"
+title = "5-Minute Evacuation: Grab-and-Go Checklist & Reunion Plan"
+use_when = "Wildfire, flood, gas leak, structural danger, or sudden evacuation order forces you to leave immediately."
+first_action = "LEAVE IMMEDIATELY WHEN ORDERED — grab pre-packed bag & shoes only if safe; never delay for belongings."
+summary = "Pre-packed backpack essentials, on-body ID/cash pouch, shoes/warm layer, pets/kids, and family reunion plan."
+steps = [
+    "GRAB PRE-PACKED BACKPACK & SHOES: Put on sturdy closed-toe walking shoes and grab your backpack (hands-free for stairs or debris).",
+    "KEEP ON-BODY WATERPROOF POUCH: IDs/passports, small-bill cash, written medication list, and printed family phone numbers & meeting spot.",
+    "TAKE MEDS & GLASSES: Grab at least 72 hours of critical prescriptions, spare eyeglasses, headlamp, power bank, water bottle, and snacks.",
+    "PACK ONE WARM / RAIN LAYER: Even in summer, pack a warm layer, wool socks, and rain shell — evacuations often stretch into cold nights.",
+    "KIDS & PETS FIRST: Put a name/parent-phone card in each child's pocket (use a soft carrier for infants); leash/crate pets with vet records.",
+    "LEAVE EARLY & FOLLOW TWO ROUTES: Keep car tank >= 1/2 full (or use pre-planned walk/transit route) and head to your designated reunion spot.",
+]
+never_do = [
+    "DO NOT delay evacuation to pack valuables, laptops, or extra luggage — minutes decide whether roads are still open.",
+    "DO NOT rely on cell service to pick a meeting point after splitting up — agree on your reunion spot now.",
+]
+fill_in_fields = [
+    "Primary & Alternate Evacuation Routes",
+    "Local & Out-of-Area Family Reunion Spot",
+    "Out-of-Area Family Check-In Contact",
+]
+sources = ["fema-food-water-emergency"]
+deeper_refs = ["Evacuation & shelter basics: [fema-food-water-emergency]"]

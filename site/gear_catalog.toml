@@ -79,7 +79,7 @@ risk_class = "standard"
 summary = "Opaque, BPA-free HDPE (#2) containers sized to what your household can safely lift and store."
 specs = [
   "Food-grade HDPE (recycling #2), BPA-free, stored out of direct sunlight to prevent algae.",
-  "5-7 gal rigid jugs (42-58 lb full) for houses/garages, or stackable 3.5 gal bricks for apartments and stairs.",
+  "5-7 gal rigid jugs (42-58 lb full) for houses/garages, or carryable <=10 L (2.5-3 gal) jugs / stackable bricks for stairs and apartments.",
   "55-gal drums for 30+ day storage require a bung wrench and dedicated manual siphon pump.",
 ]
 
@@ -294,13 +294,13 @@ id = "radio"
 surfaces = ["prep", "gear"]
 prep_item_id = "radio"
 gear_section = "durable_prep"
-title = "NOAA Weather Alert Radio"
+title = "Battery AM/FM & Weather Alert Radio"
 risk_class = "standard"
-summary = "AA-powered NOAA VHF weather alert and AM/FM radio that keeps receiving when cell towers and internet fail."
+summary = "AA-powered AM/FM + local weather alert radio that keeps receiving when cell towers and internet fail."
 specs = [
-  "Covers all 7 NOAA Weather Radio channels (162.400-162.550 MHz) plus AM/FM broadcast bands.",
+  "Receives AM/FM broadcast bands plus your region's weather/alert band (e.g. all 7 NOAA VHF channels 162.400-162.550 MHz with SAME county filtering in North America, or DAB / shortwave where used).",
   "Standard AA or AAA battery bay required — treat hand-crank and miniature solar cells as backup only.",
-  "SAME (Specific Area Message Encoding) county-code filtering recommended for home alert radios.",
+  "Simple physical tuning dial or pre-programmed local stations so anyone in the household can use it in the dark.",
 ]
 
 [[items.components]]
@@ -388,12 +388,14 @@ summary = "1-2 kWh UL 2743 LiFePO4 battery station + folding solar panel for med
 chain_of_custody_note = "High-energy LiFePO4 stations contain 1-2+ kWh of stored energy and high-current inverters. Purchase UL 2743 listed systems directly from the manufacturer or authorized distributors for verified BMS firmware, 0 C charge lockout, and warranty/recall support."
 specs = [
   "LiFePO4 (LFP) chemistry ONLY (3,000+ cycles, dramatically safer thermal profile than NMC).",
-  "UL 2743 safety listing, pure sine wave AC output, and verified 0 C (32 F) low-temperature charging cutoff.",
+  "UL 2743 / CE safety listing, pure sine wave AC output matched to local voltage (120V/230V), and verified 0 C (32 F) low-temperature charging cutoff.",
+  "Fast AC wall recharge rate (0-80% in ~1 hour) matters during rolling blackouts when grid power only returns for 1-2 hours at a time.",
   "Keep AC inverter OFF when powering only DC/USB-C loads — AC inverters burn 10-25 W idle continuously.",
   "Standard MC4 / XT60 solar input; check cold-weather panel Voc against the station's MPPT voltage ceiling.",
 ]
 tradeoffs = [
   "A 1 kWh LiFePO4 pack runs a 6 W Stormlamp Library Host + router via DC for ~4-6 days with zero solar, or indefinitely with a single 100-200 W panel.",
+  "A ~50 W electric blanket runs ~12-16 hours on a 1 kWh station (far more efficient than a space heater); use a pure sine wave station, never on infants, and never pair with a hot-water bottle.",
   "Running a full-size refrigerator (~1,000-1,500 Wh/day) or a 170 W AI workstation drains 1 kWh in under a day — test real loads ahead of time in the Battery Calculator.",
 ]
 
@@ -491,12 +493,13 @@ id = "cold_gear"
 surfaces = ["prep", "gear"]
 prep_item_id = "cold_gear"
 gear_section = "durable_prep"
-title = "Cold-Weather Sleep System & Shutoff Wrench"
+title = "Cold-Weather Sleep System, Thermos & Shutoff Wrench"
 risk_class = "standard"
-summary = "ISO-rated synthetic sleeping bags, insulated sleeping pads, and utility shutoff wrenches matched to your home valves."
+summary = "ISO-rated synthetic sleeping bags, insulated sleeping pads, thermos/hot-water bottle, and utility shutoff wrenches matched to your home valves."
 specs = [
   "Sleeping bags with ISO/EN comfort rating matched to unheated winter indoor lows (synthetic fill handles dampness better than down).",
   "Closed-cell foam sleeping pad (R-value >= 2.0) underneath — bare floors strip body heat rapidly.",
+  "Vacuum thermos (boil water once during power/stove windows) and rubber hot-water bottle (fill with hot, not boiling, water; never pair with an electric blanket).",
   "Dedicated water-main curb key and non-sparking gas shutoff wrench stored near the valves.",
 ]
 
@@ -731,12 +734,13 @@ risk_class = "life_safety"
 stormlamp_mode = "power"
 idle_watts = "1-3 W DC loss"
 load_watts = "15-60 W host + router"
-summary = "Keeping a low-watt Library Host + Wi-Fi router on a sub-10 ms LiFePO4 UPS with direct DC/USB-C outputs avoids AC inverter tare and survives grid flickers cleanly."
+summary = "Keeping a low-watt Library Host, Wi-Fi router, and fiber ONT on a sub-10 ms LiFePO4 UPS with direct DC/USB-C outputs avoids AC inverter tare and keeps passive fiber (GPON) internet up during blackouts."
 chain_of_custody_note = "Always-on lithium UPS hardware stays connected to wall power 24/7. Source UL-listed LiFePO4 units directly from the manufacturer or authorized distributors with verified BMS thermal protection and serial-number warranty tracking."
 specs = [
-  "LiFePO4 cells with <10 ms UPS switchover so Docker/SQLite hosts do not hard-reset on grid loss.",
+  "LiFePO4 cells with <10 ms UPS switchover so Docker/SQLite hosts and routers do not hard-reset on grid loss.",
   "Direct USB-C PD and 12V DC regulated outputs to skip 10-25 W AC inverter idle draw.",
-  "Verify barrel connector size and polarity before using DC-to-DC router cables.",
+  "Power BOTH your fiber ONT and Wi-Fi router (only stays online if your ISP's upstream remains powered — common on GPON fiber, less common on street-powered cable/DSL).",
+  "Match exact voltage, current (amps), barrel size, and center-positive polarity before using DC-to-DC router cables.",
 ]
 tradeoffs = [
   "A ~250-300 Wh LiFePO4 UPS runs a 6 W Pi 5/N100 + 6 W router for ~18-24 hours continuously via DC without touching your larger 1-2 kWh household battery.",
@@ -757,3 +761,46 @@ url = "https://us.ecoflow.com/collections/river-series"
 evidence = "spec-only"
 last_verified = "2026-12-03"
 rationale = "Sub-10 ms UPS transfer, LiFePO4 longevity, and quiet low-load operation for keeping a mini-PC Library Host and LAN router online seamlessly."
+
+# ------------------------------------------------------------------------------
+
+[[items]]
+id = "optional_offgrid_comms"
+surfaces = ["gear"]
+gear_section = "durable_prep"
+title = "Optional Off-Grid Comms: Meshtastic (LoRa) & Satellite"
+risk_class = "standard"
+idle_watts = "<0.2 W (LoRa) / 25-40 W (Starlink)"
+load_watts = "0.5 W tx (LoRa) / 60 W peak (Starlink)"
+summary = "Start with an AM/FM weather radio, built-in phone satellite SOS (where supported), and simple license-free walkie-talkies (FRS/PMR446). Only add LoRa mesh or dedicated satellite gear if you have a clear group or remote use case."
+specs = [
+  "Meshtastic / LoRa: pick hardware matching your region's ISM frequency band (US 915 MHz, EU 868 MHz, etc.) and nRF52840 low-power radios for multi-day battery or small solar uptime.",
+  "Configure a private channel key and test real line-of-sight range with your family or neighborhood group BEFORE an outage — LoRa is useless solo and does not reach emergency services (911).",
+  "Keep location-sharing/GPS beaconing off or imprecise unless needed, and note that local RF range drops sharply in valleys or concrete buildings without a high-mounted relay node.",
+  "Satellite messengers (e.g. Garmin inReach) give low-watt SOS and two-way text anywhere with clear sky; Starlink Mini provides full internet but draws ~25-40 W continuously and requires checking local regulations.",
+]
+tradeoffs = [
+  "Reality check from real blackouts and storms: plain AM/FM radio, 12V fiber router backups, and simple voice walkie-talkies carry most households. Meshtastic shines for pre-organized neighborhoods or families texting over a few miles on pennies of power.",
+  "Meshtastic is text-only (~200 chars), shares RF airtime even on private channels, and non-technical relatives rarely troubleshoot Bluetooth/firmware issues in the dark — stick to voice walkie-talkies if simplicity matters most.",
+]
+
+[[items.components]]
+id = "meshtastic_nodes"
+name = "Optional Pre-Configured Neighborhood Mesh (Meshtastic nRF52840 Nodes)"
+spec = "Region-matched LoRa band (US915 / EU868 / etc.), nRF52840 chipset (e.g. RAK WisBlock or SenseCAP T1000-E)"
+
+[[items.components.picks]]
+id = "meshtastic-hardware-directory"
+label = "Official Meshtastic Supported Hardware Directory"
+merchant = "meshtastic"
+merchant_label = "Meshtastic Docs"
+url = "https://meshtastic.org/docs/hardware/devices/"
+evidence = "spec-only"
+last_verified = "2026-12-03"
+rationale = "Neutral vendor-independent hardware matrix so international users select the exact regional frequency band (US 915 / EU 868 / 433 MHz) and low-power nRF52840 boards directly from regional distributors."
+
+[[items.components]]
+id = "voice_handhelds_and_sat"
+name = "Simpler First Step: License-Free Walkie-Talkies & Satellite SOS"
+spec = "Locally permitted voice handhelds (FRS/GMRS in US/CA, PMR446 in EU/UK, UHF CB in AU/NZ) + phone satellite SOS check"
+buy_locally_note = "Buy locally approved license-free voice walkie-talkies (zero phone/app setup for kids or elderly relatives), test your phone's built-in satellite SOS support, and only step up to a dedicated satellite messenger or Starlink Mini if you need off-grid reach beyond your neighborhood."

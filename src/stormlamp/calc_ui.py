@@ -1297,18 +1297,19 @@ _ENGINE_JS = """(function (root) {
     if (freezeLockout) {
       warnings.push(
         "DO NOT CHARGE LiFePO4 AT OR BELOW 0\u00b0C (32\u00b0F): Charging cold " +
-          "LiFePO4 cells causes permanent lithium plating and fire risk. Effective " +
-          "solar input has been forced to 0 Wh/day until cells warm above 5\u00b0C."
+          "LiFePO4 cells (from wall AC, generator, or solar) causes permanent lithium " +
+          "plating and fire risk. Effective solar input has been forced to 0 Wh/day until " +
+          "cells warm above 5\u00b0C."
       );
     } else if (tempC !== null && tempC <= 5.0 + EPS) {
       warnings.push(
         "NEAR-FREEZING CAUTION (<= 5\u00b0C / 41\u00b0F): Confirm internal cell core " +
-          "temperature is above your BMS/manufacturer charge cutoff before charging."
+          "temperature is above your BMS/manufacturer charge cutoff before wall or solar charging."
       );
     } else if (solarTemperatureUnconfirmed) {
       warnings.push(
-        "BATTERY TEMPERATURE UNCONFIRMED: Solar charging estimate assumes cells are " +
-          "safely above 0\u00b0C (32\u00b0F). Never charge LiFePO4 at or below freezing."
+        "BATTERY TEMPERATURE UNCONFIRMED: Charging estimate assumes cells are " +
+          "safely above 0\u00b0C (32\u00b0F). Never charge LiFePO4 (wall AC or solar) at or below freezing."
       );
     }
     if (usableWh <= 0) {
@@ -1327,9 +1328,14 @@ _ENGINE_JS = """(function (root) {
     if (inverterEffPct < 100) {
       warnings.push(
         "Inverter idle/tare draw: AC inverters also consume continuous standby power " +
-          "(typically 10-40 W) in addition to the " + inverterEffPct + "% conversion efficiency."
+          "(typically 10-40 W) in addition to the " + inverterEffPct + "% conversion efficiency " +
+          "— use Direct DC/USB-C ports for small loads like routers."
       );
     }
+    warnings.push(
+      "Rolling blackouts: During short 1-2 hour grid windows, check your station's AC wall " +
+        "recharge wattage (charging slows above ~80% SoC, and simultaneous loads reduce net recharge)."
+    );
     warnings.push(
       "GENERATOR CO SAFETY: If recharging with a fuel generator, run outdoors at least " +
         "20 ft (6 m) from doors, windows, and vents — NEVER indoors or in a garage."
@@ -2003,7 +2009,8 @@ _UI_JS = """(function () {
         el("div", { "class": "callout-danger", role: "alert" }, [
           el("strong", null, "DO NOT CHARGE LiFePO4 AT OR BELOW 0\u00b0C (32\u00b0F)! "),
           "Solar charging has been set to 0 Wh/day in this autonomy estimate. " +
-            "Disconnect solar/AC chargers until battery cells warm above 5\u00b0C (41\u00b0F)."
+            "Disconnect ALL chargers (wall AC, generator, and solar) until battery " +
+            "cells warm above 5\u00b0C (41\u00b0F)."
         ])
       );
     } else if (res.solarTemperatureUnconfirmed) {
@@ -2256,6 +2263,28 @@ _UI_JS = """(function () {
         byId("pwr-eff").value = btn.getAttribute("data-inv-eff");
         for (var k = 0; k < effChips.length; k++) {
           effChips[k].classList.remove("active");
+        }
+        btn.classList.add("active");
+        updatePower();
+      });
+    }
+
+    var loadPresets = document.querySelectorAll("[data-pwr-preset]");
+    for (var lp = 0; lp < loadPresets.length; lp++) {
+      loadPresets[lp].addEventListener("click", function (ev) {
+        var btn = ev.currentTarget;
+        var mode = btn.getAttribute("data-load-mode") || "watts_hours";
+        var eff = btn.getAttribute("data-eff") || "85";
+        byId("pwr-load-mode").value = mode;
+        byId("pwr-eff").value = eff;
+        if (mode === "wh_day") {
+          byId("pwr-load-wh").value = btn.getAttribute("data-wh") || "1200";
+        } else {
+          byId("pwr-load-w").value = btn.getAttribute("data-w") || "50";
+          byId("pwr-load-h").value = btn.getAttribute("data-h") || "8";
+        }
+        for (var m = 0; m < loadPresets.length; m++) {
+          loadPresets[m].classList.remove("active");
         }
         btn.classList.add("active");
         updatePower();
@@ -2787,6 +2816,28 @@ def render_calculators_page(
         <label for="pwr-load-h">Run Time (Hours/day)</label>
         <input id="pwr-load-h" type="number" min="0.1" max="24" step="any" value="8"
           inputmode="decimal">
+      </div>
+    </div>
+
+    <div class="field" style="margin-bottom:0.85rem;">
+      <label>Example Loads (auto-sets mode &amp; DC/AC efficiency)</label>
+      <div class="chip-row" aria-label="Example battery load presets">
+        <button type="button" class="chip-btn" data-pwr-preset="router"
+          data-load-mode="watts_hours" data-w="10" data-h="24" data-eff="100">
+          Router / Fiber (~10W DC, 24h)
+        </button>
+        <button type="button" class="chip-btn" data-pwr-preset="blanket"
+          data-load-mode="watts_hours" data-w="50" data-h="8" data-eff="85">
+          Electric Blanket (~50W, 8h)
+        </button>
+        <button type="button" class="chip-btn" data-pwr-preset="cpap"
+          data-load-mode="watts_hours" data-w="35" data-h="8" data-eff="85">
+          CPAP (~35W, 8h)
+        </button>
+        <button type="button" class="chip-btn" data-pwr-preset="fridge"
+          data-load-mode="wh_day" data-wh="1200" data-eff="85">
+          Fridge (~1,200 Wh/day)
+        </button>
       </div>
     </div>
 

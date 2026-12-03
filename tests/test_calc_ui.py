@@ -698,6 +698,12 @@ def test_js_battery_solar_and_freeze_lockout_vectors() -> None:
     freeze = out["freezeF"]
     assert isinstance(freeze, dict)
     assert freeze["freezeLockout"] is True
+    freeze_warn = " ".join(str(w) for w in freeze["warnings"])  # type: ignore[union-attr]
+    assert "wall AC, generator, or solar" in freeze_warn
+    assert "Rolling blackouts" in freeze_warn
+    page_html = render_calculators_page()
+    assert 'data-pwr-preset="router"' in page_html
+    assert 'data-pwr-preset="blanket"' in page_html
     assert math.isclose(float(freeze["effectiveSolarWh"]), 0.0, abs_tol=1e-9)
     assert freeze["selfSustaining"] is False
     assert freeze["energyBalanceStatus"] == "deficit"

@@ -1384,7 +1384,7 @@ def test_binder_zero_drift_custom_cards_and_drag_drop_upload(
 
     root = repo_root()
     modules, builtin_cards = load_binder_modules_and_cards(root / "binder")
-    assert len(builtin_cards) == 23
+    assert len(builtin_cards) == 24
     assert lint_binder_cards(builtin_cards) == []
     committed_html = (root / "binder" / "golden-minute-binder.html").read_text(encoding="utf-8")
     assert committed_html == render_interactive_binder_html(modules, builtin_cards)

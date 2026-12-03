@@ -30,6 +30,12 @@ def test_prep_ui_zero_cdn_csp_and_structure() -> None:
     assert 'id="btn-prompt"' in page
     assert "Sanitation &amp; Water-Savers" in page
     assert "Health &amp; Household Medical" in page
+    assert 'id="sec-evac"' in page
+    assert "5-Minute Evacuation (Grab-and-Go Bag)" in page
+    assert "ABC fire extinguisher or fire blanket" in page
+    assert "Mini-UPS for home router/modem" in page
+    assert "Heavy plastic sheeting, wide duct tape" in page
+    assert "Battery AM/FM & weather alert radio" in page
 
     # No old rubric/compliance jargon
     assert "VIABLE SHELTER-IN-PLACE" not in page

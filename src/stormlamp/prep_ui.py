@@ -725,6 +725,41 @@ _CSS = """
     min-height: 1.2em;
   }
 
+  details.grab-sec {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 0.9rem 1.1rem;
+    margin-bottom: 0.85rem;
+  }
+  details.grab-sec summary {
+    list-style: none;
+    cursor: pointer;
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+  }
+  details.grab-sec summary::-webkit-details-marker { display: none; }
+  details.grab-sec[open] summary {
+    padding-bottom: 0.55rem;
+    margin-bottom: 0.65rem;
+    border-bottom: 1px solid var(--line);
+  }
+  details.grab-sec summary h2 {
+    margin: 0;
+    font-size: 1.05rem;
+    font-weight: 700;
+    color: var(--ink);
+  }
+  details.grab-sec .grab-chev {
+    font-size: 0.8rem;
+    color: var(--muted);
+    margin-left: 0.35rem;
+  }
+  details.grab-sec[open] .grab-chev { display: inline-block; transform: rotate(180deg); }
+
   details.sources {
     background: var(--card);
     border: 1px solid var(--line);
@@ -748,7 +783,7 @@ _CSS = """
 
   @media (max-width: 680px) {
     .wrap { padding: 0.65rem; }
-    header.site-hdr, .setup-card, .summary-strip, section.plan-sec, .export-card {
+    header.site-hdr, .setup-card, .summary-strip, section.plan-sec, details.grab-sec, .export-card {
       padding: 0.8rem 0.85rem;
     }
     h1 { font-size: 1.22rem; }
@@ -775,7 +810,7 @@ _CSS = """
     body { background: #ffffff; padding: 0; font-size: 10pt; color: #000000; }
     .wrap { max-width: none; padding: 0; }
     header.site-hdr, .setup-card, .mini-actions, .mode-toggle, .ref-links,
-    .export-card, details.sources, li.gear-drawer-row, .public-print-hide {
+    .export-card, details.sources, details.grab-sec:not([open]), li.gear-drawer-row, .public-print-hide {
       display: none !important;
     }
     .print-header {
@@ -795,13 +830,14 @@ _CSS = """
     .summary-strip .stat:nth-child(3) { display: none; }
     .summary-strip .stat:nth-child(2) { border-right: 0; }
     .stat-v { font-size: 12pt; }
-    section.plan-sec {
+    section.plan-sec, details.grab-sec[open] {
       border: 1px solid #bbbbbb;
       padding: 0.55rem 0.7rem;
       margin-bottom: 0.5rem;
       break-inside: avoid;
     }
-    .sec-head h2 { font-size: 11.5pt; }
+    .sec-head h2, details.grab-sec summary h2 { font-size: 11.5pt; }
+    details.grab-sec .grab-chev { display: none; }
     li.check-item { padding: 0.28rem 0; }
     .note-box { padding: 0.35rem 0.55rem; margin-bottom: 0.4rem; font-size: 9pt; }
   }
@@ -955,17 +991,21 @@ _SCRIPT = r"""
     const isApt = state.dwelling === "apartment";
     if (state.unit === "metric") {
       const jerry20 = Math.ceil((gal * GAL_TO_L) / 20);
+      const jugs10 = Math.ceil((gal * GAL_TO_L) / 10);
       if (gal >= 45 && !isApt) {
         return (
           "~" + drums55 + "\u00d7 200 L drum" + (drums55 > 1 ? "s" : "") +
           " or ~" + jerry20 + "\u00d7 20 L jerrycans"
         );
       }
-      if (gal >= 30 && isApt) {
-        return (
-          "~" + jerry20 + "\u00d7 20 L jerrycans " +
-          "(or store 1\u20132 weeks + bathtub bladder / filter)"
-        );
+      if (isApt) {
+        if (gal >= 30) {
+          return (
+            "carryable \u226410 L jugs (~" + jugs10 + " jugs for stairs, " +
+            "or store 1\u20132 weeks + bathtub bladder / filter)"
+          );
+        }
+        return "~" + jugs10 + "\u00d7 10 L carryable jugs (easier on stairs than 20 L jerrycans)";
       }
       const jugs5 = Math.ceil((gal * GAL_TO_L) / 5);
       return "~" + jerry20 + "\u00d7 20 L jerrycans (or " + jugs5 + "\u00d7 5 L jugs)";
@@ -976,11 +1016,15 @@ _SCRIPT = r"""
         " (or ~" + jugs7 + "\u00d7 7-gal Aquatainers)"
       );
     }
-    if (gal >= 30 && isApt) {
-      return (
-        "~" + jugs7 + "\u00d7 7-gal Aquatainers or " + jugs1 + "\u00d7 1-gal jugs " +
-        "(or store 1\u20132 weeks + bathtub bladder / filter)"
-      );
+    if (isApt) {
+      const jugs25 = Math.ceil(gal / 2.5);
+      if (gal >= 30) {
+        return (
+          "carryable 2.5\u20133 gal jugs (~" + jugs25 + " jugs for stairs, " +
+          "or store 1\u20132 weeks + bathtub bladder / filter)"
+        );
+      }
+      return "~" + jugs25 + "\u00d7 2.5-gal carryable jugs (or " + jugs1 + "\u00d7 1-gal jugs)";
     }
     return "~" + jugs7 + "\u00d7 7-gal Aquatainers or " + jugs1 + "\u00d7 1-gal jugs";
   }
@@ -1046,13 +1090,14 @@ _SCRIPT = r"""
     };
   }
 
-  function renderChecklist(listId, sectionKey, items) {
+  function renderChecklist(listId, sectionKey, items, includeInProgress) {
     const ul = document.getElementById(listId);
     if (!ul) return;
+    const countProgress = includeInProgress !== false;
     ul.textContent = "";
     items.forEach(function (item) {
       const key = sectionKey + ":" + item.id;
-      currentVisibleKeys.push(key);
+      if (countProgress) currentVisibleKeys.push(key);
       const isChecked = !!state.checked[key];
 
       const li = el("li", "check-item" + (isChecked ? " checked" : ""));
@@ -1396,9 +1441,9 @@ _SCRIPT = r"""
       },
       {
         id: "tp_bags",
-        title: "Toilet paper, soap & heavy trash bags (" + p.d + " days)",
+        title: "Toilet paper, soap, heavy trash bags & menstrual/hygiene supplies (" + p.d + " days)",
         qty: Math.max(2, Math.ceil((peopleCount * p.d) / 7)) + " rolls TP",
-        note: "Include menstrual or incontinence supplies if needed."
+        note: "Stock bar/liquid soap, heavy trash bags, and any menstrual or incontinence supplies needed."
       }
     ];
     if (p.d >= 3) {
@@ -1462,9 +1507,10 @@ _SCRIPT = r"""
       },
       {
         id: "personal_med",
-        title: "Personal essentials",
+        title: "Personal care & hygiene essentials",
         qty: "As needed",
-        note: "Spare eyeglasses/contacts, hearing-aid batteries, sunscreen."
+        note: "Spare eyeglasses/contacts, hearing-aid batteries, toothbrush & toothpaste, " +
+          "lip balm/skin cream, and sunscreen."
       }
     ];
     if (p.meds.has("daily_rx_meds")) {
@@ -1506,13 +1552,13 @@ _SCRIPT = r"""
           "windows, and vents \u2014 never inside a home, attached garage, or balcony."
       });
     }
-    if (p.conds.has("extreme_cold") && !p.gear.has("wood_stove")) {
+    if (p.conds.has("extreme_cold")) {
       powerNotes.push({
         type: "warn",
-        lead: "Cold weather:",
+        lead: "Cold weather & CO safety:",
         text: "Never heat indoors with a gas oven, camp stove, or grill. Keep warm " +
-          "layers and sleeping bags ready, and know how to shut off and drain water " +
-          "pipes before freezing temps."
+          "layers and sleeping bags ready, preserve ventilation in sealed rooms, and " +
+          "know how to shut off and drain water pipes before freezing temps."
       });
     }
     renderNotes("power-notes", powerNotes);
@@ -1532,15 +1578,36 @@ _SCRIPT = r"""
       },
       {
         id: "radio",
-        title: "Battery or hand-crank NOAA weather radio",
+        title: "Battery AM/FM & weather alert radio",
         qty: "1 radio + batteries",
-        note: "Receives local alerts and news when cell towers and internet are down."
+        note: "Receives local news and alerts (AM/FM, plus NOAA/weather band or shortwave " +
+          "where used) when cell towers and internet fail."
       },
       {
         id: "co_smoke",
         title: "Battery-powered CO & smoke alarms",
         qty: "Verify batteries",
         note: "Essential if using backup power, alternative heat, or generators nearby."
+      },
+      {
+        id: "fire_safety",
+        title: "ABC fire extinguisher or fire blanket",
+        qty: "1 per floor",
+        note: "Keep near cooking areas and backup power gear — outages spike home fire risk."
+      },
+      {
+        id: "router_ups",
+        title: "Mini-UPS for home router/modem & backup comms (optional)",
+        qty: "12V / USB-C",
+        note: "Keeps fiber internet online during blackouts if your ISP stays powered " +
+          "(check plug/voltage). Check if your phone supports satellite SOS; cheap " +
+          "FRS/PMR446 walkie-talkies help nearby family stay in touch."
+      },
+      {
+        id: "shelter_seal",
+        title: "Heavy plastic sheeting, wide duct tape & cordage",
+        qty: "1 roll each",
+        note: "Seals broken windows, roof leaks, or drafts fast during storms or prolonged outages."
       },
       {
         id: "cash_docs",
@@ -1562,15 +1629,18 @@ _SCRIPT = r"""
         id: "battery_station",
         title: "Battery station / solar panels (tested on real loads)",
         qty: "Keep ~80% charged",
-        note: "Test fridge or medical device runtime ahead of time using the Battery Calculator."
+        note: "Test fridge or medical device runtime in the Battery Calculator; fast AC " +
+          "wall recharge helps during short rolling-blackout windows."
       });
     }
     if (p.conds.has("extreme_cold")) {
       powerItems.push({
         id: "cold_gear",
-        title: "Warm layers, sleeping bags & pipe shutoff wrench",
+        title: "Warm layers, sleeping bags, thermos, hot-water bottle & shutoff wrench",
         qty: peopleCount + " sets",
-        note: "Close off one small room to hold body heat if heating fails."
+        note: "Close off one small room (or pitch a tent indoors) to hold body heat \u2014 " +
+          "zero stoves/flames inside. Fill hot-water bottles with hot (not boiling) water, " +
+          "and never pair one with an electric blanket."
       });
     }
     if (p.conds.has("extreme_heat")) {
@@ -1591,6 +1661,63 @@ _SCRIPT = r"""
     }
     renderChecklist("list-power", "power", powerItems);
 
+    // 6. Optional 5-Minute Evacuation (Grab-and-Go Bag)
+    const evacItems = [
+      {
+        id: "evac_bag",
+        title: "Sturdy backpack + closed-toe walking shoes",
+        qty: peopleCount + " set" + (peopleCount > 1 ? "s" : ""),
+        note: "Backpack keeps hands free on stairs, rain, or debris (use a wheeled bag if " +
+          "mobility requires it). Keep sturdy shoes by the bed or door."
+      },
+      {
+        id: "evac_layers",
+        title: "Off-season warm layer, rain jacket & wool socks",
+        qty: peopleCount + " set" + (peopleCount > 1 ? "s" : ""),
+        note: "Warm-weather evacuations often stretch into cold nights or rain."
+      },
+      {
+        id: "evac_docs",
+        title: "Waterproof pouch: IDs, cash, Rx list & family contacts",
+        qty: "1 on-body pouch",
+        note: "Keep on your person with small bills and a written reunion spot, plus " +
+          "encrypted or photo copies on your phone/cloud."
+      },
+      {
+        id: "evac_kit",
+        title: "Headlamp, charged power bank/cable, water & quick snacks",
+        qty: "Per bag",
+        note: "Pack at least a 72-hour minimum supply of critical prescriptions, spare " +
+          "eyeglasses, and a whistle."
+      },
+      {
+        id: "evac_route",
+        title: "Keep car tank \u2265 \u00bd full (or know your walk/transit route)",
+        qty: "Habit",
+        note: "Roads gridlock and fuel stations empty fast. Pick two routes out and an " +
+          "out-of-area reunion contact."
+      }
+    ];
+    if (p.children > 0 || p.infants > 0) {
+      evacItems.push({
+        id: "evac_kids",
+        title: "Child contact cards & soft infant carrier",
+        qty: (p.children + p.infants) + " child" + (p.children + p.infants > 1 ? "ren" : ""),
+        note: "Tuck a name + parent-phone card into each child's pocket; a soft carrier " +
+          "works on stairs and debris where strollers fail."
+      });
+    }
+    if (p.dogs > 0 || p.cats > 0) {
+      evacItems.push({
+        id: "evac_pets",
+        title: "Pet carrier, leash, collapsible bowls & 3-day food",
+        qty: (p.dogs + p.cats) + " pet" + (p.dogs + p.cats > 1 ? "s" : ""),
+        note: "Keep carriers accessible near the exit along with vet/microchip records."
+      });
+    }
+    const evacEl = document.getElementById("sec-evac");
+    renderChecklist("list-evac", "evac", evacItems, !!(evacEl && evacEl.open));
+
     updateProgress();
   }
 
@@ -1606,7 +1733,7 @@ _SCRIPT = r"""
         ") | Food ~" + fmtWt(p.totalFoodLb, 0) + " (" + fmtNum(p.dailyKcal, 0) + " kcal/day)",
       ""
     ];
-    document.querySelectorAll("section.plan-sec").forEach(function (sec) {
+    document.querySelectorAll("section.plan-sec, details.grab-sec[open]").forEach(function (sec) {
       const h = sec.querySelector("h2");
       if (h) lines.push(h.textContent.toUpperCase());
       sec.querySelectorAll("li.check-item").forEach(function (li) {
@@ -1721,6 +1848,11 @@ _SCRIPT = r"""
       }
       if (saved.checked && typeof saved.checked === "object") state.checked = saved.checked;
     } catch (_) {}
+  }
+
+  const evacDetails = document.getElementById("sec-evac");
+  if (evacDetails) {
+    evacDetails.addEventListener("toggle", function () { render(); });
   }
 
   // Event bindings
@@ -2273,6 +2405,20 @@ def render_prep_planner_page(
     </div>
   </section>
 
+  <details class="grab-sec" id="sec-evac">
+    <summary>
+      <h2>6. 5-Minute Evacuation (Grab-and-Go Bag)</h2>
+      <span class="sec-meta">
+        Optional &middot; Pack before you need it<span class="grab-chev">&#9660;</span>
+      </span>
+    </summary>
+    <div class="note-box info">
+      <strong>Prepare beforehand:</strong> Never delay leaving to gather belongings. When open,
+      these items are included in your printout and copied checklist.
+    </div>
+    <ul class="checklist" id="list-evac"></ul>
+  </details>
+
   <section class="export-card" aria-label="Export and chat handoff">
     <div>
       <div class="export-btns">
@@ -2307,6 +2453,12 @@ def render_prep_planner_page(
         <strong>No artificial caps:</strong> Every total reflects the exact number of days
         you enter. Weight and storage notes are practical guidance so you can decide how much
         to store vs. filter or replenish.
+      </li>
+      <li>
+        <strong>Grounded in real prolonged disruptions:</strong> Alongside official FEMA, WHO,
+        and CDC guidance, these lists fold in practical lessons from multi-day urban blackouts,
+        hurricanes, and sudden evacuations &mdash; such as carryable water jugs for stairs,
+        off-season warm layers, plastic sheeting and duct tape, and 12V router backups.
       </li>
     </ul>
   </details>
