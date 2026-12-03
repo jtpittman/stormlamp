@@ -238,9 +238,8 @@ def build_public_calc_reference_bars(resolver: SourceResolver) -> dict[str, str]
         ),
         (
             '<span class="ref-note">'
-            "No single upstream government PDF &mdash; derived from standard electrical physics "
-            "(Wh, DoD, inverter efficiency, 0&deg;C LiFePO4 charge cutoff); verify against your "
-            "battery &amp; inverter manuals."
+            "Based on standard battery math (Wh, depth of discharge, inverter efficiency, "
+            "0&deg;C LiFePO4 charge cutoff) &mdash; verify against your battery and inverter manuals."
             "</span>"
         ),
     ]

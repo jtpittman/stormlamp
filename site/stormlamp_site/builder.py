@@ -170,7 +170,7 @@ def build_public_site(
         binder_raw,
         base_path=norm_base,
         description=(
-            "Stormlamp 0-watt printable emergency cards: 23 pure black-and-white household cards "
+            "Stormlamp 0-watt printable emergency cards: 24 pure black-and-white household cards "
             "with presets and browser pre-fill."
         ),
     )

@@ -29,12 +29,6 @@ GITHUB_REPO_URL = "https://github.com/jtpittman/stormlamp"
 
 _SCRIPT_TAG_RE = re.compile(r"<script(?:\s[^>]*)?>(.*?)</script>", re.DOTALL | re.IGNORECASE)
 
-_EVIDENCE_LABELS: dict[str, str] = {
-    "owned": "Owned",
-    "tested": "Tested",
-    "spec-only": "Spec-only",
-}
-
 
 def compute_script_csp_hashes(html_doc: str) -> list[str]:
     """Compute `'sha256-...'` CSP source tokens for every inline `<script>` in `html_doc`."""
@@ -346,9 +340,9 @@ def render_landing_page(*, base_path: str = "/") -> str:
     <p class="hero-kicker">Zero-Watt Preparedness First</p>
     <h2 class="hero-title">Print your emergency cards before the power goes out.</h2>
     <p class="hero-lead">
-      Stormlamp's public tools run 100% locally in your browser with zero accounts, zero cookies,
-      and zero third-party CDNs. Start with the printable 0-watt card builder, plan your household
-      supplies, verify emergency math offline, or self-host the full medical &amp; maps library.
+      Stormlamp's public tools run 100% offline in your browser with no accounts and no tracking.
+      Start with printable 0-watt cards, plan household supplies, verify emergency math, or
+      self-host the full medical &amp; maps library.
     </p>
     <div class="hero-actions">
       <a class="btn primary" href="{html.escape(b + "binder/", quote=True)}">
@@ -390,9 +384,9 @@ def render_landing_page(*, base_path: str = "/") -> str:
         <span class="pill-tag accent">1&ndash;365 Days</span>
       </div>
       <p>
-        Honest, uncapped water, calorie, sanitation, health, and outage checklists tuned to your
-        household size, pets, dwelling, cooking gear, and conditions — with optional collapsed
-        buying specs &amp; verified picks on durable gear rows.
+        Water, food, sanitation, health, outage, and 5-minute evacuation checklists tuned to your
+        household size, pets, dwelling, cooking gear, and conditions &mdash; with optional buying
+        guides for key gear.
       </p>
       <div class="tool-card-actions">
         <a class="btn" href="{html.escape(b + "prep/", quote=True)}">Open Supply Planner</a>
@@ -420,9 +414,9 @@ def render_landing_page(*, base_path: str = "/") -> str:
         <span class="pill-tag">Watts-First Specs</span>
       </div>
       <p>
-        Start with hardware you already own. Honest idle/load watt numbers separating your
-        always-on Library Host from optional local AI servers (Pi 5 / N100 &rarr; Mac Mini &rarr;
-        DGX Spark), LiFePO4 UPS/solar sizing, and durable prep gear criteria.
+        Start with hardware you already own. Idle and load watt numbers separating your always-on
+        Library Host from optional local AI servers (Pi 5 / N100 &rarr; Mac Mini &rarr; DGX Spark),
+        LiFePO4 UPS/solar sizing, and durable prep gear.
       </p>
       <div class="tool-card-actions">
         <a class="btn" href="{html.escape(b + "gear/", quote=True)}">Read Hardware Guide</a>
@@ -461,9 +455,8 @@ def render_landing_page(*, base_path: str = "/") -> str:
       <div style="flex:1; min-width:240px;">
         <h2 style="margin:0; font-size:1.02rem;">Self-Host the Full Offline Library (Docker)</h2>
         <p style="margin:0.2rem 0 0; font-size:0.85rem; color:var(--muted);">
-          Run 20+ verified medical/survival PDFs, WikiMed &amp; iFixit ZIMs, and zero-CDN vector
-          maps on any Pi 5, mini-PC, Mac, or old laptop. Zero merchant picks or affiliate code
-          are ever shipped in self-hosted containers.
+          Run 20+ verified medical/survival PDFs, WikiMed &amp; iFixit ZIMs, and offline vector
+          maps on any Pi 5, mini-PC, Mac, or old laptop.
         </p>
       </div>
       <a class="btn" href="{html.escape(GITHUB_REPO_URL, quote=True)}"
@@ -477,7 +470,7 @@ def render_landing_page(*, base_path: str = "/") -> str:
   </main>
 
   <footer class="site-ftr">
-    Stormlamp Public Static Suite &middot; Zero trackers, zero cookies, zero external CDNs &middot;
+    Stormlamp &middot; Runs offline in your browser &middot; No accounts, no tracking &middot;
     <a href="{html.escape(b + "binder/", quote=True)}">0-Watt Cards</a> &middot;
     <a href="{html.escape(b + "prep/", quote=True)}">Supply Planner</a> &middot;
     <a href="{html.escape(b + "calc/", quote=True)}">Calculators</a> &middot;
@@ -575,11 +568,6 @@ PUBLIC_PREP_EXTRA_CSS = """
     color: var(--muted);
     white-space: nowrap;
   }
-  .ev-badge.owned, .ev-badge.tested {
-    background: #f0fdf4;
-    border-color: #86efac;
-    color: var(--ok);
-  }
   .ev-badge.merchant {
     background: var(--accent-soft);
     border-color: #cbd9ec;
@@ -661,9 +649,6 @@ def _serialize_prep_catalog_payload(
                             "label": p.label,
                             "merchant_label": p.merchant_label,
                             "url": p.url,
-                            "evidence": _EVIDENCE_LABELS.get(p.evidence, p.evidence),
-                            "evidence_key": p.evidence,
-                            "last_verified": p.last_verified,
                             "rationale": p.rationale,
                             "is_paid_link": p.is_paid_link,
                             "rel": p.rel,
@@ -712,7 +697,7 @@ _PUBLIC_PREP_ENHANCER_JS = r"""(function () {
 
     if (entry.chain_of_custody_note) {
       var coc = el("div", "drawer-coc-note");
-      var lead = el("strong", "", "Life-safety chain of custody: ");
+      var lead = el("strong", "", "Buy from an authorized dealer: ");
       coc.appendChild(lead);
       coc.appendChild(document.createTextNode(entry.chain_of_custody_note));
       wrap.appendChild(coc);
@@ -728,9 +713,7 @@ _PUBLIC_PREP_ENHANCER_JS = r"""(function () {
     }
 
     if (entry.components && entry.components.length) {
-      var compHeading = totalPicks > 0
-        ? "Vetted options & local alternatives"
-        : "Sourcing guidance";
+      var compHeading = totalPicks > 0 ? "Options" : "Local options";
       wrap.appendChild(el("div", "spec-drawer-heading", compHeading));
       entry.components.forEach(function (comp) {
         var box = el("div", "drawer-comp");
@@ -753,8 +736,9 @@ _PUBLIC_PREP_ENHANCER_JS = r"""(function () {
 
             var badges = el("span", "drawer-badges");
             badges.appendChild(el("span", "ev-badge merchant", p.merchant_label));
-            badges.appendChild(el("span", "ev-badge " + p.evidence_key, p.evidence));
-            badges.appendChild(el("span", "ev-badge", "Verified " + p.last_verified));
+            if (p.is_paid_link) {
+              badges.appendChild(el("span", "ev-badge", "Affiliate"));
+            }
             top.appendChild(badges);
             pli.appendChild(top);
 
@@ -766,7 +750,7 @@ _PUBLIC_PREP_ENHANCER_JS = r"""(function () {
           box.appendChild(plist);
         } else if (comp.buy_locally_note) {
           var localBox = el("div", "drawer-buy-local");
-          localBox.appendChild(el("strong", "", "Buy locally / specs-only: "));
+          localBox.appendChild(el("strong", "", "Buy locally: "));
           localBox.appendChild(document.createTextNode(comp.buy_locally_note));
           box.appendChild(localBox);
         }
@@ -774,35 +758,29 @@ _PUBLIC_PREP_ENHANCER_JS = r"""(function () {
       });
     }
 
-    var foot = el("div", "drawer-foot");
-    var disc = el("div", "drawer-disclosure");
-    if (entry.has_paid_links) {
-      var discText = "Disclosure: " + DATA.ftc_disclosure;
-      if (entry.has_amazon_paid_links && DATA.amazon_boilerplate) {
-        discText += " " + DATA.amazon_boilerplate;
+    if (entry.has_paid_links || entry.gear_href) {
+      var foot = el("div", "drawer-foot");
+      if (entry.has_paid_links) {
+        var disc = el("div", "drawer-disclosure");
+        var discText = "Disclosure: " + DATA.ftc_disclosure;
+        if (entry.has_amazon_paid_links && DATA.amazon_boilerplate) {
+          discText += " " + DATA.amazon_boilerplate;
+        }
+        disc.textContent = discText;
+        foot.appendChild(disc);
       }
-      disc.textContent = discText;
-    } else if (entry.risk_class === "life_safety") {
-      disc.textContent =
-        "Non-affiliate links: life-safety items link directly to manufacturers " +
-        "or authorized distributors only.";
-    } else {
-      disc.textContent =
-        "Direct canonical links (no affiliate tags active in this build).";
+      if (entry.gear_href) {
+        var glink = document.createElement("a");
+        glink.className = "drawer-guide-link";
+        glink.href = entry.gear_href;
+        glink.textContent = "Full specs & tradeoffs in Hardware & Gear Guide \u2192";
+        foot.appendChild(glink);
+      }
+      wrap.appendChild(foot);
     }
-    foot.appendChild(disc);
-
-    if (entry.gear_href) {
-      var glink = document.createElement("a");
-      glink.className = "drawer-guide-link";
-      glink.href = entry.gear_href;
-      glink.textContent = "Full rationale & specs in Hardware & Gear Guide \u2192";
-      foot.appendChild(glink);
-    }
-    wrap.appendChild(foot);
 
     return {
-      buttonLabel: totalPicks > 0 ? "Buying specs & picks" : "Buying specs",
+      buttonLabel: totalPicks > 0 ? "Buying specs & options" : "Buying specs",
       bodyNode: wrap
     };
   });
@@ -820,6 +798,7 @@ def render_public_prep_body_end_html(
     data_json = json.dumps(payload, separators=(",", ":")).replace("</", "<\\/")
     js_body = _PUBLIC_PREP_ENHANCER_JS.replace("__STORMLAMP_PUBLIC_PREP_DATA__", data_json)
 
+    disc_block = ""
     if resolved.has_paid_links:
         disc_parts = [f"<strong>Disclosure:</strong> {html.escape(FTC_COMMISSION_DISCLOSURE_PLURAL)}"]
         if resolved.has_amazon_paid_links:
@@ -828,19 +807,13 @@ def render_public_prep_body_end_html(
             "Life-safety items (N95s, trauma care, water filters, CO/smoke alarms, lithium power) "
             "link strictly to manufacturers or authorized distributors with zero marketplace links."
         )
-        disc_html = " ".join(disc_parts)
-    else:
-        disc_html = (
-            "<strong>Editorial note:</strong> Durable gear drawers show technical specs and direct "
-            "canonical links (no affiliate tags are active in this build). Commodity grocery rows "
-            "remain untouched."
-        )
+        disc_block = f'    <div style="margin-bottom:0.35rem;">{" ".join(disc_parts)}</div>\n'
 
     return (
         '<div class="wrap" style="padding-top:0;">\n'
         '  <footer class="prep-public-ftr public-print-hide">\n'
-        f"    <div>{disc_html}</div>\n"
-        '    <div style="margin-top:0.35rem;">'
+        f"{disc_block}"
+        "    <div>"
         f'<a href="{html.escape(b + "gear/", quote=True)}">'
         "Read the full Hardware &amp; Gear Guide &rarr;</a> &middot; "
         f'<a href="{html.escape(b + "binder/", quote=True)}">0-Watt Printable Prep Cards</a>'
@@ -1192,11 +1165,11 @@ _GEAR_CSS = (
 
 
 def _render_gear_pick_html(pick: ResolvedPick) -> str:
-    ev_label = _EVIDENCE_LABELS.get(pick.evidence, pick.evidence)
-    ev_cls = "pill-tag accent" if pick.evidence in ("owned", "tested") else "pill-tag"
     link_label = f"View at {pick.merchant_label} \u2197"
-    paid_badge = (
-        '<span class="pill-tag">Affiliate link</span>' if pick.is_paid_link else ""
+    meta_html = (
+        '  <div class="pick-meta"><span class="pill-tag">Affiliate link</span></div>\n'
+        if pick.is_paid_link
+        else ""
     )
     return (
         '<li class="pick-row">\n'
@@ -1207,11 +1180,7 @@ def _render_gear_pick_html(pick: ResolvedPick) -> str:
         f'target="_blank" rel="{html.escape(pick.rel, quote=True)}">'
         f"{html.escape(link_label)}</a></span>\n"
         "  </div>\n"
-        '  <div class="pick-meta">\n'
-        f'    <span class="{ev_cls}">Evidence: {html.escape(ev_label)}</span>\n'
-        f'    <span class="pill-tag">Verified {html.escape(pick.last_verified)}</span>\n'
-        f"    {paid_badge}\n"
-        "  </div>\n"
+        f"{meta_html}"
         f'  <p class="pick-rat">{html.escape(pick.rationale)}</p>\n'
         "</li>"
     )
@@ -1228,7 +1197,7 @@ def _render_gear_component_html(comp: ResolvedComponent) -> str:
     elif comp.buy_locally_note:
         body_parts.append(
             '<div class="buy-local-box">'
-            f"<strong>Buy locally / specs-only:</strong> {html.escape(comp.buy_locally_note)}"
+            f"<strong>Buy locally:</strong> {html.escape(comp.buy_locally_note)}"
             "</div>"
         )
     return '<div class="comp-card">\n' + "\n".join(body_parts) + "\n</div>"
@@ -1237,13 +1206,16 @@ def _render_gear_component_html(comp: ResolvedComponent) -> str:
 def _render_gear_item_card(item: ResolvedItem) -> str:
     badges: list[str] = []
     if item.risk_class == "life_safety":
-        badges.append('<span class="pill-tag danger">Life-Safety &middot; Authorized Supply</span>')
-    else:
-        badges.append('<span class="pill-tag">Durable Gear</span>')
-    if item.stormlamp_mode:
+        badges.append('<span class="pill-tag danger">Life-Safety</span>')
+    if item.stormlamp_mode and item.gear_section in ("library_host", "storage", "inference_server"):
         badges.append(
             f'<span class="pill-tag accent">Mode: {html.escape(item.stormlamp_mode)}</span>'
         )
+    badges_html = (
+        f'    <div style="display:flex;gap:0.3rem;flex-wrap:wrap;">{"".join(badges)}</div>\n'
+        if badges
+        else ""
+    )
 
     watts_html = ""
     if item.idle_watts or item.load_watts:
@@ -1260,7 +1232,7 @@ def _render_gear_item_card(item: ResolvedItem) -> str:
     if item.chain_of_custody_note:
         coc_html = (
             '<div class="callout-warn" style="margin:0.5rem 0;">'
-            "<strong>Verifiable chain of custody &amp; lot traceability:</strong> "
+            "<strong>Buy from an authorized dealer:</strong> "
             f"{html.escape(item.chain_of_custody_note)}"
             "</div>"
         )
@@ -1270,7 +1242,7 @@ def _render_gear_item_card(item: ResolvedItem) -> str:
     if item.tradeoffs:
         t_li = "".join(f"<li>{html.escape(t)}</li>" for t in item.tradeoffs)
         tradeoffs_html = (
-            '<div class="gear-subhead">Honest cost, power &amp; model tradeoffs</div>'
+            '<div class="gear-subhead">Tradeoffs</div>'
             f'<ul class="gear-ul">{t_li}</ul>'
         )
 
@@ -1287,13 +1259,6 @@ def _render_gear_item_card(item: ResolvedItem) -> str:
             )
             + "</div>"
         )
-    elif item.risk_class == "life_safety":
-        item_disc = (
-            '<div class="item-disclosure">'
-            "Non-affiliate links only: life-safety items link strictly to manufacturer direct "
-            "or authorized distributors."
-            "</div>"
-        )
     else:
         item_disc = ""
 
@@ -1301,15 +1266,15 @@ def _render_gear_item_card(item: ResolvedItem) -> str:
         f'<article class="gear-item" id="item-{html.escape(item.id, quote=True)}">\n'
         '  <div class="gear-item-top">\n'
         f"    <h3>{html.escape(item.title)}</h3>\n"
-        f'    <div style="display:flex;gap:0.3rem;flex-wrap:wrap;">{"".join(badges)}</div>\n'
+        f"{badges_html}"
         "  </div>\n"
         f"  {watts_html}\n"
         f'  <p class="gear-summary">{html.escape(item.summary)}</p>\n'
         f"  {coc_html}\n"
-        '  <div class="gear-subhead">Technical buying specs (link-free criteria)</div>\n'
+        '  <div class="gear-subhead">What to look for</div>\n'
         f'  <ul class="gear-ul">{specs_li}</ul>\n'
         f"  {tradeoffs_html}\n"
-        '  <div class="gear-subhead">Components &amp; vetted options</div>\n'
+        '  <div class="gear-subhead">Options</div>\n'
         f"  {comps_html}\n"
         f"  {item_disc}\n"
         "</article>"
@@ -1337,6 +1302,7 @@ def render_gear_guide_page(
         ),
     )
 
+    disclosure_block = ""
     if resolved.has_paid_links:
         disc_parts = [f"<strong>Disclosure:</strong> {html.escape(FTC_COMMISSION_DISCLOSURE_PLURAL)}"]
         if resolved.has_amazon_paid_links:
@@ -1346,13 +1312,8 @@ def render_gear_guide_page(
             "water microfilters, and lithium power) never use marketplace affiliate links and "
             "point strictly to manufacturer direct or authorized distributors."
         )
-        disclosure_html = " ".join(disc_parts)
-    else:
-        disclosure_html = (
-            "<strong>Editorial &amp; link policy:</strong> All links below are direct canonical "
-            "URLs with no affiliate tags active in this build. Recommendations are chosen by "
-            "technical spec, power draw, and verifiable chain of custody first — adding or "
-            "clearing affiliate tags never changes picks or display order."
+        disclosure_block = (
+            f'  <div class="disclosure-box" role="note">\n    {" ".join(disc_parts)}\n  </div>\n'
         )
 
     sections_order: tuple[tuple[str, str, str, str], ...] = (
@@ -1395,11 +1356,8 @@ def render_gear_guide_page(
         (
             "durable_prep",
             "durable-prep",
-            "5. Durable Emergency Prep Gear (Full Rationale & Specs)",
-            (
-                "The durable hardware behind the Household Supply Planner — commodity "
-                "groceries remain untouched."
-            ),
+            "5. Durable Emergency Prep Gear",
+            "Key durable gear referenced in the Household Supply Planner.",
         ),
     )
 
@@ -1443,10 +1401,7 @@ def render_gear_guide_page(
     </p>
   </section>
 
-  <div class="disclosure-box" role="note">
-    {disclosure_html}
-  </div>
-
+{disclosure_block}
   <nav class="jump-bar" aria-label="Gear guide sections">
     <a class="jump-link" href="#roles">3-Role Split</a>
     <a class="jump-link" href="#tier-ladder">Tier Ladder</a>
@@ -1520,7 +1475,7 @@ def render_gear_guide_page(
             <th>Representative Hardware</th>
             <th>Idle Watts</th>
             <th>Load Watts</th>
-            <th>Honest Cost, Power &amp; Model Tradeoffs</th>
+            <th>Cost, Power &amp; Tradeoffs</th>
           </tr>
         </thead>
         <tbody>

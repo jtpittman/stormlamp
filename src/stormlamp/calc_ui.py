@@ -2820,7 +2820,7 @@ def render_calculators_page(
     </div>
 
     <div class="field" style="margin-bottom:0.85rem;">
-      <label>Example Loads (auto-sets mode &amp; DC/AC efficiency)</label>
+      <label>Example Loads</label>
       <div class="chip-row" aria-label="Example battery load presets">
         <button type="button" class="chip-btn" data-pwr-preset="router"
           data-load-mode="watts_hours" data-w="10" data-h="24" data-eff="100">

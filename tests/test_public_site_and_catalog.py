@@ -431,6 +431,13 @@ def test_clearing_affiliate_env_preserves_exact_picks_merchants_and_order(tmp_pa
     for html_doc in (prep_tagged, prep_untagged, gear_tagged, gear_untagged):
         assert "noreferrer" not in html_doc.lower()
         assert "support stormlamp by shopping" not in html_doc.lower()
+        assert "Spec-only" not in html_doc
+        assert "Evidence:" not in html_doc
+        assert "Verified 2026-" not in html_doc
+
+    for untagged_doc in (prep_untagged, gear_untagged):
+        assert "no affiliate tags" not in untagged_doc.lower()
+        assert "direct canonical" not in untagged_doc.lower()
 
 
 def test_binder_zero_drift_public_ignores_custom_cards_and_csp_clean(
@@ -527,7 +534,7 @@ def test_source_resolver_maps_manifest_docs_and_handles_missing_calc_source(tmp_
     calc_html = (out / "calc" / "index.html").read_text("utf-8")
     assert "emergency_disinfection_of_drinking_water_sept2017.pdf#page=2" in calc_html
     assert "USDA-Complete-Guide-to-Home-Canning-2015-revision.pdf#page=35" in calc_html
-    assert "No single upstream government PDF" in calc_html
+    assert "Based on standard battery math" in calc_html
     assert "/emergency/reader/" not in calc_html
     assert "/emergency/search" not in calc_html
 
