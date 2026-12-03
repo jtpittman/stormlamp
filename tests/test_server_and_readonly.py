@@ -1767,3 +1767,211 @@ def test_emergency_calculators_portal_rest_mcp_and_agent_tool(
             assert degraded_calc.status_code == 200
             assert "StormlampCalc" in degraded_calc.text
 
+
+def test_emergency_prep_planner_portal_rest_mcp_and_agent_tool(
+    sample_clinical_corpus: Path,
+) -> None:
+    from unittest.mock import patch
+
+    from stormlamp.llm_client import ClinicalLLMClient
+    from stormlamp.search import HybridCorpusSearcher
+
+    embedder = HashedClinicalEmbedder()
+    manifest = load_manifest(repo_root() / "manifest.toml")
+    ingest_corpus(
+        manifest, sample_clinical_corpus, embedder=embedder, parser_backend="poppler-xml", dpi=150
+    )
+    cfg = load_settings(
+        overrides={
+            "CORPUS_ROOT": str(sample_clinical_corpus),
+            "OPENAI_BASE_URL": "http://127.0.0.1:11434/v1",
+            "OPENAI_MODEL": "Qwen3.8-27B",
+            "TOOL_SERVER_API_KEY": "",
+        }
+    )
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        if req.url.path.endswith("/models"):
+            return httpx.Response(200, json={"data": [{"id": "Qwen3.8-27B"}]})
+        body = json.loads(req.content.decode("utf-8"))
+        has_tool_result = any(m.get("role") == "tool" for m in body.get("messages", []))
+        if not has_tool_result:
+            return httpx.Response(
+                200,
+                json={
+                    "model": "Qwen3.8-27B",
+                    "choices": [
+                        {
+                            "message": {
+                                "role": "assistant",
+                                "content": None,
+                                "tool_calls": [
+                                    {
+                                        "id": "call_prep_1",
+                                        "type": "function",
+                                        "function": {
+                                            "name": "plan_household_supplies",
+                                            "arguments": json.dumps(
+                                                {
+                                                    "days": 30,
+                                                    "adults": 2,
+                                                    "dwelling": "apartment",
+                                                    "hazards": ["earthquake"],
+                                                }
+                                            ),
+                                        },
+                                    }
+                                ],
+                            },
+                            "finish_reason": "tool_calls",
+                        }
+                    ],
+                },
+            )
+        return httpx.Response(
+            200,
+            json={
+                "model": "Qwen3.8-27B",
+                "choices": [
+                    {
+                        "message": {
+                            "role": "assistant",
+                            "content": (
+                                "Store 28 gallons (14-day FEMA target, ~233.5 lb) of water "
+                                "and plan no-cook foods unless you have safe outdoor cooking."
+                            ),
+                        },
+                        "finish_reason": "stop",
+                    }
+                ],
+            },
+        )
+
+    client_llm = ClinicalLLMClient(
+        cfg, http_client=httpx.Client(transport=httpx.MockTransport(handler))
+    )
+    app = create_app(cfg, embedder=embedder, llm_client=client_llm)
+    with TestClient(app) as tc:
+        # 1. /emergency links to /emergency/prep
+        home = tc.get("/emergency")
+        assert home.status_code == 200
+        assert "/emergency/prep" in home.text
+
+        # 2. /emergency/prep serves zero-CDN HTML with SHA-256 CSP
+        prep_page = tc.get("/emergency/prep")
+        assert prep_page.status_code == 200
+        assert "StormlampPrep" in prep_page.text
+        assert "https://" not in prep_page.text
+        csp = prep_page.headers.get("content-security-policy", "")
+        assert "sha256-" in csp
+        assert "default-src 'none'" in csp
+
+        # 3. Direct REST tool endpoint: valid, invalid, and extra-field rejection
+        ok_resp = tc.post(
+            "/tools/plan_household_supplies",
+            json={
+                "days": 60,
+                "adults": 2,
+                "children": 1,
+                "dwelling": "house",
+                "private_well": True,
+                "hazards": ["extreme_cold"],
+                "grid_down_capabilities": ["wood_stove"],
+            },
+        )
+        assert ok_resp.status_code == 200
+        ok_data = ok_resp.json()
+        assert ok_data["water"]["stored_days"] == 14
+        assert ok_data["food"]["has_safe_offgrid_cooking"] is True
+        json.dumps(ok_data, allow_nan=False)
+
+        bad_resp = tc.post(
+            "/tools/plan_household_supplies",
+            json={"days": 7, "adults": 2},
+        )
+        assert bad_resp.status_code == 400
+
+        extra_resp = tc.post(
+            "/tools/plan_household_supplies",
+            json={"days": 14, "adults": 2, "bogus_field": True},
+        )
+        assert extra_resp.status_code == 422
+
+        bool_count_resp = tc.post(
+            "/tools/plan_household_supplies",
+            json={"days": 14, "adults": True},
+        )
+        assert bool_count_resp.status_code == 422
+
+        # 4. MCP tools/list & tools/call (including non-object arguments rejection)
+        mcp_list = tc.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
+        assert mcp_list.status_code == 200
+        tool_names = [t["name"] for t in mcp_list.json()["result"]["tools"]]
+        assert "plan_household_supplies" in tool_names
+
+        mcp_bad_args = tc.post(
+            "/mcp",
+            json={
+                "jsonrpc": "2.0",
+                "id": 99,
+                "method": "tools/call",
+                "params": {"name": "plan_household_supplies", "arguments": []},
+            },
+        )
+        assert mcp_bad_args.status_code == 200
+        assert mcp_bad_args.json()["error"]["code"] == -32602
+
+        mcp_null_args = tc.post(
+            "/mcp",
+            json={
+                "jsonrpc": "2.0",
+                "id": 100,
+                "method": "tools/call",
+                "params": {"name": "plan_household_supplies", "arguments": None},
+            },
+        )
+        assert mcp_null_args.status_code == 200
+        assert mcp_null_args.json()["error"]["code"] == -32602
+
+        mcp_call = tc.post(
+            "/mcp",
+            json={
+                "jsonrpc": "2.0",
+                "id": 2,
+                "method": "tools/call",
+                "params": {
+                    "name": "plan_household_supplies",
+                    "arguments": {
+                        "days": 30,
+                        "adults": 2,
+                        "dwelling": "apartment",
+                        "grid_down_capabilities": ["generator"],
+                    },
+                },
+            },
+        )
+        assert mcp_call.status_code == 200
+        mcp_result = mcp_call.json()["result"]
+        assert mcp_result["isError"] is False
+        assert len(mcp_result["structuredContent"]["conflicts"]) >= 1
+
+        # 5. Agent loop /v1/chat/completions invokes plan_household_supplies
+        chat_resp = tc.post(
+            "/v1/chat/completions",
+            json={
+                "model": "Qwen3.8-27B",
+                "messages": [{"role": "user", "content": "Plan 30 days for 2 adults in an apartment"}],
+                "stream": False,
+            },
+        )
+        assert chat_resp.status_code == 200
+        assert "28 gallons" in chat_resp.json()["choices"][0]["message"]["content"]
+
+        # 6. /emergency/prep still renders 200 OK if SQLite catalog fails
+        with patch.object(
+            HybridCorpusSearcher, "list_documents", side_effect=RuntimeError("db locked")
+        ):
+            degraded = tc.get("/emergency/prep")
+            assert degraded.status_code == 200
+            assert "StormlampPrep" in degraded.text
+

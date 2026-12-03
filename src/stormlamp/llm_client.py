@@ -21,8 +21,10 @@ from typing import Any
 
 import httpx
 
+from stormlamp.calculators import CALCULATOR_TOOL_SCHEMA, run_calculator
 from stormlamp.config import OffgridSettings
 from stormlamp.manifest import GoldenMinuteCard
+from stormlamp.prep_planner import PREP_PLANNER_TOOL_SCHEMA, run_prep_planner
 from stormlamp.search import HybridCorpusSearcher, wrap_retrieved_evidence
 from stormlamp.zim_search import ZimCorpusManager
 
@@ -76,8 +78,9 @@ OFFGRID_AGENT_SYSTEM_PROMPT = (
     "You have tools to search and read indexed medical, survival, and equipment PDFs "
     "(`search_library`, `read_manual_page`), offline Kiwix encyclopedias (`read_zim_article`), "
     "offline vector maps and local landmarks (`lookup_offline_map`), deterministic offline "
-    "calculators (`run_emergency_calculator`), printable prep cards "
-    "(`list_golden_minute_cards`), and opportunistic web search (`web_search`, `browse_webpage`, "
+    "calculators (`run_emergency_calculator`), household supply planning "
+    "(`plan_household_supplies`), printable prep cards (`list_golden_minute_cards`), "
+    "and opportunistic web search (`web_search`, `browse_webpage`, "
     "`save_to_offgrid_library`).\n"
     "Use tools whenever exact dosages, calculations, tables, manual pages, equipment specs, or "
     "local map coordinates matter—verify mg/kg doses and bottle strengths in indexed manuals "
@@ -717,6 +720,22 @@ OPENAI_CORPUS_TOOLS: list[dict[str, Any]] = [
             },
         },
     },
+    {
+        "type": "function",
+        "function": {
+            "name": CALCULATOR_TOOL_SCHEMA["name"],
+            "description": CALCULATOR_TOOL_SCHEMA["description"],
+            "parameters": CALCULATOR_TOOL_SCHEMA["inputSchema"],
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": PREP_PLANNER_TOOL_SCHEMA["name"],
+            "description": PREP_PLANNER_TOOL_SCHEMA["description"],
+            "parameters": PREP_PLANNER_TOOL_SCHEMA["inputSchema"],
+        },
+    },
 ]
 
 
@@ -1289,24 +1308,41 @@ class ClinicalLLMClient:
                 total_tool_calls += 1
                 fn = tc.get("function") or {}
                 fname = str(fn.get("name") or "")
-                try:
-                    fargs = json.loads(fn.get("arguments") or "{}")
-                    if not isinstance(fargs, dict):
-                        fargs = {}
-                except json.JSONDecodeError:
+                raw_args = fn.get("arguments")
+                arg_error: str | None = None
+                fargs: dict[str, Any] = {}
+                if raw_args is None or raw_args == "":
                     fargs = {}
-                tool_out = self._dispatch_local_tool(
-                    fname,
-                    fargs,
-                    searcher,
-                    cards,
-                    zim_manager,
-                    citations,
-                    diagrams,
-                    pdfs,
-                    source_refs,
-                    self._cfg.public_base_url,
-                )
+                elif isinstance(raw_args, dict):
+                    fargs = raw_args
+                elif isinstance(raw_args, str):
+                    try:
+                        parsed_args = json.loads(raw_args)
+                    except json.JSONDecodeError as exc:
+                        arg_error = f"Tool error: arguments must be valid JSON ({exc})."
+                    else:
+                        if not isinstance(parsed_args, dict):
+                            arg_error = "Tool error: arguments must be a JSON object."
+                        else:
+                            fargs = parsed_args
+                else:
+                    arg_error = "Tool error: arguments must be a JSON object."
+
+                if arg_error is not None:
+                    tool_out = arg_error
+                else:
+                    tool_out = self._dispatch_local_tool(
+                        fname,
+                        fargs,
+                        searcher,
+                        cards,
+                        zim_manager,
+                        citations,
+                        diagrams,
+                        pdfs,
+                        source_refs,
+                        self._cfg.public_base_url,
+                    )
                 messages.append(
                     {
                         "role": "tool",
@@ -1511,5 +1547,21 @@ class ClinicalLLMClient:
                 content=art.markdown_text,
                 pdf_url=art.kiwix_url,
             )
+
+        if fname == "run_emergency_calculator":
+            raw_params = fargs.get("params")
+            calc_params: dict[str, Any] = raw_params if isinstance(raw_params, dict) else {}
+            try:
+                calc_out = run_calculator(str(fargs.get("calculator", "")), calc_params)
+            except (ValueError, OverflowError) as exc:
+                return f"Calculator error: {exc}"
+            return json.dumps(calc_out, ensure_ascii=False, allow_nan=False)
+
+        if fname == "plan_household_supplies":
+            try:
+                prep_out = run_prep_planner(dict(fargs))
+            except (ValueError, OverflowError) as exc:
+                return f"Prep planner error: {exc}"
+            return json.dumps(prep_out, ensure_ascii=False, allow_nan=False)
 
         return f"Unknown tool {fname!r}"

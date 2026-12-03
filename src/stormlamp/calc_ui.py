@@ -2437,6 +2437,7 @@ def render_calculators_page(indexed_doc_ids: set[str] | None = None) -> str:
       <a href="/emergency">Emergency Search</a>
       <a href="/emergency/maps">Offline Maps</a>
       <a href="/emergency/binder">Printable Prep Cards</a>
+      <a href="/emergency/prep">Prep &amp; Supply Planner</a>
       <a href="/emergency/manuals">All Manuals</a>
       <a href="/kiwix/">Kiwix</a>
     </nav>

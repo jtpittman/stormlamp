@@ -1,0 +1,381 @@
+schema_version = 1
+suite_name = "stormlamp-prep-planner-personas-v1"
+description = "15 diverse household preparedness personas testing water/calorie math, 14-day stored-water caps, off-grid cooking safety, medical continuity, hazard modules, and hard conflicts."
+
+[[personas]]
+id = "single-studio-3d-minimal"
+description = "1 adult in a studio apartment for 3 days with no hazards, medical needs, or backup power — baseline bloat floor."
+[personas.inputs]
+days = 3
+adults = 1
+children = 0
+infants = 0
+dwelling = "apartment"
+private_well = false
+hazards = []
+grid_down_capabilities = []
+medical_needs = []
+[personas.assertions]
+expect_conflict = false
+expect_has_safe_cooking = false
+max_stored_days = 3
+expected_daily_water_gal = 1.0
+expected_daily_kcal = 2100
+expected_no_cook_days = 3
+expected_staple_days = 0
+expected_hazard_modules = 0
+expected_tier3_modules = 0
+must_contain_terms = ["3.0 gal", "2,100 kcal/day", "cat gen 7", "/emergency/binder", "two-bucket", "viable with staged prep"]
+must_forbid_terms = ["private well", "insulin", "n95", "extended dry staples"]
+
+[[personas]]
+id = "highrise-electric-newborn-3d"
+description = "2 adults with a mixed-fed newborn in an all-electric apartment facing earthquake risk for 3 days."
+[personas.inputs]
+days = 3
+adults = 2
+children = 0
+infants = 1
+infant_feeding = "mixed"
+dwelling = "apartment"
+private_well = false
+hazards = ["earthquake"]
+grid_down_capabilities = []
+medical_needs = []
+[personas.assertions]
+expect_conflict = false
+expect_has_safe_cooking = false
+max_stored_days = 3
+expected_daily_water_gal = 2.35
+expected_daily_kcal = 4200
+expected_no_cook_days = 3
+expected_staple_days = 0
+must_contain_terms = ["ready-to-feed", "never dilute", "no honey", "under 6 months", "bedside", "diapers", "72-96 fl oz"]
+must_forbid_terms = ["extended dry staples", "15 l/person/day"]
+
+[[personas]]
+id = "apartment-asthma-smoke-heat-14d"
+description = "2 adults and 1 child in an apartment with wildfire smoke, extreme heat, portable battery, and severe allergies/asthma for 14 days."
+[personas.inputs]
+days = 14
+adults = 2
+children = 1
+infants = 0
+dwelling = "apartment"
+private_well = false
+hazards = ["wildfire_smoke", "extreme_heat"]
+grid_down_capabilities = ["portable_battery"]
+medical_needs = ["severe_allergies_asthma"]
+[personas.assertions]
+expect_conflict = false
+expect_has_safe_cooking = false
+max_stored_days = 14
+expected_daily_water_gal = 4.5
+expected_daily_kcal = 5700
+expected_no_cook_days = 14
+expected_staple_days = 0
+must_contain_terms = ["no niosh-certified n95", "merv-13", "2012", "epinephrine", "0.15 mg", "spacer", "relocation", "525.4 lb", "day 3 if space-limited"]
+must_forbid_terms = ["child n95", "kids n95", "extended dry staples"]
+
+[[personas]]
+id = "older-couple-insulin-cpap-hurricane-14d"
+description = "2 older adults in a house facing hurricane/flood with portable battery, daily Rx, insulin, and CPAP for 14 days."
+[personas.inputs]
+days = 14
+adults = 2
+children = 0
+infants = 0
+dwelling = "house"
+private_well = false
+hazards = ["hurricane_flood"]
+grid_down_capabilities = ["portable_battery"]
+medical_needs = ["daily_rx_meds", "refrigerated_meds", "powered_medical_device"]
+[personas.assertions]
+expect_conflict = false
+expect_has_safe_cooking = false
+max_stored_days = 14
+expected_daily_water_gal = 2.0
+expected_daily_kcal = 4200
+expected_no_cook_days = 14
+expected_staple_days = 0
+must_contain_terms = ["28 days", "59-86", "48 hours", "24-48", "/emergency/calc#power", "medical-baseline", "prescriber or pharmacist", "evacuate early"]
+must_forbid_terms = ["stockpile 90 days of rx", "extended dry staples"]
+
+[[personas]]
+id = "suburban-family4-formula-well-ice-60d"
+description = "2 adults, 1 child, and 1 formula-fed infant in a house on a private well facing extreme cold with a generator for 60 days."
+[personas.inputs]
+days = 60
+adults = 2
+children = 1
+infants = 1
+infant_feeding = "formula"
+dwelling = "house"
+private_well = true
+hazards = ["extreme_cold"]
+grid_down_capabilities = ["generator"]
+medical_needs = []
+[personas.assertions]
+expect_conflict = false
+expect_has_safe_cooking = false
+max_stored_days = 14
+expected_daily_water_gal = 3.35
+expected_daily_kcal = 5700
+expected_no_cook_days = 14
+expected_staple_days = 0
+must_contain_terms = ["hour-0", "240 v", "20 ft", "no honey", "ready-to-feed", "cryptosporidium", "cyst reduction", "co alarm", "sleep sack", "70 c", "day 14"]
+must_forbid_terms = ["conflict — generator selected for an apartment", "extended dry staples"]
+
+[[personas]]
+id = "apartment-cat-wildfire-quake-90d"
+description = "2 adults, 1 formula-fed infant, and 1 cat in an all-electric apartment facing wildfire smoke and earthquake for 90 days."
+[personas.inputs]
+days = 90
+adults = 2
+children = 0
+infants = 1
+infant_feeding = "formula"
+cats = 1
+dwelling = "apartment"
+private_well = false
+hazards = ["wildfire_smoke", "earthquake"]
+grid_down_capabilities = []
+medical_needs = []
+[personas.assertions]
+expect_conflict = false
+expect_has_safe_cooking = false
+max_stored_days = 14
+expected_daily_water_gal = 2.43
+expected_daily_kcal = 4200
+expected_no_cook_days = 14
+expected_staple_days = 0
+must_contain_terms = ["283.6 lb", "merv-13", "bedside", "carrier", "cat litter", "diapers", "14 days", "76 uncovered days", "zero backup power"]
+must_forbid_terms = ["extended dry staples", "child n95"]
+
+[[personas]]
+id = "flood-house-pregnant-toddler-allergy-30d"
+description = "2 adults (1 pregnant/nursing) and 1 child in a house with gas range, hurricane/flood risk, and severe allergies/asthma for 30 days."
+[personas.inputs]
+days = 30
+adults = 2
+children = 1
+infants = 0
+pregnant_or_nursing = 1
+dwelling = "house"
+private_well = false
+hazards = ["hurricane_flood"]
+grid_down_capabilities = ["gas_range"]
+medical_needs = ["severe_allergies_asthma"]
+[personas.assertions]
+expect_conflict = false
+expect_has_safe_cooking = true
+max_stored_days = 14
+expected_daily_water_gal = 3.25
+expected_daily_kcal = 6100
+expected_no_cook_days = 3
+expected_staple_days = 27
+must_contain_terms = ["ob1-ob4", "cord ties", "epinephrine", "0.15 mg", "spacer", "allerg", "extended dry staples", "prenatal", "vitamin c", "0.555 kg"]
+must_forbid_terms = ["conflict —"]
+
+[[personas]]
+id = "rural-well-freeze-large-dog-60d"
+description = "2 adults and 1 large dog in a rural house with private well, extreme cold, portable battery, and wood stove for 60 days."
+[personas.inputs]
+days = 60
+adults = 2
+children = 0
+infants = 0
+dogs = 1
+dog_size = "large"
+dwelling = "house"
+private_well = true
+hazards = ["extreme_cold"]
+grid_down_capabilities = ["portable_battery", "wood_stove"]
+medical_needs = []
+[personas.assertions]
+expect_conflict = false
+expect_has_safe_cooking = true
+max_stored_days = 14
+expected_daily_water_gal = 2.63
+expected_daily_kcal = 4200
+expected_no_cook_days = 3
+expected_staple_days = 57
+must_contain_terms = ["80 lb", "120 v", "240 v", "day 14", "extended dry staples", "two (2) 1-lb", "co alarm", "microchip"]
+must_forbid_terms = ["conflict —"]
+
+[[personas]]
+id = "solo-elderly-insulin-mobility-quake-90d"
+description = "1 older adult in a house facing earthquake risk with daily Rx, insulin, and powered medical device for 90 days."
+[personas.inputs]
+days = 90
+adults = 1
+children = 0
+infants = 0
+dwelling = "house"
+private_well = false
+hazards = ["earthquake"]
+grid_down_capabilities = []
+medical_needs = ["daily_rx_meds", "refrigerated_meds", "powered_medical_device"]
+[personas.assertions]
+expect_conflict = false
+expect_has_safe_cooking = false
+max_stored_days = 14
+expected_daily_water_gal = 1.0
+expected_daily_kcal = 2100
+expected_no_cook_days = 14
+expected_staple_days = 0
+must_contain_terms = ["hour 0", "zero backup power", "assisted evacuation", "day 28", "59-86", "biologics", "prescriber or pharmacist", "bedside", "76 uncovered days"]
+must_forbid_terms = ["extended dry staples", "stockpile 90 days of rx"]
+
+[[personas]]
+id = "large-household-heat-gas-60d"
+description = "4 adults (2 pregnant/nursing), 4 children, 1 breastfed infant, and 2 medium dogs in a house with gas range and extreme heat for 60 days."
+[personas.inputs]
+days = 60
+adults = 4
+children = 4
+infants = 1
+infant_feeding = "breastfed"
+pregnant_or_nursing = 2
+dogs = 2
+dog_size = "medium"
+dwelling = "house"
+private_well = false
+hazards = ["extreme_heat"]
+grid_down_capabilities = ["gas_range"]
+medical_needs = []
+[personas.assertions]
+expect_conflict = false
+expect_has_safe_cooking = true
+max_stored_days = 14
+expected_daily_water_gal = 13.2
+expected_daily_kcal = 15200
+expected_no_cook_days = 3
+expected_staple_days = 57
+must_contain_terms = ["additive", "breastfeeding", "2x", "ob1-ob4", "extended dry staples", "21,500 btu/lb", "two (2) 1-lb", "0.555 kg"]
+must_forbid_terms = ["conflict —"]
+
+[[personas]]
+id = "apartment-generator-conflict-30d"
+description = "2 adults in an apartment facing extreme cold with a fuel generator selected — MUST raise explicit lethal CO conflict."
+[personas.inputs]
+days = 30
+adults = 2
+children = 0
+infants = 0
+dwelling = "apartment"
+private_well = false
+hazards = ["extreme_cold"]
+grid_down_capabilities = ["generator"]
+medical_needs = []
+[personas.assertions]
+expect_conflict = true
+expect_has_safe_cooking = false
+max_stored_days = 14
+expected_daily_water_gal = 2.0
+expected_daily_kcal = 4200
+expected_no_cook_days = 14
+expected_staple_days = 0
+must_contain_terms = ["conflict — generator selected for an apartment", "20 ft", "balcony", "carbon monoxide"]
+must_forbid_terms = ["extended dry staples"]
+
+[[personas]]
+id = "apartment-outdoor-stove-conflict-30d"
+description = "2 adults in an apartment facing earthquake risk with an outdoor stove — MUST default to no-cook and warn never indoors/balcony."
+[personas.inputs]
+days = 30
+adults = 2
+children = 0
+infants = 0
+dwelling = "apartment"
+private_well = false
+hazards = ["earthquake"]
+grid_down_capabilities = ["outdoor_stove"]
+medical_needs = []
+[personas.assertions]
+expect_conflict = true
+expect_has_safe_cooking = false
+max_stored_days = 14
+expected_daily_water_gal = 2.0
+expected_daily_kcal = 4200
+expected_no_cook_days = 14
+expected_staple_days = 0
+must_contain_terms = ["open or enclosed", "balcony", "no-cook", "16 uncovered days"]
+must_forbid_terms = ["extended dry staples"]
+
+[[personas]]
+id = "offgrid-solar-freeze-well-30d"
+description = "2 adults and 2 cats in a house with private well, extreme cold, solar battery, and wood stove for 30 days."
+[personas.inputs]
+days = 30
+adults = 2
+children = 0
+infants = 0
+cats = 2
+dwelling = "house"
+private_well = true
+hazards = ["extreme_cold"]
+grid_down_capabilities = ["solar_battery", "wood_stove"]
+medical_needs = []
+[personas.assertions]
+expect_conflict = false
+expect_has_safe_cooking = true
+max_stored_days = 14
+expected_daily_water_gal = 2.16
+expected_daily_kcal = 4200
+expected_no_cook_days = 3
+expected_staple_days = 27
+must_contain_terms = ["lifepo4", "0 c", "120 v", "240 v", "extended dry staples"]
+must_forbid_terms = ["conflict —"]
+
+[[personas]]
+id = "renter-tight-budget-flood-14d"
+description = "1 adult and 1 small dog in an apartment facing hurricane/flood for 14 days — compact no-cook reserve plus pet evac records."
+[personas.inputs]
+days = 14
+adults = 1
+children = 0
+infants = 0
+dogs = 1
+dog_size = "small"
+dwelling = "apartment"
+private_well = false
+hazards = ["hurricane_flood"]
+grid_down_capabilities = []
+medical_needs = []
+[personas.assertions]
+expect_conflict = false
+expect_has_safe_cooking = false
+max_stored_days = 14
+expected_daily_water_gal = 1.12
+expected_daily_kcal = 2100
+expected_no_cook_days = 14
+expected_staple_days = 0
+must_contain_terms = ["carrier", "microchip", "waterproof", "turn around don't drown", "130.9 lb", "day 3 if space-limited"]
+must_forbid_terms = ["extended dry staples"]
+
+[[personas]]
+id = "rural-homestead-smoke-heat-well-90d"
+description = "3 adults, 1 child, and 2 large dogs in a house with private well, wildfire smoke + extreme heat, outdoor stove, and solar battery for 90 days."
+[personas.inputs]
+days = 90
+adults = 3
+children = 1
+infants = 0
+dogs = 2
+dog_size = "large"
+dwelling = "house"
+private_well = true
+hazards = ["wildfire_smoke", "extreme_heat"]
+grid_down_capabilities = ["outdoor_stove", "solar_battery"]
+medical_needs = []
+[personas.assertions]
+expect_conflict = false
+expect_has_safe_cooking = true
+max_stored_days = 14
+expected_daily_water_gal = 7.25
+expected_daily_kcal = 7800
+expected_no_cook_days = 3
+expected_staple_days = 87
+must_contain_terms = ["15 l/person/day", "cryptosporidium", "cyst reduction", "relocation", "cooking water", "240 v", "no niosh-certified n95", "2x", "two (2) 1-lb"]
+must_forbid_terms = ["conflict —", "child n95"]

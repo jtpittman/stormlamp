@@ -34,7 +34,7 @@ from fastapi.responses import (
     RedirectResponse,
     StreamingResponse,
 )
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
 
 from stormlamp import __version__
 from stormlamp.binder import render_interactive_binder_html
@@ -72,6 +72,8 @@ from stormlamp.maps import (
     lookup_offline_map_landmarks,
     resolve_bundled_maps_static_dir,
 )
+from stormlamp.prep_planner import PREP_PLANNER_TOOL_SCHEMA, run_prep_planner
+from stormlamp.prep_ui import render_prep_planner_page
 from stormlamp.search import (
     Embedder,
     HybridCorpusSearcher,
@@ -228,6 +230,25 @@ class EmergencyCalculatorRequest(BaseModel):
         default_factory=dict,
         description="Named input parameters for the selected calculator",
     )
+
+
+class PrepPlannerRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    days: StrictInt = Field(default=14)
+    adults: StrictInt = Field(default=2)
+    children: StrictInt = Field(default=0)
+    infants: StrictInt = Field(default=0)
+    infant_feeding: str = Field(default="breastfed")
+    pregnant_or_nursing: StrictInt = Field(default=0)
+    dogs: StrictInt = Field(default=0)
+    dog_size: str = Field(default="medium")
+    cats: StrictInt = Field(default=0)
+    dwelling: str = Field(default="house")
+    private_well: StrictBool = Field(default=False)
+    hazards: list[str] = Field(default_factory=list)
+    grid_down_capabilities: list[str] = Field(default_factory=list)
+    medical_needs: list[str] = Field(default_factory=list)
 
 
 class ChatCompletionsRequest(BaseModel):
@@ -521,6 +542,7 @@ MCP_TOOLS_SPEC: list[dict[str, Any]] = [
         },
     },
     CALCULATOR_TOOL_SCHEMA,
+    PREP_PLANNER_TOOL_SCHEMA,
 ]
 
 AGENT_OPENAI_TOOLS: list[dict[str, Any]] = [
@@ -855,6 +877,7 @@ def _render_emergency_portal_html(
       <a href="/emergency/maps"><strong>Offline Maps (/maps)</strong></a>
       <a href="/emergency/binder"><strong>Printable Prep Cards ({len(cards)} Modular)</strong></a>
       <a href="/emergency/calc"><strong>Emergency Calculators</strong></a>
+      <a href="/emergency/prep"><strong>Prep &amp; Supply Planner</strong></a>
       <a href="/emergency/manuals">All Indexed Manuals ({stats["documents"]})</a>
       <a href="/emergency/upload">Add / Upload Manuals</a>
       <a href="/kiwix/">Kiwix ZIM Encyclopedia (/kiwix/)</a>
@@ -1169,6 +1192,12 @@ def create_app(
     def _run_emergency_calculator(req: EmergencyCalculatorRequest) -> dict[str, Any]:
         try:
             return run_calculator(req.calculator, req.params)
+        except (ValueError, OverflowError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    def _run_prep_planner(req: PrepPlannerRequest) -> dict[str, Any]:
+        try:
+            return run_prep_planner(req.model_dump())
         except (ValueError, OverflowError) as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -1813,6 +1842,67 @@ def create_app(
                 summary = (
                     f"[Tool: run_emergency_calculator({c_req.calculator!r}) -> "
                     f"{out.get('summary', 'computed')}]"
+                )
+                return (_json_str(out), summary)
+
+            if tool_name == "plan_household_supplies":
+                prep_req = PrepPlannerRequest(**parsed_args)
+                out = _run_prep_planner(prep_req)
+                if source_refs is not None:
+                    try:
+                        indexed_docs = {
+                            str(d["doc_id"]): d for d in searcher.list_documents() if d.get("doc_id")
+                        }
+                    except Exception as exc:
+                        logging.getLogger(__name__).warning(
+                            "Skipping prep planner manual enrichment (catalog unavailable): %s", exc
+                        )
+                        indexed_docs = {}
+                    for ref in out.get("source_refs", []):
+                        if not isinstance(ref, dict):
+                            continue
+                        did = str(ref.get("doc_id") or "").strip()
+                        raw_page = ref.get("page")
+                        label = str(ref.get("label") or did)
+                        if did == "golden-minute-binder":
+                            source_refs.append(
+                                SourcePageRef(
+                                    kind="prep_card",
+                                    title=label,
+                                    citation="[golden-minute-binder]",
+                                    doc_id=did,
+                                    reader_url=f"{base_prefix}/emergency/binder",
+                                )
+                            )
+                        elif (
+                            did in indexed_docs
+                            and isinstance(raw_page, int)
+                            and not isinstance(raw_page, bool)
+                            and raw_page >= 1
+                        ):
+                            doc_meta = indexed_docs[did]
+                            raw_pc = doc_meta.get("page_count")
+                            page_count = raw_pc if isinstance(raw_pc, int) and raw_pc >= 1 else 0
+                            if raw_page <= page_count:
+                                cite = f"[{did}, p. {raw_page}]"
+                                if cite not in citations:
+                                    citations.append(cite)
+                                source_refs.append(
+                                    SourcePageRef(
+                                        kind="manual_page",
+                                        title=str(doc_meta.get("title") or label),
+                                        citation=cite,
+                                        doc_id=did,
+                                        page_num=raw_page,
+                                        reader_url=(
+                                            f"{base_prefix}/emergency/reader/"
+                                            f"{urllib.parse.quote(did)}/{raw_page}"
+                                        ),
+                                    )
+                                )
+                summary = (
+                    f"[Tool: plan_household_supplies({prep_req.days}d, {prep_req.dwelling}) -> "
+                    f"{out.get('summary', 'planned')}]"
                 )
                 return (_json_str(out), summary)
 
@@ -2917,6 +3007,10 @@ def create_app(
     def emergency_calculator_endpoint(req: EmergencyCalculatorRequest) -> dict[str, Any]:
         return _run_emergency_calculator(req)
 
+    @app.post("/tools/plan_household_supplies", operation_id="plan_household_supplies")
+    def prep_planner_endpoint(req: PrepPlannerRequest) -> dict[str, Any]:
+        return _run_prep_planner(req)
+
     @app.post("/mcp")
     async def streamable_http_mcp(request: Request) -> Response:
         """Minimal zero-Node JSON-RPC 2.0 Streamable HTTP MCP server endpoint."""
@@ -2964,7 +3058,15 @@ def create_app(
             )
         if method == "tools/call":
             tool_name = params.get("name")
-            tool_args = params.get("arguments") or {}
+            if "arguments" not in params:
+                tool_args: dict[str, Any] = {}
+            elif isinstance(params.get("arguments"), dict):
+                tool_args = params["arguments"]
+            else:
+                return Response(
+                    content=_json_bytes(_err(-32602, "Tool arguments must be a JSON object")),
+                    media_type="application/json",
+                )
             try:
                 if tool_name == "search_library":
                     out = _run_search_library(SearchLibraryRequest(**tool_args))
@@ -2992,6 +3094,9 @@ def create_app(
                     text_out = _json_str(out)
                 elif tool_name == "run_emergency_calculator":
                     out = _run_emergency_calculator(EmergencyCalculatorRequest(**tool_args))
+                    text_out = _json_str(out)
+                elif tool_name == "plan_household_supplies":
+                    out = _run_prep_planner(PrepPlannerRequest(**tool_args))
                     text_out = _json_str(out)
                 else:
                     return Response(
@@ -3119,6 +3224,7 @@ def create_app(
       <a href="/emergency/maps"><strong>Offline Maps (/maps)</strong></a>
       <a href="/emergency/binder"><strong>Printable Prep Cards</strong></a>
       <a href="/emergency/calc"><strong>Emergency Calculators</strong></a>
+      <a href="/emergency/prep"><strong>Prep &amp; Supply Planner</strong></a>
       <a href="/emergency">Emergency Search</a>
       <a href="/emergency/upload"><strong>Upload PDF / Markdown</strong></a>
       <a href="/kiwix/">Kiwix ZIMs (/kiwix/)</a>
@@ -3167,6 +3273,37 @@ def create_app(
             )
             indexed_ids = set()
         html_doc = render_calculators_page(indexed_doc_ids=indexed_ids)
+        script_hashes = [
+            f"'sha256-{base64.b64encode(hashlib.sha256(m.group(1).encode('utf-8')).digest()).decode('ascii')}'"
+            for m in re.finditer(r"<script[^>]*>(.*?)</script>", html_doc, re.DOTALL)
+        ]
+        script_src = " ".join(script_hashes) if script_hashes else "'none'"
+        csp = (
+            f"default-src 'none'; style-src 'unsafe-inline'; script-src {script_src}; "
+            "img-src 'self' data: blob:; base-uri 'none'; form-action 'self'; frame-ancestors 'self'"
+        )
+        return HTMLResponse(content=html_doc, headers={"Content-Security-Policy": csp})
+
+    @app.get("/emergency/prep", response_class=HTMLResponse, include_in_schema=False)
+    def emergency_prep_planner_portal() -> HTMLResponse:
+        try:
+            indexed_doc_pages: dict[str, int] = {}
+            for d in searcher.list_documents():
+                did_raw = d.get("doc_id")
+                if not did_raw:
+                    continue
+                pc_raw = d.get("page_count")
+                indexed_doc_pages[str(did_raw)] = pc_raw if isinstance(pc_raw, int) else 0
+        except Exception as exc:
+            logging.getLogger(__name__).warning(
+                "Rendering /emergency/prep with fallback search links (catalog unavailable): %s",
+                exc,
+            )
+            indexed_doc_pages = {}
+        html_doc = render_prep_planner_page(
+            indexed_doc_ids=set(indexed_doc_pages),
+            indexed_doc_pages=indexed_doc_pages,
+        )
         script_hashes = [
             f"'sha256-{base64.b64encode(hashlib.sha256(m.group(1).encode('utf-8')).digest()).decode('ascii')}'"
             for m in re.finditer(r"<script[^>]*>(.*?)</script>", html_doc, re.DOTALL)
@@ -3354,6 +3491,7 @@ def create_app(
       <a href="/emergency/manuals">All Indexed Manuals</a>
       <a href="/emergency/binder">Printable Prep Cards</a>
       <a href="/emergency/calc">Emergency Calculators</a>
+      <a href="/emergency/prep">Prep &amp; Supply Planner</a>
       {ai_nav}
     </nav>
   </header>
@@ -3419,6 +3557,7 @@ def create_app(
       <a href="/emergency/manuals">All Indexed Manuals</a>
       <a href="/emergency/binder">Printable Prep Cards</a>
       <a href="/emergency/calc">Emergency Calculators</a>
+      <a href="/emergency/prep">Prep &amp; Supply Planner</a>
       {ai_nav}
     </nav>
   </header>
