@@ -579,6 +579,12 @@
     .binder-shell { padding: 0.6rem 0.6rem 0 0.6rem; }
     .binder-sheet-wrap { padding: 0 0.6rem; }
   }
+  /* Phone preview only: a long "POST AT" badge drops under the title and may wrap, so the
+     card never pushes the page sideways. Print is untouched. */
+  @media screen and (max-width: 640px) {
+    .card-hdr { flex-wrap: wrap; }
+    .hdr-right { flex-shrink: 1; min-width: 0; }
+  }
 
   @media print {
     body { background: #ffffff; padding: 0; }

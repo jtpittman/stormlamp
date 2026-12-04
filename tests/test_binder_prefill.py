@@ -153,3 +153,15 @@ def test_compact_mode_prints_two_cards_side_by_side_on_a_landscape_sheet() -> No
     assert "body { line-height: 1.3; }" in compact_css
 
     assert "(2 cards per sheet, sideways, smaller text)" in full
+
+
+def test_card_header_wraps_on_phone_screens_only() -> None:
+    modules, cards = load_binder_modules_and_cards(repo_root() / "binder")
+    page = render_interactive_binder_html(modules, cards)
+
+    phone_rule = page.split("@media screen and (max-width: 640px) {")[1].split("\n  }\n")[0]
+    assert ".card-hdr { flex-wrap: wrap; }" in phone_rule
+    assert ".hdr-right { flex-shrink: 1; min-width: 0; }" in phone_rule
+    # The printed header keeps its one-line layout: the rule is screen-only.
+    print_rule = page.split("@media print {")[1].split("</style>")[0]
+    assert ".card-hdr" not in print_rule and ".hdr-right" not in print_rule
