@@ -4500,14 +4500,86 @@ def create_app(
         )
         return _html_response_with_csp(html_doc)
 
+    def _reader_not_found_page(
+        request: Request,
+        *,
+        doc_id: str,
+        page_num: int,
+        doc_meta: dict[str, Any] | None,
+    ) -> HTMLResponse:
+        """404 for a reader link, as a page with navigation instead of a raw JSON error."""
+        if doc_meta is None:
+            heading = "This manual is not in your library"
+            detail = (
+                "The link points to a manual that has been removed or renamed. "
+                "Your other manuals are unchanged."
+            )
+            actions = (
+                '<a class="btn primary" href="/emergency/manuals">All Manuals</a>'
+                '<a class="btn" href="/emergency">Search the Library</a>'
+            )
+        else:
+            q_doc = urllib.parse.quote(doc_id)
+            total = max(1, int(str(doc_meta["page_count"])))
+            title = html.escape(str(doc_meta.get("title") or doc_id))
+            heading = f"Page {page_num} is not in this manual"
+            detail = f"{title} has {total} page{'s' if total != 1 else ''}."
+            actions = (
+                f'<a class="btn primary" href="/emergency/reader/{q_doc}/{total}">'
+                f"Open Last Page ({total})</a>"
+                f'<a class="btn" href="/emergency/reader/{q_doc}/1">Open Page 1</a>'
+                '<a class="btn" href="/emergency/manuals">All Manuals</a>'
+            )
+        site_hdr = render_site_header(
+            title="Page Not Found",
+            subtitle="That link does not match anything in your offline library.",
+            active="manuals",
+            show_ai_chat=_has_ai_chat_route(request),
+        )
+        body = f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" type="image/svg+xml" href="/emergency/favicon.svg">
+  <title>Page Not Found</title>
+  <style>
+{BASE_THEME_CSS}
+  .missing-panel {{
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 1rem 1.1rem;
+  }}
+  .missing-panel h2 {{ margin: 0 0 0.4rem; font-size: 1.1rem; }}
+  .missing-panel p {{ margin: 0 0 0.85rem; color: var(--muted); }}
+  .missing-actions {{ display: flex; flex-wrap: wrap; gap: 0.5rem; }}
+  </style>
+</head>
+<body>
+<div class="wrap">
+  {site_hdr}
+  <div class="missing-panel">
+    <h2>{heading}</h2>
+    <p>{detail}</p>
+    <div class="missing-actions">{actions}</div>
+  </div>
+</div>
+</body>
+</html>"""
+        response = _html_response_with_csp(body)
+        response.status_code = 404
+        return response
+
     @app.get(
         "/emergency/reader/{doc_id}",
         include_in_schema=False,
     )
     def emergency_page_reader_jump(
+        request: Request,
         doc_id: str,
         page: int = Query(default=1, ge=1, le=10000),
-    ) -> RedirectResponse:
+    ) -> Response:
         if not re.fullmatch(r"[A-Za-z0-9._-]{1,128}", doc_id):
             raise HTTPException(status_code=400, detail="Invalid document ID")
         doc_meta = next(
@@ -4515,7 +4587,7 @@ def create_app(
             None,
         )
         if doc_meta is None:
-            raise HTTPException(status_code=404, detail=f"Document {doc_id!r} not found")
+            return _reader_not_found_page(request, doc_id=doc_id, page_num=page, doc_meta=None)
         total_pages = max(1, int(str(doc_meta["page_count"])))
         target = min(max(1, page), total_pages)
         # Past the end: open the last page and say so, rather than doing nothing.
@@ -4539,16 +4611,15 @@ def create_app(
         if not re.fullmatch(r"[A-Za-z0-9._-]{1,128}", doc_id) or page_num < 1 or page_num > 10000:
             raise HTTPException(status_code=400, detail="Invalid document ID or page number")
         pages = searcher.read_pages(doc_id, page_num, page_num)
-        if not pages:
-            raise HTTPException(
-                status_code=404,
-                detail=f"Page {page_num} not found for document {doc_id!r}",
-            )
-        rec = pages[0]
         doc_meta = next(
             (d for d in searcher.list_documents() if str(d["doc_id"]) == doc_id),
             None,
         )
+        if not pages:
+            return _reader_not_found_page(
+                request, doc_id=doc_id, page_num=page_num, doc_meta=doc_meta
+            )
+        rec = pages[0]
         total_pages = max(
             int(str(doc_meta["page_count"])) if doc_meta is not None else page_num,
             page_num,

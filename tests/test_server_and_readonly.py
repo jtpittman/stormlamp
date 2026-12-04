@@ -180,7 +180,22 @@ def test_tool_server_openapi_mcp_portal_and_readonly_0555_mount(
         assert "Page <strong>1</strong> of <strong>2</strong>" in reader_resp.text
         assert "/emergency/pages/msf-eonc/page-0001.webp" in reader_resp.text
         assert "/emergency/reader/msf-eonc/2" in reader_resp.text
-        assert client.get("/emergency/reader/msf-eonc/99").status_code == 404
+        # Missing pages and removed manuals answer 404 with a navigable page, not raw JSON.
+        past_end = client.get("/emergency/reader/msf-eonc/99")
+        assert past_end.status_code == 404
+        assert past_end.headers["content-type"].startswith("text/html")
+        assert "Page 99 is not in this manual" in past_end.text
+        assert 'href="/emergency/reader/msf-eonc/2">Open Last Page (2)</a>' in past_end.text
+        assert 'href="/emergency/manuals"' in past_end.text
+        assert '"detail"' not in past_end.text
+        for gone_url in ("/emergency/reader/removed-manual/2", "/emergency/reader/removed-manual?page=2"):
+            gone = client.get(gone_url)
+            assert gone.status_code == 404
+            assert gone.headers["content-type"].startswith("text/html")
+            assert "This manual is not in your library" in gone.text
+            assert 'href="/emergency/manuals">All Manuals</a>' in gone.text
+            assert "Content-Security-Policy" in gone.headers
+            assert '"detail"' not in gone.text
 
         webp_resp = client.get("/emergency/pages/msf-eonc/page-0001.webp")
         assert webp_resp.status_code == 200
