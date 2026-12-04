@@ -1876,6 +1876,13 @@ def _render_emergency_portal_html(
   .empty-msg a {{ color: var(--accent); font-weight: 600; }}
 
   @media (max-width: 640px) {{
+    /* Thumb-sized on phones: the lookup chips were 26px tall. */
+    .topic-chip {{
+      display: inline-flex;
+      align-items: center;
+      min-height: 38px;
+      padding: 0 0.75rem;
+    }}
     .search-panel, .emerg-card, .hit {{ padding: 0.8rem 0.85rem; }}
     .search-btn {{ width: 100%; }}
     /* A full page scan per result made phone result pages 9,000-13,000px tall: show the

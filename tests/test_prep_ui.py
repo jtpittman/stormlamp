@@ -184,6 +184,12 @@ def test_prep_ui_item_notes_read_as_sentences() -> None:
     assert "Also pack at least a 72-hour supply of critical prescriptions" in page
 
 
+def test_prep_ui_phone_nav_links_are_thumb_sized() -> None:
+    page = render_prep_planner_page()
+    phone = page.split("@media (max-width: 680px) {")[1].split("@media")[0]
+    assert "min-height: 40px;" in phone.split(".navlinks a {")[1].split("}")[0]
+
+
 def test_prep_ui_clear_checks_asks_before_wiping() -> None:
     page = render_prep_planner_page()
     assert '<button type="button" class="btn subtle" id="btn-reset">Clear checks</button>' in page

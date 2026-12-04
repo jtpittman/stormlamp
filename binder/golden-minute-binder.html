@@ -257,7 +257,13 @@
     header.site-hdr h1 { font-size: 1.18rem; }
     .panel { padding: 0.8rem 0.85rem; }
     .navlinks { gap: 0.25rem 0.3rem; font-size: 0.8rem; }
-    .navlinks a { padding: 0.24rem 0.45rem; }
+    /* Thumb-sized on phones: these links were 27px tall. */
+    .navlinks a {
+      display: inline-flex;
+      align-items: center;
+      min-height: 40px;
+      padding: 0 0.55rem;
+    }
   }
 
   :root {

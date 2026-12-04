@@ -793,6 +793,14 @@ _CSS = """
       padding: 0.8rem 0.85rem;
     }
     h1 { font-size: 1.22rem; }
+    /* Thumb-sized on phones, same as the other Stormlamp pages: these links were 26px tall. */
+    .navlinks { gap: 0.25rem 0.3rem; font-size: 0.8rem; }
+    .navlinks a {
+      display: inline-flex;
+      align-items: center;
+      min-height: 40px;
+      padding: 0 0.55rem;
+    }
     .setup-label { min-width: 100%; margin-bottom: -0.25rem; }
     .people-grid {
       grid-template-columns: repeat(3, minmax(0, 1fr));

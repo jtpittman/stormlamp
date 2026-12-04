@@ -876,3 +876,31 @@ def test_pages_without_the_typed_words_are_folded_under_a_quick_card(
     inside = tc.get("/emergency/search", params={"q": "cpr", "doc": doc_id}).text
     assert "<strong>No page in this manual mentions &ldquo;cpr&rdquo;.</strong>" in inside
     assert '<details class="closest" id="closest-pages" open>' in inside
+
+
+def _phone_css(page: str, marker: str) -> str:
+    """Return the `@media (max-width: 640px)` block that contains `marker`."""
+    for rest in page.split("@media (max-width: 640px) {")[1:]:
+        depth, block = 1, ""
+        for ch in rest:
+            depth += {"{": 1, "}": -1}.get(ch, 0)
+            if depth == 0:
+                break
+            block += ch
+        if marker in block:
+            return block
+    raise AssertionError(f"no phone block contains {marker!r}")
+
+
+def test_phone_nav_links_and_lookup_chips_are_thumb_sized(sample_clinical_corpus: Path) -> None:
+    manifest = load_manifest(Path("manifest.toml"))
+    embedder = HashedClinicalEmbedder()
+    ingest_corpus(manifest, sample_clinical_corpus, embedder=embedder, parser_backend="poppler-xml")
+    cfg = load_settings(overrides={"CORPUS_ROOT": str(sample_clinical_corpus)})
+    tc = TestClient(create_app(cfg, embedder=embedder))
+    home = tc.get("/emergency").text
+    # 27px nav links and 26px lookup chips were too small to hit reliably on a phone.
+    nav = _phone_css(home, ".navlinks a {")
+    assert "min-height: 40px;" in nav.split(".navlinks a {")[1].split("}")[0]
+    chips = _phone_css(home, ".topic-chip {")
+    assert "min-height: 38px;" in chips.split(".topic-chip {")[1].split("}")[0]
