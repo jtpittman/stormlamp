@@ -44,6 +44,11 @@ def test_gps_problems_are_explained_on_the_page_not_in_an_alert() -> None:
     assert "Location permission was refused." in viewer
     assert "No GPS fix." in viewer
     assert "GPS fix failed" not in viewer
+    # The dismiss control is a small corner button outside the text, so it cannot stretch a
+    # line, and a hidden link stays hidden.
+    assert '<button id="gps-note-close" type="button" aria-label="Dismiss this message">&times;' in viewer
+    assert "#gps-note { display: flex; align-items: flex-start;" in viewer
+    assert "#gps-note[hidden], #gps-note a[hidden] { display: none; }" in viewer
     # Messages are set with textContent, never innerHTML.
     block = viewer[viewer.index("function showGpsNote(") : viewer.index("function hideGpsNote(")]
     assert "innerHTML" not in block

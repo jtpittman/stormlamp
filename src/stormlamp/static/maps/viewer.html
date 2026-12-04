@@ -101,11 +101,16 @@
       background: rgba(15, 23, 42, 0.97); border: 1px solid #f59e0b; border-radius: 6px;
       padding: 0.6rem 0.75rem; font-size: 0.86rem; line-height: 1.45; color: #f8fafc;
     }
-    #gps-note[hidden] { display: none; }
-    #gps-note a { display: inline-block; margin: 0.4rem 0.6rem 0 0; color: #fbbf24; font-weight: 700; }
+    /* Text on the left, a small dismiss button pinned top right, so the button never sits
+       inside a line of text and stretches it. */
+    #gps-note { display: flex; align-items: flex-start; gap: 0.6rem; }
+    #gps-note[hidden], #gps-note a[hidden] { display: none; }
+    #gps-note-body { flex: 1 1 auto; min-width: 0; }
+    #gps-note a { display: block; margin-top: 0.35rem; color: #fbbf24; font-weight: 700; }
     #gps-note button {
-      margin-top: 0.4rem; min-height: 32px; padding: 0.2rem 0.7rem; border-radius: 5px;
+      flex: 0 0 auto; width: 1.9rem; height: 1.9rem; padding: 0; border-radius: 5px;
       border: 1px solid #64748b; background: transparent; color: #e2e8f0; cursor: pointer;
+      font-size: 1.15rem; line-height: 1;
     }
     #empty-banner {
       display: none; position: absolute; top: 0.65rem; left: 50%; transform: translateX(-50%);
@@ -174,9 +179,11 @@
     <div id="map-wrap">
       <div id="empty-banner"></div>
       <div id="gps-note" role="status" hidden>
-        <span id="gps-note-text"></span>
-        <a id="gps-note-link" hidden></a>
-        <button id="gps-note-close" type="button" aria-label="Dismiss this message">Close</button>
+        <div id="gps-note-body">
+          <span id="gps-note-text"></span>
+          <a id="gps-note-link" hidden></a>
+        </div>
+        <button id="gps-note-close" type="button" aria-label="Dismiss this message">&times;</button>
       </div>
       <div id="map"></div>
       <div id="statusbar">Loading offline map catalog...</div>
