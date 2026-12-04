@@ -127,14 +127,22 @@ PREFILL_FIELDS: tuple[PrefillField, ...] = (
             "EpiPen Location(s) & Dose (0.3 mg / 0.15 mg Jr)",
         ),
     ),
+    # One box per kind of answer: a combined "vet & radio channel" box once put a vet's
+    # phone number on the family meeting-spot line. Radio channels stay handwritten.
     PrefillField(
-        key="vet_radio",
-        label="24/7 Emergency Vet & Radio Channel",
-        placeholder="e.g. Valley Vet 555-0199 / GMRS Ch 1",
+        key="meeting",
+        label="Family Meeting Spot (Outside the Home)",
+        placeholder="e.g. Mailbox across the street",
         card_labels=(
-            "24/7 Emergency Vet Hospital & Phone #",
-            "Household Channel & Tone",
+            "Family Meeting Spot & Radio Channel",
+            "Outdoor Family Meeting Point",
         ),
+    ),
+    PrefillField(
+        key="vet",
+        label="24/7 Emergency Vet & Phone #",
+        placeholder="e.g. Valley Vet 555-0199",
+        card_labels=("24/7 Emergency Vet Hospital & Phone #",),
     ),
 )
 

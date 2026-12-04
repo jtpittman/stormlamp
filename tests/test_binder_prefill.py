@@ -44,8 +44,7 @@ def test_prefill_never_fills_lookalike_labels() -> None:
         "Stored Water & Unscented Bleach Location",
         "Nearest AED Location",
         "Naloxone Kit Location",
-        "Outdoor Family Meeting Point",
-        "Family Meeting Spot & Radio Channel",
+        "Household Channel & Tone",
         "Battery AM/FM/NOAA Radio Location",
         "24/7 Labor & Delivery Hospital",
         "ASPCA Animal Poison # (888-426-4435)",
@@ -56,6 +55,20 @@ def test_prefill_never_fills_lookalike_labels() -> None:
     assert prefill_key_for_label("Local Emergency #") == "emergency"
     assert prefill_key_for_label("  local   emergency #") == "emergency"
     assert prefill_key_for_label("Nearest Pediatric ER") == "er"
+
+
+def test_vet_and_meeting_spot_are_separate_boxes() -> None:
+    by_key = {field.key: field for field in PREFILL_FIELDS}
+    assert "vet_radio" not in by_key
+    assert by_key["vet"].card_labels == ("24/7 Emergency Vet Hospital & Phone #",)
+    assert "Radio" not in by_key["vet"].label
+
+    assert prefill_key_for_label("Family Meeting Spot & Radio Channel") == "meeting"
+    assert prefill_key_for_label("Outdoor Family Meeting Point") == "meeting"
+    assert "Meeting Spot" in by_key["meeting"].label
+    # No box asks for a radio channel, so no radio line is pre-filled.
+    assert not any("radio" in field.label.casefold() for field in PREFILL_FIELDS)
+    assert prefill_key_for_label("Household Channel & Tone") is None
 
 
 def test_rendered_binder_tags_only_mapped_write_in_lines() -> None:
