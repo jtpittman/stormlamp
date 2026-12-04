@@ -666,3 +666,18 @@ def test_offline_bundle_pages_do_not_link_the_download_they_came_from(tmp_path: 
     with zipfile.ZipFile(out / "stormlamp-offline.zip") as zf:
         for name in zf.namelist():
             assert "stormlamp-offline.zip" not in zf.read(name).decode("utf-8"), name
+
+
+def test_public_site_calls_the_cards_one_thing_and_never_zero_watt(tmp_path: Path) -> None:
+    """"0-Watt" was never explained, and five differently worded links led to the cards."""
+    pages = _build_site_pages(tmp_path)
+    for rel, page in pages.items():
+        assert not re.search(r"0-watt|zero-watt|0 watts", page, flags=re.I), rel
+    # On the landing page, every link to the cards reads the same.
+    labels = {
+        " ".join(re.sub(r"&rarr;|<[^>]+>", "", m.group(1)).split())
+        for m in re.finditer(
+            r'<a\b[^>]*href="/stormlamp/binder/"[^>]*>(.*?)</a>', pages["index.html"], flags=re.S
+        )
+    }
+    assert labels == {"Print Cards"}

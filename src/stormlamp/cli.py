@@ -276,7 +276,7 @@ def _build_parser() -> argparse.ArgumentParser:
 
     p_binder = sub.add_parser(
         "binder",
-        help="Build or lint printable 0-watt emergency prep cards",
+        help="Build or lint printable emergency prep cards",
     )
     bn_sub = p_binder.add_subparsers(dest="binder_action", required=True)
     p_bn_build = bn_sub.add_parser("build", help="Render standalone golden-minute-binder.html")

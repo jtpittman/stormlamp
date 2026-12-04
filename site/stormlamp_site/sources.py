@@ -51,7 +51,7 @@ class SourceResolver:
         if doc_id == "golden-minute-binder":
             return ResolvedSource(
                 doc_id=doc_id,
-                title="Stormlamp Printable 0-Watt Prep Cards",
+                title="Stormlamp Printable Emergency Cards",
                 href=f"{self.base_path}binder/",
                 page=None,
                 is_external=False,

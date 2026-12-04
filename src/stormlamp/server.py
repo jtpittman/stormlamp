@@ -2358,7 +2358,7 @@ def create_app(
         base_prefix = cfg.public_base_url.rstrip("/")
 
         if matched_cards:
-            card_lines = ["### Tier 0: Immediate 0-Watt Prep Checklists"]
+            card_lines = ["### Tier 0: Printed Emergency Card Checklists"]
             for c in matched_cards[:2]:
                 cite = f"[tier0:{c.id}]"
                 citations.append(cite)

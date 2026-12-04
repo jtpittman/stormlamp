@@ -3,9 +3,9 @@
 [![CI](https://github.com/jtpittman/stormlamp/actions/workflows/ci.yml/badge.svg)](https://github.com/jtpittman/stormlamp/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-**Self-hosted emergency medical manuals, zero-CDN offline vector maps, Kiwix encyclopedias, printable 0-watt prep cards, and resilient AI — built to keep working when power, cell towers, and the internet go dark.**
+**Self-hosted emergency medical manuals, zero-CDN offline vector maps, Kiwix encyclopedias, printable prep cards that need no power, and resilient AI — built to keep working when power, cell towers, and the internet go dark.**
 
-> **Try Stormlamp right now in your browser (zero install, 100% client-side):** Open the [live offline web suite](https://jtpittman.github.io/stormlamp/) — [**Printable 0-Watt Cards**](https://jtpittman.github.io/stormlamp/binder/) (also standalone at [`binder/golden-minute-binder.html`](binder/golden-minute-binder.html)), [**Household Supply Planner**](https://jtpittman.github.io/stormlamp/prep/), [**Emergency Calculators**](https://jtpittman.github.io/stormlamp/calc/), and [**Hardware & Gear Guide**](https://jtpittman.github.io/stormlamp/gear/). Nothing leaves your device.
+> **Try Stormlamp right now in your browser (zero install, 100% client-side):** Open the [live offline web suite](https://jtpittman.github.io/stormlamp/) — [**Print Cards**](https://jtpittman.github.io/stormlamp/binder/) (also standalone at [`binder/golden-minute-binder.html`](binder/golden-minute-binder.html)), [**Household Supply Planner**](https://jtpittman.github.io/stormlamp/prep/), [**Emergency Calculators**](https://jtpittman.github.io/stormlamp/calc/), and [**Hardware & Gear Guide**](https://jtpittman.github.io/stormlamp/gear/). Nothing leaves your device.
 
 Stormlamp scales gracefully across whatever hardware and connectivity you have left:
 
@@ -103,7 +103,7 @@ Edit `.env` to point `LLM_BASE_URL` at any OpenAI-compatible `/v1` endpoint:
 
 - **Plain-HTTP emergency library (any phone/tablet):** `http://127.0.0.1:8081/emergency` (or `http://<lan-ip>:8081/emergency`)
 - **Household supply planner & offline calculators:** `http://127.0.0.1:8081/emergency/prep` & `http://127.0.0.1:8081/emergency/calc`
-- **Customize & print 0-watt prep cards:** `http://127.0.0.1:8081/emergency/binder`
+- **Customize & print prep cards:** `http://127.0.0.1:8081/emergency/binder`
 - **Offline vector maps & distance/azimuth ruler:** `http://127.0.0.1:8081/maps`
 - **Kiwix illustrated ZIM encyclopedias:** `http://127.0.0.1:8081/kiwix/`
 - **Drag-and-drop manual uploader (auto-indexes in background):** `http://127.0.0.1:8081/emergency/upload` (or `http://<lan-ip>:8081/emergency/upload`)

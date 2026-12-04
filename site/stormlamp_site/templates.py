@@ -117,7 +117,7 @@ def render_public_nav_links(*, active: str, base_path: str = "/") -> str:
     b = normalize_base_path(base_path)
     nav_entries: tuple[tuple[str, str, str], ...] = (
         ("home", b, "Home"),
-        ("binder", f"{b}binder/", "0-Watt Print Cards"),
+        ("binder", f"{b}binder/", "Print Cards"),
         ("prep", f"{b}prep/", "Supply Planner"),
         ("calc", f"{b}calc/", "Calculators"),
         ("gear", f"{b}gear/", "Hardware & Gear"),
@@ -165,7 +165,7 @@ def render_public_binder_footer(*, base_path: str = "/") -> str:
 def render_offline_nav_links(*, active: str) -> str:
     """Render purely local relative navigation links for the downloadable offline zip bundle."""
     entries: tuple[tuple[str, str, str], ...] = (
-        ("binder", "cards.html", "0-Watt Print Cards"),
+        ("binder", "cards.html", "Print Cards"),
         ("prep", "supply-planner.html", "Supply Planner"),
         ("calc", "calculators.html", "Calculators"),
     )
@@ -380,7 +380,7 @@ _LANDING_CSS = (
 
 
 def render_landing_page(*, base_path: str = "/") -> str:
-    """Render the public static Stormlamp landing page with 1-click entry to 0-watt cards."""
+    """Render the public static Stormlamp landing page with 1-click entry to the printable cards."""
     b = normalize_base_path(base_path)
     hdr = render_public_header(
         title="Stormlamp",
@@ -392,7 +392,7 @@ def render_landing_page(*, base_path: str = "/") -> str:
         base_path=b,
         right_html=(
             f'<a class="btn danger" href="{html.escape(b + "binder/", quote=True)}">'
-            "Print 0-Watt Cards</a>"
+            "Print Cards</a>"
         ),
     )
     return f"""<!DOCTYPE html>
@@ -400,7 +400,7 @@ def render_landing_page(*, base_path: str = "/") -> str:
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Stormlamp — Offline Emergency Tools &amp; 0-Watt Printable Prep Cards</title>
+<title>Stormlamp — Offline Emergency Tools &amp; Printable Emergency Cards</title>
 <style>{_LANDING_CSS}</style>
 </head>
 <body>
@@ -408,18 +408,18 @@ def render_landing_page(*, base_path: str = "/") -> str:
   {hdr}
 
   <main>
-  <section class="hero-panel" aria-label="Start with zero-watt printable cards">
-    <p class="hero-kicker">Zero-Watt Preparedness First</p>
+  <section class="hero-panel" aria-label="Start with printable cards">
+    <p class="hero-kicker">Paper first: it works with no power</p>
     <h2 class="hero-title">Print your emergency cards before the power goes out.</h2>
     <p class="hero-lead">
       Stormlamp's public tools run in your browser with no accounts and no tracking, and work
       offline once downloaded.
-      Start with printable 0-watt cards, plan household supplies, verify emergency math, or
+      Start with printable cards that need no power, plan household supplies, verify emergency math, or
       self-host the full medical &amp; maps library.
     </p>
     <div class="hero-actions">
       <a class="btn primary" href="{html.escape(b + "binder/", quote=True)}">
-        Open 0-Watt Printable Binder &rarr;
+        Print Cards &rarr;
       </a>
       <a class="btn" href="{html.escape(b + "prep/", quote=True)}">
         Household Supply Planner
@@ -439,8 +439,8 @@ def render_landing_page(*, base_path: str = "/") -> str:
   <section class="tool-grid" aria-label="Public Stormlamp tools">
     <article class="tool-card featured">
       <div class="tool-card-top">
-        <h2>1. 0-Watt Printable Prep Cards</h2>
-        <span class="pill-tag danger">0 Watts</span>
+        <h2>1. Printable Emergency Cards</h2>
+        <span class="pill-tag danger">No Power Needed</span>
       </div>
       <p>
         24 modular, pure black-and-white / red-headlamp-safe emergency cards across 11 household
@@ -449,7 +449,7 @@ def render_landing_page(*, base_path: str = "/") -> str:
       </p>
       <div class="tool-card-actions">
         <a class="btn primary" href="{html.escape(b + "binder/", quote=True)}">
-          Build &amp; Print Cards
+          Print Cards
         </a>
       </div>
     </article>
@@ -504,7 +504,7 @@ def render_landing_page(*, base_path: str = "/") -> str:
     <h2 style="margin:0 0 0.25rem; font-size:1.05rem;">Built to keep working as infrastructure fails</h2>
     <p style="margin:0; font-size:0.86rem; color:var(--muted);">
       Self-hosted Stormlamp degrades gracefully from cloud or local AI down to a 73 MiB RAM
-      offline library, offline vector maps, Kiwix encyclopedias, and 0-watt laminated cards.
+      offline library, offline vector maps, Kiwix encyclopedias, and printed cards.
     </p>
     <div class="ladder">
       <div class="ladder-step">
@@ -520,7 +520,7 @@ def render_landing_page(*, base_path: str = "/") -> str:
         <span>Plain HTTP :8081 PDFs, 200-DPI scans, maps, and Kiwix (~73 MiB RAM, no LLM).</span>
       </div>
       <div class="ladder-step">
-        <strong>4. 0-Watt Paper</strong>
+        <strong>4. Paper Cards</strong>
         <span>High-contrast printable cards posted at shutoffs, fridge, and first-aid kits.</span>
       </div>
     </div>
@@ -547,7 +547,7 @@ def render_landing_page(*, base_path: str = "/") -> str:
 
   <footer class="site-ftr">
     Stormlamp &middot; Runs in your browser &middot; No accounts, no tracking &middot;
-    <a href="{html.escape(b + "binder/", quote=True)}">0-Watt Cards</a> &middot;
+    <a href="{html.escape(b + "binder/", quote=True)}">Print Cards</a> &middot;
     <a href="{html.escape(b + "prep/", quote=True)}">Supply Planner</a> &middot;
     <a href="{html.escape(b + "calc/", quote=True)}">Calculators</a> &middot;
     <a href="{html.escape(b + "gear/", quote=True)}">Hardware &amp; Gear</a> &middot;
@@ -893,7 +893,7 @@ def render_public_prep_body_end_html(
         "    <div>"
         f'<a href="{html.escape(b + "gear/", quote=True)}">'
         "Read the full Hardware &amp; Gear Guide &rarr;</a> &middot; "
-        f'<a href="{html.escape(b + "binder/", quote=True)}">0-Watt Printable Prep Cards</a>'
+        f'<a href="{html.escape(b + "binder/", quote=True)}">Print Cards</a>'
         f" &middot; {render_offline_download_link(base_path=b)}"
         "</div>\n"
         "  </footer>\n"
@@ -1559,7 +1559,7 @@ def render_gear_guide_page(
         <tbody>
           <tr>
             <td class="tier-head-cell" data-label="Tier">
-              <strong>Tier 0</strong><br><code>0-watt cards</code>
+              <strong>Tier 0</strong><br><code>paper cards</code>
             </td>
             <td data-label="Hardware">Printed &amp; laminated binder</td>
             <td class="col-watts" data-label="Idle">0 W</td>
@@ -1635,7 +1635,7 @@ def render_gear_guide_page(
   <footer class="site-ftr">
     Stormlamp Hardware &amp; Gear Guide &middot;
     <a href="{html.escape(b, quote=True)}">Home</a> &middot;
-    <a href="{html.escape(b + "binder/", quote=True)}">0-Watt Cards</a> &middot;
+    <a href="{html.escape(b + "binder/", quote=True)}">Print Cards</a> &middot;
     <a href="{html.escape(b + "prep/", quote=True)}">Supply Planner</a> &middot;
     <a href="{html.escape(b + "calc/", quote=True)}">Calculators</a> &middot;
     {render_offline_download_link(base_path=b)}

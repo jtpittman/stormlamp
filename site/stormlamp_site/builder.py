@@ -1,7 +1,7 @@
 """Public static site generator (`_site/`) for Stormlamp.
 
 Outputs:
-  _site/index.html        — Landing page with prominent 1-click entry to 0-watt cards
+  _site/index.html        — Landing page with prominent 1-click entry to the printable cards
   _site/binder/index.html — Built strictly from tracked binder/cards.toml (never custom_cards.toml)
   _site/prep/index.html   — Public Supply Planner with collapsed inline gear drawers
   _site/calc/index.html   — Public Emergency Calculators with upstream manifest.toml source links
@@ -141,7 +141,7 @@ _OFFLINE_README_TXT = """Stormlamp Offline Bundle
 
 Open any of these files directly in your browser (no internet required):
 
-  - cards.html           24 printable 0-watt emergency cards (print before an outage)
+  - cards.html           24 printable emergency cards (print before an outage)
   - supply-planner.html  Household water, food, medical, outage & evacuation checklist
   - calculators.html     EPA bleach, WHO ORS, mg/kg dosing, USDA canning, battery & units
 
@@ -172,7 +172,7 @@ def _write_offline_zip_bundle(repo_root: Path, zip_path: Path) -> None:
     cards_html, _ = inject_csp_and_security_meta(
         cards_raw,
         base_path="/",
-        description="Stormlamp 0-watt printable emergency cards (offline bundle).",
+        description="Stormlamp printable emergency cards (offline bundle).",
         favicon_href=inline_icon,
     )
 
@@ -248,12 +248,12 @@ def _write_offline_zip_bundle(repo_root: Path, zip_path: Path) -> None:
         header_html=calc_hdr,
         reference_bars=offline_calc_refs,
         noscript_html=(
-            'Static reference tables remain available in <a href="cards.html">0-Watt Printable Cards</a> '
+            'Static reference tables remain available in <a href="cards.html">Print Cards</a> '
             'and <a href="supply-planner.html">Household Supply Planner</a>.'
         ),
         footer_html=(
             'Stormlamp Offline Calculators &middot; <a href="cards.html" '
-            'style="color:var(--accent);text-decoration:none;font-weight:600;">0-Watt Cards</a>'
+            'style="color:var(--accent);text-decoration:none;font-weight:600;">Print Cards</a>'
         ),
     )
     calc_html, _ = inject_csp_and_security_meta(
@@ -332,7 +332,7 @@ def build_public_site(
         landing_raw,
         base_path=norm_base,
         description=(
-            "Stormlamp offline emergency tools: 0-watt printable prep cards, household supply "
+            "Stormlamp offline emergency tools: printable emergency cards, household supply "
             "planner, deterministic calculators, and hardware guide."
         ),
     )
@@ -343,7 +343,7 @@ def build_public_site(
         binder_raw,
         base_path=norm_base,
         description=(
-            "Stormlamp 0-watt printable emergency cards: 24 pure black-and-white household cards "
+            "Stormlamp printable emergency cards: 24 pure black-and-white household cards "
             "with presets and browser pre-fill."
         ),
     )
@@ -381,13 +381,13 @@ def build_public_site(
     )
     calc_noscript = (
         "Static reference tables remain available in "
-        f'<a href="{html.escape(norm_base + "binder/", quote=True)}">0-Watt Printable Prep Cards</a> '
+        f'<a href="{html.escape(norm_base + "binder/", quote=True)}">Print Cards</a> '
         f'and <a href="{html.escape(norm_base + "prep/", quote=True)}">Household Supply Planner</a>.'
     )
     calc_footer = (
         "Stormlamp Emergency Calculators &middot; Runs locally in your browser &middot; "
         f'<a href="{html.escape(norm_base + "binder/", quote=True)}" '
-        'style="color:var(--accent);text-decoration:none;font-weight:600;">0-Watt Cards</a>'
+        'style="color:var(--accent);text-decoration:none;font-weight:600;">Print Cards</a>'
         " &middot; "
         + render_offline_download_link(
             base_path=norm_base,
