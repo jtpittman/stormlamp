@@ -182,3 +182,19 @@ def test_prep_ui_item_notes_read_as_sentences() -> None:
     assert '\\u00d7 10 L carryable jugs for stairs "' in page
     # The go-bag note adds to its title instead of describing different items.
     assert "Also pack at least a 72-hour supply of critical prescriptions" in page
+
+
+def test_prep_ui_clear_checks_asks_before_wiping() -> None:
+    page = render_prep_planner_page()
+    assert '<button type="button" class="btn subtle" id="btn-reset">Clear checks</button>' in page
+    assert 'id="btn-reset-keep" hidden>Keep them</button>' in page
+    handler = page[page.index('resetBtn.addEventListener("click", function () {') :]
+    handler = handler[: handler.index('resetKeepBtn.addEventListener("click", disarmReset);')]
+    # The first tap only asks, naming how many checks would go; the wipe needs a second tap.
+    assert handler.index('"Clear all " + n + " checks?"') < handler.index("state.checked = {};")
+    assert handler.index("if (!resetArmedTimer) {") < handler.index("state.checked = {};")
+    assert "resetArmedTimer = setTimeout(disarmReset, 8000);" in handler
+    # No browser dialog, and nothing to confirm when nothing is checked.
+    assert "confirm(" not in page
+    assert 'showToast("Nothing is checked yet.");' in handler
+    assert ".btn[hidden] { display: none; }" in page

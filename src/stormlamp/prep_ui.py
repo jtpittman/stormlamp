@@ -475,6 +475,12 @@ _CSS = """
     padding: 0.3rem 0.45rem;
   }
   .btn.subtle:hover { color: var(--ink); border-color: var(--line); }
+  .btn.subtle.armed {
+    color: var(--danger-line);
+    border-color: currentColor;
+    font-weight: 700;
+  }
+  .btn[hidden] { display: none; }
 
   section.plan-sec {
     background: var(--card);
@@ -1969,11 +1975,42 @@ _SCRIPT = r"""
   document.getElementById("btn-prompt").addEventListener("click", function () {
     copyStr(buildChatPrompt(), "Copied. Paste it into an AI assistant.");
   });
-  document.getElementById("btn-reset").addEventListener("click", function () {
+  // "Clear checks" asks once before wiping. A stray tap used to erase every tick at once,
+  // with no way back. The question sits in the button itself, so there is no browser dialog,
+  // and it goes back to normal by itself after a few seconds.
+  const resetBtn = document.getElementById("btn-reset");
+  const resetKeepBtn = document.getElementById("btn-reset-keep");
+  let resetArmedTimer = null;
+  function countChecks() {
+    return Object.keys(state.checked).filter(function (k) { return !!state.checked[k]; }).length;
+  }
+  function disarmReset() {
+    if (resetArmedTimer) clearTimeout(resetArmedTimer);
+    resetArmedTimer = null;
+    resetBtn.textContent = "Clear checks";
+    resetBtn.classList.remove("armed");
+    resetKeepBtn.hidden = true;
+  }
+  resetBtn.addEventListener("click", function () {
+    const n = countChecks();
+    if (!n) {
+      disarmReset();
+      showToast("Nothing is checked yet.");
+      return;
+    }
+    if (!resetArmedTimer) {
+      resetBtn.textContent = n === 1 ? "Clear 1 check?" : "Clear all " + n + " checks?";
+      resetBtn.classList.add("armed");
+      resetKeepBtn.hidden = false;
+      resetArmedTimer = setTimeout(disarmReset, 8000);
+      return;
+    }
+    disarmReset();
     state.checked = {};
     render(); saveState();
-    showToast("Checkmarks cleared.");
+    showToast(n === 1 ? "1 check cleared." : n + " checks cleared.");
   });
+  resetKeepBtn.addEventListener("click", disarmReset);
 
   window.StormlampPrep.setDrawerRenderer = function (fn) {
     customDrawerRenderer = typeof fn === "function" ? fn : null;
@@ -2346,6 +2383,7 @@ def render_prep_planner_page(
         <button type="button" class="btn primary" id="btn-print-top">Print</button>
         <button type="button" class="btn" id="btn-copy-top">Copy list</button>
         <button type="button" class="btn subtle" id="btn-reset">Clear checks</button>
+        <button type="button" class="btn subtle" id="btn-reset-keep" hidden>Keep them</button>
       </div>
     </div>
   </section>
