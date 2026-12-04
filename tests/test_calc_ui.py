@@ -1083,3 +1083,18 @@ def test_water_result_leads_with_the_usable_measure() -> None:
     # The old subline read "Clear: 31 x 2 (18.93 L)".
     assert '"Clear: "' not in page
     assert '" for clear water, doubled because the water is "' in page
+
+
+def test_water_wait_time_follows_the_dose_and_ppm_is_a_footnote() -> None:
+    page = render_calculators_page()
+
+    ui_js = page.split("function updateWater()")[1].split("function updateOrs()")[0]
+    lead = ui_js.index("leadTile,")
+    wait = ui_js.index('statTile("Then Wait Before Drinking"')
+    alt = ui_js.index('statTile("Same Dose in mL"')
+    assert lead < wait < alt
+    # ppm is still reported, with its caveat, but not as a tile.
+    assert '"Nominal Applied Cl2 Dose"' not in page
+    assert '"class": "stat-note"' in ui_js
+    assert "nominal applied chlorine dose" in ui_js
+    assert "Not a measured residual." in ui_js

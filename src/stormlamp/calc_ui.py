@@ -273,6 +273,11 @@ _CSS = (
     color: var(--muted);
     margin-top: 0.12rem;
   }
+  .stat-note {
+    font-size: 0.8rem;
+    color: var(--muted);
+    margin: 0 0 0.6rem;
+  }
   .stat.ok {
     border-color: var(--ok-line);
     background: var(--ok-bg);
@@ -1744,18 +1749,22 @@ _UI_JS = """(function () {
       ? statTile("Same Dose in Drops", dropsText, dropsSub)
       : statTile("Same Dose in Teaspoons", tspText, tspSub);
 
+    // How long to wait is the next thing the person needs, so it follows the dose.
     var grid = el("div", { "class": "stat-grid" }, [
       leadTile,
+      statTile("Then Wait Before Drinking", res.waitMinutes + " min", waitSub),
       statTile("Same Dose in mL", fmt(res.ml, 2) + " mL",
         spoonLeads
           ? "Exact amount, if you have a syringe or mL measure"
           : "1 drop = 0.05 mL (standard dropper)"),
-      otherMeasure,
-      statTile("Nominal Applied Cl2 Dose", fmt(res.estPpm, 1) + " ppm",
-        "Before water chlorine demand; not a measured residual"),
-      statTile("Contact Wait Time", res.waitMinutes + " min", waitSub)
+      otherMeasure
     ]);
     out.appendChild(grid);
+    // The chlorine concentration is a cross-check for people who know the number, not a
+    // step, so it is a footnote rather than a tile between the dose and the wait.
+    out.appendChild(el("p", { "class": "stat-note" },
+      "Technical note: nominal applied chlorine dose " + fmt(res.estPpm, 1) +
+        " ppm, before the water's chlorine demand. Not a measured residual."));
     out.appendChild(renderCalloutList("callout-danger", "DO NOT / SAFETY WARNINGS:", res.warnings));
   }
 
