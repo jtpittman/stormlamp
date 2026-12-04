@@ -651,3 +651,57 @@ def test_kiwix_filter_says_when_kiwix_is_not_set_up(sample_clinical_corpus: Path
     # An unfiltered miss no longer offers a Kiwix link that leads nowhere.
     miss = tc.get("/emergency/search", params={"q": "xqzv flurbo"}).text
     assert 'href="/kiwix/"' not in miss.split('id="no-results"')[1].split("</div>")[0]
+
+
+def test_result_excerpts_are_short_and_highlight_the_search_words() -> None:
+    from stormlamp.server import (
+        _EXCERPT_CHAR_BUDGET,
+        _highlight_terms,
+        _markdown_snippet_to_safe_html,
+        _search_excerpt_markdown,
+    )
+
+    filler = [f"Filler sentence number {i} about unrelated logistics and storage." for i in range(40)]
+    passage = "\n".join(
+        [
+            "# Chapter 9",
+            *filler[:20],
+            "## Burn Dressings",
+            "Cool the burn with running water for 20 minutes.",
+            "| Depth | Sign |",
+            "|---|---|",
+            "| Partial | Blisters |",
+            "| Full | White or charred |",
+            *filler[20:],
+        ]
+    )
+    excerpt = _search_excerpt_markdown(passage, ["burns"])
+    # Starts at the heading above the first matching line, and is marked as cut both ways.
+    assert excerpt.startswith("…\n\n## Burn Dressings\n\nCool the burn")
+    assert excerpt.endswith("…")
+    assert len(excerpt) < _EXCERPT_CHAR_BUDGET + 200
+    assert len(excerpt) < len(passage) / 3
+    # The table next to the match survives whole.
+    rendered = _markdown_snippet_to_safe_html(excerpt)
+    assert "<table>" in rendered and "<td>White or charred</td>" in rendered
+
+    # A short passage is left as it is.
+    short = "# Title\nOne line about burns."
+    assert "…" not in _search_excerpt_markdown(short, ["burns"])
+
+    # One enormous line (a page extracted as a single paragraph) is windowed on the match.
+    blob = ("word " * 600) + "tourniquet above the wound " + ("word " * 600)
+    windowed = _search_excerpt_markdown(blob, ["tourniquet"])
+    assert "tourniquet above the wound" in windowed
+    assert len(windowed) < _EXCERPT_CHAR_BUDGET + 10
+    assert windowed.startswith("… ") and windowed.endswith(" …")
+
+    marked = _highlight_terms(rendered, ["burns"])
+    assert "<h4><mark>Burn</mark> Dressings</h4>" in marked
+    assert "Cool the <mark>burn</mark> with" in marked
+    # Tags and entities are never touched, and short words match whole words only.
+    assert _highlight_terms("<p>Tom &amp; gas &lt; gastric</p>", ["amp", "gas"]) == (
+        "<p>Tom &amp; <mark>gas</mark> &lt; gastric</p>"
+    )
+    assert _highlight_terms('<a href="/burns">x</a>', ["burns"]) == '<a href="/burns">x</a>'
+

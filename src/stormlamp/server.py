@@ -953,6 +953,101 @@ def _markdown_snippet_to_safe_html(md: str) -> str:
     return "\n".join(out)
 
 
+# A search result shows the part of a passage around the first search word, not the whole
+# passage: the full text is one tap away in the reader, and a wall of raw page text is not
+# something a person can act on.
+_EXCERPT_CHAR_BUDGET = 700
+
+
+def _term_pattern(terms: list[str]) -> re.Pattern[str] | None:
+    """Regex matching the search words (and their plain endings) in already-escaped text."""
+    alts: set[str] = set()
+    for term in terms:
+        for tok in re.findall(r"[A-Za-z0-9]+", term.lower()):
+            if len(tok) < 3:
+                continue
+            stem = _stem_lite(tok)
+            # Short stems match whole words only ("gas", not "gastric").
+            alts.add(
+                re.escape(stem) + (r"\w*" if len(stem) >= 5 else r"(?:s|es|ed|ing)?(?!\w)")
+            )
+            alts.add(re.escape(tok) + r"(?!\w)")
+    if not alts:
+        return None
+    ordered = "|".join(sorted(alts, key=len, reverse=True))
+    return re.compile(rf"(?<![&\w])(?:{ordered})", re.IGNORECASE)
+
+
+def _search_excerpt_markdown(md: str, terms: list[str]) -> str:
+    """Return the part of `md` around the first search word, within the excerpt budget.
+
+    Lines are kept whole and a Markdown table is never split. A cut is marked with "…".
+    """
+    lines = [ln for ln in md.splitlines() if ln.strip()]
+    units: list[str] = []
+    idx = 0
+    while idx < len(lines):
+        if lines[idx].lstrip().startswith("|"):
+            end = idx
+            while end < len(lines) and lines[end].lstrip().startswith("|"):
+                end += 1
+            units.append("\n".join(lines[idx:end]))
+            idx = end
+        else:
+            units.append(lines[idx])
+            idx += 1
+    if not units:
+        return md
+    pattern = _term_pattern(terms)
+    first = next(
+        (i for i, u in enumerate(units) if pattern is not None and pattern.search(u)), 0
+    )
+    # Keep a heading that sits directly above the first matching line.
+    start = first - 1 if first > 0 and units[first - 1].lstrip().startswith("#") else first
+    if start <= 1:
+        start = 0
+    picked: list[str] = []
+    used = 0
+    end_idx = start
+    for unit in units[start:]:
+        if picked and used + len(unit) > _EXCERPT_CHAR_BUDGET:
+            break
+        picked.append(unit)
+        used += len(unit)
+        end_idx += 1
+    # One very long line (a whole page extracted as a paragraph): window it on the match.
+    if len(picked) == 1 and not picked[0].lstrip().startswith("|") and used > _EXCERPT_CHAR_BUDGET:
+        text = picked[0]
+        match = pattern.search(text) if pattern is not None else None
+        lo = max(0, (match.start() if match else 0) - 150)
+        hi = min(len(text), lo + _EXCERPT_CHAR_BUDGET)
+        if lo > 0:
+            lo = text.find(" ", lo) + 1
+        if hi < len(text):
+            hi = text.rfind(" ", lo, hi)
+        picked = [("… " if lo > 0 else "") + text[lo:hi] + (" …" if hi < len(text) else "")]
+    out: list[str] = []
+    if start > 0:
+        out.append("…")
+    out.extend(picked)
+    if end_idx < len(units):
+        out.append("…")
+    # Blank lines keep each kept line its own paragraph and each table intact.
+    return "\n\n".join(out)
+
+
+def _highlight_terms(safe_html: str, terms: list[str]) -> str:
+    """Wrap the search words in <mark>, touching text between tags only."""
+    pattern = _term_pattern(terms)
+    if pattern is None:
+        return safe_html
+    parts = re.split(r"(<[^>]+>)", safe_html)
+    return "".join(
+        part if part.startswith("<") else pattern.sub(lambda m: f"<mark>{m.group(0)}</mark>", part)
+        for part in parts
+    )
+
+
 _CATEGORY_LABELS: dict[str, str] = {
     "obstetrics": "Obstetrics & Midwifery",
     "pharmacology_peds": "Medical & Pediatrics",
@@ -1163,6 +1258,10 @@ def _render_emergency_portal_html(
 
     results_html = ""
     matched_cards_section = ""
+    # Highlight only the words the person typed. The clinical synonyms that widened the
+    # search ("cool", "fluid" for "burns") still decide where an excerpt starts when the
+    # typed words are not on the page.
+    highlight_terms, synonym_terms = expand_query_tokens(corrected_query or query)
     if has_query:
         if matched_cards and not doc_filter and clean_scope in ("all", "medical", "water_food"):
             matched_cards_section = (
@@ -1184,6 +1283,8 @@ def _render_emergency_portal_html(
                     f'<div class="diagram"><a href="{html.escape(reader_href)}">'
                     f'<img src="{html.escape(h.diagram_url)}" '
                     f'alt="{html.escape(h.title)}, page {h.page_start}"{loading_attr}>'
+                    f'<span class="scan-cap">Top of page {h.page_start}. '
+                    "Tap to open the full page.</span>"
                     f"</a></div>"
                 )
                 if idx < 2:
@@ -1213,6 +1314,16 @@ def _render_emergency_portal_html(
                 meta_parts.append(f"<span>{sec_txt}</span>")
             meta_html = f'<div class="meta">{" ".join(meta_parts)}</div>' if meta_parts else ""
             page_badge = f"Page {h.page_start}"
+            typed_pattern = _term_pattern(highlight_terms)
+            on_page = typed_pattern is not None and typed_pattern.search(h.content_markdown)
+            excerpt_html = _highlight_terms(
+                _markdown_snippet_to_safe_html(
+                    _search_excerpt_markdown(
+                        h.content_markdown, highlight_terms if on_page else synonym_terms
+                    )
+                ),
+                highlight_terms,
+            )
             return (
                 f"""
                 <article class="hit">
@@ -1221,7 +1332,7 @@ def _render_emergency_portal_html(
                     <span class="cite">{page_badge}</span>
                   </div>
                   {meta_html}
-                  <div class="md-body">{_markdown_snippet_to_safe_html(h.content_markdown)}</div>
+                  <div class="md-body">{excerpt_html}</div>
                   <div class="actions">{reader_link} {pdf_link}</div>
                   {img_tag}
                 </article>
@@ -1654,6 +1765,13 @@ def _render_emergency_portal_html(
     border-radius: 4px;
     background: #ffffff;
   }}
+  .scan-cap {{ display: none; }}
+  .md-body mark {{
+    background: #fff1a8;
+    color: inherit;
+    padding: 0 0.1em;
+    border-radius: 2px;
+  }}
   details.scan-toggle {{
     margin-top: 0.65rem;
     border-top: 1px solid var(--line);
@@ -1692,6 +1810,22 @@ def _render_emergency_portal_html(
   @media (max-width: 640px) {{
     .search-panel, .emerg-card, .hit {{ padding: 0.8rem 0.85rem; }}
     .search-btn {{ width: 100%; }}
+    /* A full page scan per result made phone result pages 9,000-13,000px tall: show the
+       top of the page as a preview and say that a tap opens the rest. */
+    .diagram img {{
+      width: 100%;
+      max-height: 220px;
+      object-fit: cover;
+      object-position: top;
+    }}
+    .diagram a {{ display: block; text-decoration: none; }}
+    .scan-cap {{
+      display: block;
+      margin-top: 0.3rem;
+      font-size: 0.8rem;
+      font-weight: 600;
+      color: var(--accent);
+    }}
   }}
   </style>
 </head>
