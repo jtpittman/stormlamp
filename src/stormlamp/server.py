@@ -1088,7 +1088,7 @@ _SEARCH_SCOPES: tuple[tuple[str, str], ...] = (
     # Also covers the comms and power manuals, and uploads are filed there too.
     ("water_food", "Water, Food & Power"),
     ("household", "Household"),
-    ("kiwix", "Kiwix"),
+    ("kiwix", "Encyclopedia"),
 )
 
 _MEDICAL_CATEGORIES: tuple[str, ...] = ("obstetrics", "pharmacology_peds", "trauma_pcc")
@@ -1369,7 +1369,7 @@ def _render_emergency_portal_html(
                 <article class="hit zim">
                   <div class="hit-head">
                     <h3>{html.escape(zh.title)}</h3>
-                    <span class="pill-tag">Kiwix</span>
+                    <span class="pill-tag">Encyclopedia</span>
                   </div>
                   <p class="zim-snippet">{html.escape(zh.snippet)}</p>
                   <div class="actions">
@@ -1386,7 +1386,7 @@ def _render_emergency_portal_html(
                 else {
                     "all": "your library",
                     "household": "your household guides",
-                    "kiwix": "the Kiwix encyclopedia",
+                    "kiwix": "the encyclopedia",
                 }.get(clean_scope, f"the {dict(_SEARCH_SCOPES)[clean_scope]} manuals")
             )
             widen_html = (
@@ -1395,12 +1395,12 @@ def _render_emergency_portal_html(
                 if scoped
                 else ""
             )
-            kiwix_link = ' and <a href="/kiwix/">Kiwix</a>' if kiwix_installed else ""
+            kiwix_link = ' and <a href="/kiwix/">the encyclopedia</a>' if kiwix_installed else ""
             if clean_scope == "kiwix" and not doc_filter and not kiwix_installed:
                 # Nothing was searched, so do not word it as a failed search.
                 hit_blocks.append(
                     '<div class="panel empty-msg" id="no-results" role="status">'
-                    "<strong>Kiwix, the offline encyclopedia, is not set up on this Stormlamp, "
+                    "<strong>The offline encyclopedia (Kiwix) is not set up on this Stormlamp, "
                     "so this filter has nothing to search.</strong> "
                     f"{widen_html}"
                     "The quick cards are below, or browse "
@@ -1446,7 +1446,9 @@ def _render_emergency_portal_html(
         if tier1_hits:
             counts_parts.append(f"{len(tier1_hits)} manual {'page' if len(tier1_hits) == 1 else 'pages'}")
         if zim_hits:
-            counts_parts.append(f"{len(zim_hits)} Kiwix {'article' if len(zim_hits) == 1 else 'articles'}")
+            counts_parts.append(
+                f"{len(zim_hits)} encyclopedia {'article' if len(zim_hits) == 1 else 'articles'}"
+            )
         if counts_parts:
             counts_txt = " &middot; ".join(counts_parts)
         else:

@@ -31,7 +31,9 @@ NAV_ITEMS: tuple[tuple[str, str, str], ...] = (
     ("maps", "/emergency/maps", "Maps"),
     ("manuals", "/emergency/manuals", "Manuals"),
     ("upload", "/emergency/upload", "Add Manuals"),
-    ("kiwix", "/kiwix/", "Kiwix"),
+    # Labelled for what it is. "Kiwix" is the software that serves it and means nothing to
+    # someone who did not set this box up; the address stays /kiwix/.
+    ("kiwix", "/kiwix/", "Encyclopedia"),
 )
 
 BASE_THEME_CSS = """
