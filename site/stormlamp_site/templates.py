@@ -1552,8 +1552,9 @@ def render_gear_guide_page(
     # Prep gear is grouped, not ranked in one list. The core group is what every kind of
     # emergency needs, in buying order. The rest are add-ons by scenario, in the owner's
     # priority order: conflict and evacuation, a severe pandemic, a long outage or cyber
-    # attack, then gear that only matters if you burn fuel. One ranking cannot serve all of
-    # those: the right fourth item for a pandemic is useless in an evacuation.
+    # attack, earthquakes and fires, then gear that only matters if you burn fuel. One
+    # ranking cannot serve all of those: the right fourth item for a pandemic is useless in
+    # an evacuation.
     prep_groups: tuple[tuple[str, str, str, str, tuple[str, ...]], ...] = (
         (
             "core",
@@ -1582,6 +1583,13 @@ def render_gear_guide_page(
             "Add for a long outage or a cyber attack",
             "For days or weeks without grid power or phone networks.",
             ("battery_station", "optional_offgrid_comms"),
+        ),
+        (
+            "quake",
+            "prep-quake",
+            "Add for earthquakes, fires and storms",
+            "For damage to the building itself: a broken gas or water line.",
+            ("shutoff_tools",),
         ),
         (
             "fuel",

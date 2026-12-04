@@ -493,14 +493,13 @@ id = "cold_gear"
 surfaces = ["prep", "gear"]
 prep_item_id = "cold_gear"
 gear_section = "durable_prep"
-title = "Cold-Weather Sleep System, Thermos & Shutoff Wrench"
+title = "Cold-Weather Sleep System & Thermos"
 risk_class = "standard"
-summary = "ISO-rated synthetic sleeping bags, insulated sleeping pads, thermos/hot-water bottle, and utility shutoff wrenches matched to your home valves."
+summary = "ISO-rated synthetic sleeping bags, insulated sleeping pads, and a thermos or hot-water bottle for nights without heating."
 specs = [
   "Sleeping bags with ISO/EN comfort rating matched to unheated winter indoor lows (synthetic fill handles dampness better than down).",
   "Closed-cell foam sleeping pad (R-value >= 2.0) underneath — bare floors strip body heat rapidly.",
   "Vacuum thermos (boil water once during power/stove windows) and rubber hot-water bottle (fill with hot, not boiling, water; never pair with an electric blanket).",
-  "Dedicated water-main curb key and non-sparking gas shutoff wrench stored near the valves.",
 ]
 
 [[items.components]]
@@ -517,6 +516,23 @@ url = "https://www.rei.com/product/217592/rei-co-op-trailmade-20-sleeping-bag"
 evidence = "spec-only"
 last_verified = "2026-12-03"
 rationale = "ISO-tested temperature rating with forgiving synthetic fill; pair with an inexpensive closed-cell foam pad for unheated floors."
+
+# Gear page only. Shutoff tools used to be bundled into cold_gear (for draining pipes before
+# a freeze); they are for a broken gas or water line after an earthquake, fire or storm, so
+# they are their own item. The Supply Planner keeps its pipe-draining advice as text.
+[[items]]
+id = "shutoff_tools"
+surfaces = ["gear"]
+gear_section = "durable_prep"
+title = "Gas & Water Shutoff Tools"
+risk_class = "standard"
+summary = "A wrench and a water key that fit your own valves, kept beside them, so you can shut off a broken gas or water line."
+specs = [
+  "Find your gas meter valve and your main water shutoff now, and test-fit the tools before you need them.",
+  "Gas: shut it off only if you smell gas or hear it hissing, and only if the meter is safely outdoors. Turn the valve a quarter turn until the lug is crosswise to the pipe. Leave turning it back on to the gas company.",
+  "Water: closing the main after a break stops flooding, and keeps the clean water already in your pipes and water heater from draining away or mixing with dirty supply water.",
+  "Store the tools at the valves and write the location on the Home Fire & Gas card.",
+]
 
 [[items.components]]
 id = "shutoff_wrench"
@@ -729,12 +745,12 @@ buy_locally_note = "If you already own a desktop with a dedicated GPU, point Sto
 id = "hw_dc_ups"
 surfaces = ["gear"]
 gear_section = "power_ups"
-title = "Small Battery Backup (UPS) for the Library Computer & Router"
+title = "Plug-in Battery Backup (UPS) for the Library Computer & Router"
 risk_class = "life_safety"
 stormlamp_mode = "power"
 idle_watts = "1-3 W DC loss"
 load_watts = "15-60 W host + router"
-summary = "A small LiFePO4 battery backup keeps the library computer, Wi-Fi router and fiber modem running through an outage. Powering them over DC or USB-C wastes less than an AC inverter, and fiber internet often stays up."
+summary = "Stays plugged into the wall and takes over the instant the power cuts, so the library computer, Wi-Fi router and fiber modem never switch off. A laptop has its own battery and may not need one. For phones, use a power bank."
 chain_of_custody_note = "Always-on lithium UPS hardware stays connected to wall power 24/7. Source UL-listed LiFePO4 units directly from the manufacturer or authorized distributors with verified BMS thermal protection and serial-number warranty tracking."
 specs = [
   "LiFePO4 cells with <10 ms UPS switchover so Docker/SQLite hosts and routers do not hard-reset on grid loss.",

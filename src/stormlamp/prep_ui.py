@@ -1655,7 +1655,7 @@ _SCRIPT = r"""
     if (p.conds.has("extreme_cold")) {
       powerItems.push({
         id: "cold_gear",
-        title: "Warm layers, sleeping bags, thermos, hot-water bottle & shutoff wrench",
+        title: "Warm layers, sleeping bags, thermos & hot-water bottle",
         qty: peopleCount + " sets",
         note: "Close off one small room (or pitch a tent indoors) to hold body heat \u2014 " +
           "zero stoves/flames inside. Fill hot-water bottles with hot (not boiling) water, " +

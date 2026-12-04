@@ -220,11 +220,11 @@ PREP_BUYING_SPECS: dict[str, PrepBuyingSpec] = {
         "safety_note": "",
     },
     "cold_gear": {
-        "title": "Cold-Weather Sleep System, Thermos & Shutoff Wrench",
+        "title": "Cold-Weather Sleep System & Thermos",
         "risk_class": "standard",
         "summary": (
-            "ISO-rated synthetic sleeping bags, insulated floor pads, thermos/hot-water bottle, "
-            "and matched utility wrenches."
+            "ISO-rated synthetic sleeping bags, insulated floor pads, and a thermos or "
+            "hot-water bottle."
         ),
         "specs": (
             (
@@ -236,7 +236,6 @@ PREP_BUYING_SPECS: dict[str, PrepBuyingSpec] = {
                 "Vacuum thermos (boil water once during power/stove windows) and rubber "
                 "hot-water bottle (fill with hot, not boiling, water; never pair with an electric blanket)."
             ),
-            "Water-main curb key and non-sparking gas shutoff wrench test-fitted to your actual valves.",
         ),
         "safety_note": "",
     },

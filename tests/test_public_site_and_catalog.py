@@ -752,6 +752,7 @@ def test_gear_page_groups_prep_gear_as_core_then_add_ons_by_scenario(tmp_path: P
         ("prep-conflict", "Add for conflict or evacuation"),
         ("prep-pandemic", "Add for a severe pandemic"),
         ("power-ups", "Add for a long outage or a cyber attack"),
+        ("prep-quake", "Add for earthquakes, fires and storms"),
         ("prep-fuel", "Add if you burn fuel"),
     ]
     # Only the core is a numbered buying order; add-ons are picked by scenario.
@@ -766,7 +767,15 @@ def test_gear_page_groups_prep_gear_as_core_then_add_ons_by_scenario(tmp_path: P
     fuel = prep[prep.index('id="prep-fuel"') :]
     assert "Battery-Powered CO &amp; Smoke Alarms" in fuel and "Only if you will run a generator" in fuel
     # No catalog item is dropped by the grouping.
-    assert "More gear" not in prep and prep.count('<details class="gear-item"') == 12
+    assert "More gear" not in prep and prep.count('<details class="gear-item"') == 13
+    # Shutoff tools are their own item for building damage, not part of the cold-weather gear.
+    quake = prep[prep.index('id="prep-quake"') : prep.index('id="prep-fuel"')]
+    assert "Gas &amp; Water Shutoff Tools" in quake
+    assert "Leave turning it back on to the gas company" in quake
+    conflict = prep[prep.index('id="prep-conflict"') : prep.index('id="prep-pandemic"')]
+    assert "Cold-Weather Sleep System &amp; Thermos</h4>" in conflict
+    assert "wrench" not in conflict.lower() and "shutoff" not in conflict.lower()
+    assert "shutoff wrench" not in pages["prep/index.html"].lower()
     # The go bag leads, and it points at the checklist and the card rather than at gear.
     go_bag = prep[prep.index('class="go-bag-box"') : prep.index('id="first-100"')]
     assert 'href="/stormlamp/prep/#sec-evac">Grab-and-Go checklist</a>' in go_bag

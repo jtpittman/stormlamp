@@ -699,7 +699,7 @@ def plan_household_supplies(
         power_items.append(
             _item(
                 "cold_gear",
-                "Warm layers, sleeping bags & pipe shutoff wrench",
+                "Warm layers & sleeping bags",
                 f"{people_count} sets",
                 "Close off one small room to hold body heat if heating fails.",
             )
