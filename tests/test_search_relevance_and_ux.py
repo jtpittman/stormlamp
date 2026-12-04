@@ -231,6 +231,17 @@ def test_search_scopes_reader_jump_manuals_filter_and_favicon(sample_clinical_co
     assert "No manual title matches that." in manuals.text
     assert "insideLink.href = '/emergency/search?q=' + encodeURIComponent(typed);" in manuals.text
     assert "insideLink.textContent = 'Search inside all manuals for " in manuals.text
+
+    # A Markdown note is its own original: no "check the scan" warning, no "Open PDF" button.
+    note_reader = tc.get("/emergency/reader/custom-portable-power-station-2000/1")
+    assert note_reader.status_code == 200
+    assert "Solar charging max 800W." in note_reader.text
+    assert "Check the original page:" not in note_reader.text
+    assert "Open PDF" not in note_reader.text
+    assert ".md" not in note_reader.text.split("<body>")[1]
+    pdf_reader = tc.get("/emergency/reader/msf-eonc/1")
+    assert "Check the original page:" in pdf_reader.text
+    assert "Open PDF (p. 1)</a>" in pdf_reader.text
     assert 'data-cat-filter="household"' in manuals.text
 
     # 5. /emergency/favicon.svg works under the /emergency* proxy prefix

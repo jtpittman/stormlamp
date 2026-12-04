@@ -5143,10 +5143,22 @@ def create_app(
         )
         pdf_href = _to_root_relative_emergency_url(rec.pdf_url)
         diagram_href = _to_root_relative_emergency_url(rec.diagram_url)
+        # A Markdown or text note has no scanned original: the text on this page is the
+        # document. It gets no "Open PDF" button (that linked to a .md file) and no warning
+        # to check extracted text against a scan.
+        is_pdf_doc = ".pdf" in pdf_href.split("#", 1)[0].lower() if pdf_href else False
         pdf_btn = (
             f'<a class="btn" href="{html.escape(pdf_href)}" target="_blank" rel="noopener">'
             f"Open PDF (p. {page_num})</a>"
-            if pdf_href
+            if is_pdf_doc
+            else ""
+        )
+        check_original_html = (
+            '<div class="callout-warn">\n'
+            "    <strong>Check the original page:</strong>\n"
+            "    Confirm exact dosages, units, and warnings directly on this page.\n"
+            "  </div>"
+            if is_pdf_doc
             else ""
         )
         jump_form = (
@@ -5326,10 +5338,7 @@ def create_app(
 <body>
 <div class="wrap">
   {site_hdr}
-  <div class="callout-warn">
-    <strong>Check the original page:</strong>
-    Confirm exact dosages, units, and warnings directly on this page.
-  </div>
+  {check_original_html}
   <div class="reader-panel">
     <div class="reader-bar">
       <div class="reader-meta">
