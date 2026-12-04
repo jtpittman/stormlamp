@@ -324,7 +324,7 @@
         "Walk ~" + walkMin + " min &bull; Bike ~" + bikeMin + " min";
       document.getElementById("statusbar").textContent =
         r.miles.toFixed(2) + " mi (" + r.km.toFixed(2) + " km) · " +
-        r.brng.toFixed(0) + "° " + r.card + " · Walk ~" + walkMin + "m";
+        r.brng.toFixed(0) + "° " + r.card + " · Walk ~" + walkMin + " min";
     }
     map.getSource("ruler-src").setData({ type: "FeatureCollection", features: feats });
   }
