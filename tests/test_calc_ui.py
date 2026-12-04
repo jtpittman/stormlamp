@@ -1120,3 +1120,29 @@ def test_dose_weight_defaults_to_pounds_and_echoes_the_typed_unit() -> None:
     assert "selected" not in unit_select.split('value="kg"')[1]
     assert 'var typedInLb = byId("dose-weight-unit").value === "lb";' in page
     assert 'statTile("Patient Weight", typedInLb ? weightLbText : weightKgText,' in page
+
+
+def test_dosing_form_order_and_single_strength_row() -> None:
+    page = render_calculators_page()
+    dosing = page.split('<section class="calc-card" id="dosing">')[1].split("</section>")[0]
+
+    # Weight, mg/kg and the bottle strength reach a result; the caps come after, grouped.
+    order = [
+        dosing.index('id="dose-weight"'),
+        dosing.index('id="dose-mgkg"'),
+        dosing.index('id="dose-susp-mg"'),
+        dosing.index('id="dose-susp-ml"'),
+        dosing.index("Optional safety limits, from the label or manual"),
+        dosing.index('id="dose-max-single"'),
+        dosing.index('id="dose-per-day"'),
+        dosing.index('id="dose-max-daily"'),
+        dosing.index('id="dose-result"'),
+    ]
+    assert order == sorted(order)
+
+    # Strength is one labelled row ("160 mg per 5 mL"), not two separate fields.
+    row = dosing.split('<div class="input-row strength-row">')[1].split("</div>")[0]
+    assert 'id="dose-susp-mg"' in row and 'id="dose-susp-ml"' in row
+    assert '<span class="unit-word">mg per</span>' in row
+    assert "Per Volume: mL" not in dosing
+    assert dosing.count("<label ") == 6

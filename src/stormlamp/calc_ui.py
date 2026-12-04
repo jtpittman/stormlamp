@@ -168,6 +168,20 @@ _CSS = (
     width: auto;
     min-width: 82px;
   }
+  .input-row > .unit-word {
+    align-self: center;
+    flex: 0 0 auto;
+    font-size: 0.86rem;
+    font-weight: 600;
+    color: var(--ink);
+    white-space: nowrap;
+  }
+  .group-label {
+    font-size: 0.84rem;
+    font-weight: 700;
+    color: var(--muted);
+    margin: 0.2rem 0 0.45rem;
+  }
   .check-group {
     display: flex;
     flex-direction: column;
@@ -2688,33 +2702,20 @@ def render_calculators_page(
         <input id="dose-mgkg" type="number" min="0.001" step="any"
           placeholder="from package insert or manual" inputmode="decimal">
       </div>
-      <div class="field">
-        <label for="dose-max-single">Max Single Dose (mg, optional)</label>
-        <input id="dose-max-single" type="number" min="0.1" step="any"
-          placeholder="e.g. 500" inputmode="decimal">
-      </div>
-      <div class="field">
-        <label for="dose-per-day">Doses Per Day (1&ndash;24, optional)</label>
-        <input id="dose-per-day" type="number" min="1" max="24" step="1"
-          placeholder="e.g. 3" inputmode="numeric">
-      </div>
-      <div class="field">
-        <label for="dose-max-daily">Max Daily Dose (mg/day, optional)</label>
-        <input id="dose-max-daily" type="number" min="0.1" step="any"
-          placeholder="e.g. 1500" inputmode="decimal">
-      </div>
     </div>
 
     <div class="form-grid">
       <div class="field">
-        <label for="dose-susp-mg">Liquid Suspension Strength: mg</label>
-        <input id="dose-susp-mg" type="number" min="0.1" step="any"
-          placeholder="e.g. 160" inputmode="decimal">
-      </div>
-      <div class="field">
-        <label for="dose-susp-ml">Per Volume: mL</label>
-        <input id="dose-susp-ml" type="number" min="0.1" step="any"
-          placeholder="e.g. 5" inputmode="decimal">
+        <label for="dose-susp-mg">Liquid Strength on the Bottle (optional)</label>
+        <div class="input-row strength-row">
+          <input id="dose-susp-mg" type="number" min="0.1" step="any"
+            placeholder="e.g. 160" inputmode="decimal" aria-label="Strength: milligrams">
+          <span class="unit-word">mg per</span>
+          <input id="dose-susp-ml" type="number" min="0.1" step="any"
+            placeholder="e.g. 5" inputmode="decimal" aria-label="Per this many millilitres">
+          <span class="unit-word">mL</span>
+        </div>
+        <span class="hint">Printed on the label, for example &ldquo;160 mg per 5 mL&rdquo;.</span>
       </div>
     </div>
     <div class="chip-row" aria-label="Common liquid bottle concentrations">
@@ -2731,6 +2732,25 @@ def render_calculators_page(
         Bottle: 125 mg / 5 mL
       </button>
       <button type="button" class="chip-btn" id="dose-susp-clear">Clear Liquid</button>
+    </div>
+
+    <div class="group-label">Optional safety limits, from the label or manual</div>
+    <div class="form-grid">
+      <div class="field">
+        <label for="dose-max-single">Max Single Dose (mg)</label>
+        <input id="dose-max-single" type="number" min="0.1" step="any"
+          placeholder="e.g. 500" inputmode="decimal">
+      </div>
+      <div class="field">
+        <label for="dose-per-day">Doses Per Day (1&ndash;24)</label>
+        <input id="dose-per-day" type="number" min="1" max="24" step="1"
+          placeholder="e.g. 3" inputmode="numeric">
+      </div>
+      <div class="field">
+        <label for="dose-max-daily">Max Daily Dose (mg/day)</label>
+        <input id="dose-max-daily" type="number" min="0.1" step="any"
+          placeholder="e.g. 1500" inputmode="decimal">
+      </div>
     </div>
 
     <div id="dose-result" class="result-box" aria-live="polite"></div>
