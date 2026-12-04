@@ -707,10 +707,17 @@ def test_gear_page_puts_prep_gear_first_and_folds_the_rest(tmp_path: Path) -> No
     gear = _build_site_pages(tmp_path)["gear/index.html"]
     flat = " ".join(gear.split())
     main = flat[flat.index("<main>") : flat.index("</main>")]
-    # Order follows the page's own advice: prep gear, then power, then computers, AI last.
+    # Order follows the page's own advice: prep gear, then computers, AI last.
     order = [
+        'class="lead-own"',
         'id="durable-prep"',
+        'class="go-bag-box"',
+        'id="first-100"',
+        'id="prep-core"',
+        'id="prep-conflict"',
+        'id="prep-pandemic"',
         'id="power-ups"',
+        'id="prep-fuel"',
         'id="library-host"',
         'id="storage"',
         'id="inference-server"',
@@ -718,12 +725,6 @@ def test_gear_page_puts_prep_gear_first_and_folds_the_rest(tmp_path: Path) -> No
     ]
     positions = [main.index(marker) for marker in order]
     assert positions == sorted(positions)
-    assert main.index('class="lead-own"') < positions[0]
-    # Prep gear is numbered in buying order, water first.
-    prep = main[positions[0] : positions[1]]
-    titles = re.findall(r'<h3><span class="gear-no">(\d+)\.</span> (.*?)</h3>', prep)
-    assert [n for n, _ in titles] == [str(i) for i in range(1, len(titles) + 1)]
-    assert titles[0][1].startswith("Food-Grade Water Storage") and len(titles) >= 10
     # Every item is a folded row, and the AI section and the setup tables are folded whole.
     assert main.count('<details class="gear-item"') == main.count('class="gear-item-top"') >= 15
     assert '<article class="gear-item"' not in main
@@ -739,3 +740,40 @@ def test_gear_page_puts_prep_gear_first_and_folds_the_rest(tmp_path: Path) -> No
     # Links from the Supply Planner and the calculators still land, and open what they point at.
     assert 'id="item-co_smoke"' in main
     assert 'n.tagName === "DETAILS"' in gear and '"beforeprint"' in gear
+
+
+def test_gear_page_groups_prep_gear_as_core_then_add_ons_by_scenario(tmp_path: Path) -> None:
+    pages = _build_site_pages(tmp_path)
+    flat = " ".join(pages["gear/index.html"].split())
+    prep = flat[flat.index('<section id="durable-prep">') : flat.index('<section id="library-host">')]
+    groups = re.findall(r'<div class="gear-group" id="([^"]+)"> <h3>(.*?)</h3>', prep)
+    assert groups == [
+        ("prep-core", "Core: needed in every kind of emergency"),
+        ("prep-conflict", "Add for conflict or evacuation"),
+        ("prep-pandemic", "Add for a severe pandemic"),
+        ("power-ups", "Add for a long outage or a cyber attack"),
+        ("prep-fuel", "Add if you burn fuel"),
+    ]
+    # Only the core is a numbered buying order; add-ons are picked by scenario.
+    core = prep[prep.index('id="prep-core"') : prep.index('id="prep-conflict"')]
+    numbered = re.findall(r'<h4 class="gear-title"><span class="gear-no">(\d)\.</span> ([^<]+)</h4>', core)
+    assert [n for n, _ in numbered] == ["1", "2", "3", "4", "5", "6"]
+    assert numbered[0][1].startswith("Food-Grade Water Storage")
+    assert numbered[2][1].startswith("UL-Certified USB-C PD Power Banks")
+    assert numbered[4][1] == "Battery AM/FM Radio (weather alerts optional)"
+    assert 'class="gear-no"' not in prep[prep.index('id="prep-conflict"') :]
+    # CO and smoke alarms are an add-on for people who burn fuel, not a top pick.
+    fuel = prep[prep.index('id="prep-fuel"') :]
+    assert "Battery-Powered CO &amp; Smoke Alarms" in fuel and "Only if you will run a generator" in fuel
+    # No catalog item is dropped by the grouping.
+    assert "More gear" not in prep and prep.count('<details class="gear-item"') == 12
+    # The go bag leads, and it points at the checklist and the card rather than at gear.
+    go_bag = prep[prep.index('class="go-bag-box"') : prep.index('id="first-100"')]
+    assert 'href="/stormlamp/prep/#sec-evac">Grab-and-Go checklist</a>' in go_bag
+    assert 'href="/stormlamp/binder/#card-evacuation-grab-and-go">5-minute evacuation card</a>' in go_bag
+    assert 'id="sec-evac"' in pages["prep/index.html"]
+    assert 'window.location.hash === "#sec-evac" && evacDetails' in pages["prep/index.html"]
+    # Rough prices live only in the first-$100 box; no item row carries one.
+    box = prep[prep.index('id="first-100"') : prep.index('id="prep-core"')]
+    assert "Your first $100" in box and "Rough US prices" in box
+    assert not re.search(r"\$\d", prep[prep.index('id="prep-core"') :])

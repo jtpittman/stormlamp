@@ -294,9 +294,9 @@ id = "radio"
 surfaces = ["prep", "gear"]
 prep_item_id = "radio"
 gear_section = "durable_prep"
-title = "Battery AM/FM & Weather Alert Radio"
+title = "Battery AM/FM Radio (weather alerts optional)"
 risk_class = "standard"
-summary = "AA-powered AM/FM + local weather alert radio that keeps receiving when cell towers and internet fail."
+summary = "AA-powered AM/FM radio that keeps receiving news and instructions when cell towers and internet fail. Weather alerts are a useful extra in the US."
 specs = [
   "Receives AM/FM broadcast bands plus your region's weather/alert band (e.g. all 7 NOAA VHF channels 162.400-162.550 MHz with SAME county filtering in North America, or DAB / shortwave where used).",
   "Standard AA or AAA battery bay required — treat hand-crank and miniature solar cells as backup only.",
@@ -772,7 +772,7 @@ title = "Optional Off-Grid Comms: Meshtastic (LoRa) & Satellite"
 risk_class = "standard"
 idle_watts = "<0.2 W (LoRa) / 25-40 W (Starlink)"
 load_watts = "0.5 W tx (LoRa) / 60 W peak (Starlink)"
-summary = "Start with an AM/FM weather radio, built-in phone satellite SOS (where supported), and simple license-free walkie-talkies (FRS/PMR446). Only add LoRa mesh or dedicated satellite gear if you have a clear group or remote use case."
+summary = "Start with an AM/FM radio, built-in phone satellite SOS (where supported), and simple license-free walkie-talkies (FRS/PMR446). Only add LoRa mesh or dedicated satellite gear if you have a clear group or remote use case."
 specs = [
   "Meshtastic / LoRa: pick hardware matching your region's ISM frequency band (US 915 MHz, EU 868 MHz, etc.) and nRF52840 low-power radios for multi-day battery or small solar uptime.",
   "Configure a private channel key and test real line-of-sight range with your family or neighborhood group BEFORE an outage — LoRa is useless solo and does not reach emergency services (911).",

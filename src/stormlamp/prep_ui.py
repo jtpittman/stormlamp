@@ -2030,7 +2030,10 @@ _SCRIPT = r"""
   window.StormlampPrep.rerender = render;
 
   restoreState();
+  // A link straight to the Grab-and-Go list (#sec-evac) opens it, whatever was saved.
+  if (window.location.hash === "#sec-evac" && evacDetails) evacDetails.open = true;
   render();
+  if (window.location.hash === "#sec-evac" && evacDetails) evacDetails.scrollIntoView();
 })();
 """
 

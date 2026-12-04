@@ -1148,18 +1148,47 @@ _GEAR_CSS = (
   details.gear-item[open] > summary::after, details.fold-sec[open] > summary::after {
     content: "\\2212";
   }
-  details.gear-item > summary:hover h3, details.fold-sec > summary:hover h2 { color: var(--accent); }
+  details.gear-item > summary:hover .gear-title,
+  details.fold-sec > summary:hover h2 { color: var(--accent); }
   .gear-item-top {
     display: flex;
     align-items: center;
     gap: 0.5rem;
     flex-wrap: wrap;
   }
-  .gear-item h3 {
+  .gear-item .gear-title {
     margin: 0;
     font-size: 1.02rem;
     color: var(--ink);
   }
+  .gear-group { margin-top: 1.1rem; scroll-margin-top: 1rem; }
+  .gear-group > h3 { margin: 0; font-size: 1rem; color: var(--ink); }
+  .gear-group > p { margin: 0.15rem 0 0.5rem; font-size: 0.85rem; color: var(--muted); }
+  .go-bag-box, .first-100 {
+    border: 1px solid var(--line);
+    border-left: 4px solid var(--brand);
+    border-radius: var(--radius);
+    background: var(--card);
+    padding: 0.75rem 1rem;
+    margin-bottom: 0.6rem;
+    font-size: 0.9rem;
+    color: var(--ink);
+    scroll-margin-top: 1rem;
+  }
+  .go-bag-box a { color: var(--accent); font-weight: 700; }
+  .first-100 { border-left-color: var(--ok); }
+  .first-100 h3 { margin: 0 0 0.35rem; font-size: 1rem; }
+  .first-100 ul { margin: 0 0 0.5rem; padding: 0; list-style: none; max-width: 30rem; }
+  .first-100 li {
+    display: flex;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.22rem 0;
+    border-bottom: 1px dotted var(--line);
+  }
+  .first-100 li span { font-weight: 700; white-space: nowrap; }
+  .first-100 p { margin: 0.3rem 0 0; font-size: 0.87rem; }
+  .first-100 .first-100-note { color: var(--muted); font-size: 0.8rem; }
   .gear-no { color: var(--muted); font-weight: 700; }
   .gear-summary {
     display: block;
@@ -1383,7 +1412,7 @@ def _render_gear_component_html(comp: ResolvedComponent) -> str:
     return '<div class="comp-card">\n' + "\n".join(body_parts) + "\n</div>"
 
 
-def _render_gear_item_card(item: ResolvedItem, *, order_no: int = 0) -> str:
+def _render_gear_item_card(item: ResolvedItem, *, order_no: int = 0, heading: str = "h3") -> str:
     """Render one gear item as a folded row: its name and one-line summary, details on tap.
 
     The page used to show every item fully expanded and ran to 26 phone screens.
@@ -1444,7 +1473,7 @@ def _render_gear_item_card(item: ResolvedItem, *, order_no: int = 0) -> str:
         f'<details class="gear-item" id="item-{html.escape(item.id, quote=True)}">\n'
         "  <summary>\n"
         '    <span class="gear-item-top">\n'
-        f"      <h3>{number_html}{html.escape(item.title)}</h3>\n"
+        f'      <{heading} class="gear-title">{number_html}{html.escape(item.title)}</{heading}>\n'
         f"{badge_html}"
         "    </span>\n"
         f'    <span class="gear-summary">{html.escape(item.summary)}</span>\n'
@@ -1498,44 +1527,131 @@ def render_gear_guide_page(
             f'  <div class="disclosure-box" role="note">\n    {" ".join(disc_parts)}\n  </div>\n'
         )
 
-    # Prep gear comes first and in buying order: the page's own advice is to spend on water,
-    # alarms and light before any computer. Items missing from this list follow in catalog order.
-    prep_buying_order: tuple[str, ...] = (
-        "stored_water",
-        "water_treatment",
-        "co_smoke",
-        "lighting",
-        "radio",
-        "power_banks",
-        "wound_care",
-        "n95_masks",
-        "cold_gear",
-        "air_filter",
-        "optional_offgrid_comms",
-    )
-    sections_order: tuple[tuple[str, str, str, str], ...] = (
+    # Prep gear is grouped, not ranked in one list. The core group is what every kind of
+    # emergency needs, in buying order. The rest are add-ons by scenario, in the owner's
+    # priority order: conflict and evacuation, a severe pandemic, a long outage or cyber
+    # attack, then gear that only matters if you burn fuel. One ranking cannot serve all of
+    # those: the right fourth item for a pandemic is useless in an evacuation.
+    prep_groups: tuple[tuple[str, str, str, str, tuple[str, ...]], ...] = (
         (
-            "durable_prep",
-            "durable-prep",
-            "1. Prep gear, in the order to buy it",
-            (
-                "Durable gear the Supply Planner refers to. Tap an item for what to look for "
-                "and where to buy it."
-            ),
+            "core",
+            "prep-core",
+            "Core: needed in every kind of emergency",
+            "Buy these first, in this order.",
+            ("stored_water", "water_treatment", "power_banks", "lighting", "radio", "wound_care"),
         ),
         (
-            "power_ups",
+            "conflict",
+            "prep-conflict",
+            "Add for conflict or evacuation",
+            "After the go bag above: for sleeping somewhere unheated, at home or away.",
+            ("cold_gear",),
+        ),
+        (
+            "pandemic",
+            "prep-pandemic",
+            "Add for a severe pandemic",
+            "For weeks at home and for breathing filtered air.",
+            ("n95_masks", "air_filter"),
+        ),
+        (
+            "outage",
             "power-ups",
-            "2. Backup power",
-            (
-                "Batteries that keep phones, medical devices and the library computer running. "
-                "Check how many watts a device draws before trusting a runtime claim."
-            ),
+            "Add for a long outage or a cyber attack",
+            "For days or weeks without grid power or phone networks.",
+            ("battery_station", "optional_offgrid_comms"),
         ),
+        (
+            "fuel",
+            "prep-fuel",
+            "Add if you burn fuel",
+            (
+                "Only if you will run a generator, stove or heater. These guard against carbon "
+                "monoxide and fire from your own equipment."
+            ),
+            ("co_smoke",),
+        ),
+    )
+    grouped_ids = {item_id for *_, ids in prep_groups for item_id in ids}
+    by_id = {it.id: it for it in resolved.items}
+    # The small battery backup is for the library computer, so it is listed with it.
+    with_library_host = ("hw_dc_ups",)
+
+    def _group_html(anchor: str, title: str, desc: str, cards: str) -> str:
+        return (
+            f'<div class="gear-group" id="{html.escape(anchor, quote=True)}">\n'
+            f"  <h3>{html.escape(title)}</h3>\n"
+            f"  <p>{html.escape(desc)}</p>\n"
+            f"  {cards}\n"
+            "</div>"
+        )
+
+    prep_parts: list[str] = []
+    for key, anchor, title, desc, ids in prep_groups:
+        members = [by_id[i] for i in ids if i in by_id]
+        if not members:
+            continue
+        cards = "\n".join(
+            _render_gear_item_card(it, order_no=(n if key == "core" else 0), heading="h4")
+            for n, it in enumerate(members, start=1)
+        )
+        prep_parts.append(_group_html(anchor, title, desc, cards))
+    # Nothing in the catalog may drop off the page because it is missing from a group above.
+    ungrouped = [
+        it
+        for it in resolved.items
+        if it.gear_section in ("durable_prep", "power_ups")
+        and it.id not in grouped_ids
+        and it.id not in with_library_host
+    ]
+    if ungrouped:
+        cards = "\n".join(_render_gear_item_card(it, heading="h4") for it in ungrouped)
+        prep_parts.append(_group_html("prep-more", "More gear", "Other durable gear.", cards))
+
+    go_bag_html = (
+        '  <div class="go-bag-box">\n'
+        "    <strong>Start with your go bag.</strong> If you may have to leave in a hurry, most "
+        "of what you need is not gear: documents, cash, medicines, food and a plan. Use the "
+        f'<a href="{html.escape(b + "prep/#sec-evac", quote=True)}">Grab-and-Go checklist</a> '
+        "in the Supply Planner and print the "
+        f'<a href="{html.escape(b + "binder/#card-evacuation-grab-and-go", quote=True)}">'
+        "5-minute evacuation card</a>.\n"
+        "  </div>\n"
+    )
+    # Rough figures in the page's own words. The catalog itself carries no prices: merchant
+    # prices go stale and do not belong beside affiliate links.
+    first_100_html = (
+        '  <div class="first-100" id="first-100">\n'
+        "    <h3>Your first $100</h3>\n"
+        "    <ul>\n"
+        "      <li>Two 5&ndash;7 gallon water jugs <span>$30&ndash;40</span></li>\n"
+        "      <li>Plain bleach and a dropper <span>$5</span></li>\n"
+        "      <li>A power bank for your phone <span>$25&ndash;40</span></li>\n"
+        "      <li>Two headlamps <span>$20&ndash;30</span></li>\n"
+        "    </ul>\n"
+        '    <p><strong>The next $100:</strong> a battery AM/FM radio ($25&ndash;35), a water '
+        "filter ($25&ndash;40), and wound-care and bleeding-control basics ($30&ndash;50).</p>\n"
+        '    <p class="first-100-note">Rough US prices, to show the order of spending. Check '
+        "before you buy.</p>\n"
+        "  </div>\n"
+    )
+    prep_section_html = (
+        '<section id="durable-prep">\n'
+        '  <div class="section-hdr">\n'
+        "    <h2>1. Prep gear</h2>\n"
+        "    <p>Durable gear the Supply Planner refers to. Tap an item for what to look for "
+        "and where to buy it.</p>\n"
+        "  </div>\n"
+        f"{go_bag_html}{first_100_html}"
+        + "\n".join(prep_parts)
+        + "\n</section>"
+    )
+
+    sections_order: tuple[tuple[str, str, str, str], ...] = (
         (
             "library_host",
             "library-host",
-            "3. A computer to run the offline library",
+            "2. A computer to run the offline library",
             (
                 "An old laptop is enough. It serves the manuals, maps and encyclopedia to "
                 "phones on your Wi-Fi, and needs no AI."
@@ -1544,7 +1660,7 @@ def render_gear_guide_page(
         (
             "storage",
             "storage",
-            "4. Storage for the library",
+            "3. Storage for the library",
             (
                 "About 1 GB for the starter set, 35 GB for the standard set, and 170 GB or "
                 "more with full Wikipedia and maps."
@@ -1553,7 +1669,7 @@ def render_gear_guide_page(
         (
             "inference_server",
             "inference-server",
-            "5. Optional: a computer for AI at home",
+            "4. Optional: a computer for AI at home",
             (
                 "Most households can skip this. Keep it separate from the library computer, "
                 "so you can switch it off in an outage to save battery."
@@ -1561,19 +1677,14 @@ def render_gear_guide_page(
         ),
     )
 
-    rendered_sections: list[str] = []
+    rendered_sections: list[str] = [prep_section_html]
     for sec_key, anchor_id, heading, desc in sections_order:
         sec_items = [it for it in resolved.items if it.gear_section == sec_key]
+        if sec_key == "library_host":
+            sec_items += [by_id[i] for i in with_library_host if i in by_id]
         if not sec_items:
             continue
-        if sec_key == "durable_prep":
-            rank = {item_id: n for n, item_id in enumerate(prep_buying_order)}
-            sec_items.sort(key=lambda it: rank.get(it.id, len(rank)))
-            cards = "\n".join(
-                _render_gear_item_card(it, order_no=n) for n, it in enumerate(sec_items, start=1)
-            )
-        else:
-            cards = "\n".join(_render_gear_item_card(it) for it in sec_items)
+        cards = "\n".join(_render_gear_item_card(it) for it in sec_items)
         if sec_key == "inference_server":
             # Folded as a whole: the largest machines cost thousands and most readers skip them.
             rendered_sections.append(
@@ -1615,14 +1726,15 @@ def render_gear_guide_page(
       Do not buy new hardware before checking your closet. An old laptop (with a built-in battery
       and screen), a spare Raspberry Pi, an existing NAS, or a used $80&ndash;$150 corporate 1L
       mini-PC (Lenovo Tiny / Dell OptiPlex Micro / HP EliteDesk) runs Stormlamp's full offline
-      library, maps and encyclopedia effortlessly. Spend your budget on water, N95s, CO alarms
-      and backup power before buying a computer for AI.
+      library, maps and encyclopedia effortlessly. Spend your budget on a go bag, water, light
+      and phone power before buying a computer for AI.
     </p>
   </section>
 
 {disclosure_block}
   <nav class="jump-bar" aria-label="Gear guide sections">
     <a class="jump-link" href="#durable-prep">Prep gear</a>
+    <a class="jump-link" href="#first-100">First $100</a>
     <a class="jump-link" href="#power-ups">Backup power</a>
     <a class="jump-link" href="#library-host">Library computer</a>
     <a class="jump-link" href="#storage">Storage</a>
