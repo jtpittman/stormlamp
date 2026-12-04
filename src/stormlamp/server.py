@@ -5174,8 +5174,8 @@ def create_app(
         # to check extracted text against a scan.
         is_pdf_doc = ".pdf" in pdf_href.split("#", 1)[0].lower() if pdf_href else False
         pdf_btn = (
-            f'<a class="btn" href="{html.escape(pdf_href)}" target="_blank" rel="noopener">'
-            f"Open PDF (p. {page_num})</a>"
+            f'<a class="btn pager-pdf" href="{html.escape(pdf_href)}" target="_blank" '
+            f'rel="noopener">Open PDF (p. {page_num})</a>'
             if is_pdf_doc
             else ""
         )
@@ -5209,10 +5209,19 @@ def create_app(
             f'<div class="scan-frame">'
             f'<a href="{html.escape(diagram_href)}" target="_blank" rel="noopener">'
             f'<img src="{html.escape(diagram_href)}" alt="{html.escape(rec.title)}, page {page_num}">'
-            f"</a></div>"
+            f"</a>"
+            # Phones only: "Open PDF" sits under the scan instead of taking a row above it.
+            + (
+                f'<a class="btn scan-pdf" href="{html.escape(pdf_href)}" target="_blank" '
+                f'rel="noopener">Open PDF (p. {page_num})</a>'
+                if is_pdf_doc
+                else ""
+            )
+            + "</div>"
             if diagram_href
             else ""
         )
+        wrap_cls = "wrap reader-wrap" if diagram_href else "wrap reader-wrap no-scan"
         text_open_attr = " open" if not diagram_href or rec.has_table else ""
         extracted_html = _markdown_snippet_to_safe_html(rec.markdown_text)
         site_hdr = render_site_header(
@@ -5360,10 +5369,38 @@ def create_app(
     text-align: left;
   }}
   .md-body th {{ background: var(--subtle); font-weight: 700; }}
+  .scan-pdf {{ display: none; }}
+  /* Phones: the page itself comes right after the page controls. The scan used to start
+     about 540px down, under the warning, a third row of buttons and the search box. Now the
+     order is controls, scan, warning, search inside, extracted text. A page with no scan
+     (a note, or a PDF page without an image) shows its text straight after the controls. */
+  @media (max-width: 640px) {{
+    .reader-wrap {{ display: flex; flex-direction: column; }}
+    .reader-panel {{ display: contents; }}
+    .reader-bar, .doc-search {{
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      padding: 0.6rem 0.75rem;
+      margin: 0 0 0.6rem;
+    }}
+    .reader-bar {{ order: 1; }}
+    .jump-note {{ order: 1; margin: 0 0 0.6rem; }}
+    .scan-frame {{ order: 2; margin-bottom: 0.6rem; padding: 0.4rem; }}
+    .callout-warn {{ order: 3; margin-bottom: 0.6rem; }}
+    .doc-search {{ order: 4; }}
+    details.extracted {{ order: 5; margin-bottom: 0.6rem; }}
+    .no-scan .callout-warn {{ order: 2; }}
+    .no-scan details.extracted {{ order: 3; }}
+    /* The header already says "Page 14 of 47". */
+    .reader-pos {{ display: none; }}
+    .reader-wrap:not(.no-scan) .pager-pdf {{ display: none; }}
+    .scan-pdf {{ display: inline-flex; margin-top: 0.45rem; }}
+  }}
   </style>
 </head>
 <body>
-<div class="wrap">
+<div class="{wrap_cls}">
   {site_hdr}
   {check_original_html}
   <div class="reader-panel">

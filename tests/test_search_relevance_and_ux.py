@@ -923,3 +923,32 @@ def test_phone_manual_row_buttons_are_thumb_sized(sample_clinical_corpus: Path) 
     assert "min-height: 40px;" in rule.split("}")[0]
     # The hidden "Remove" button stays hidden while its confirmation is showing.
     assert ".c-del[hidden] { display: none; }" in up
+
+
+def test_phone_reader_shows_the_page_right_after_the_controls(sample_clinical_corpus: Path) -> None:
+    manifest = load_manifest(Path("manifest.toml"))
+    embedder = HashedClinicalEmbedder()
+    ingest_corpus(manifest, sample_clinical_corpus, embedder=embedder, parser_backend="poppler-xml")
+    cfg = load_settings(overrides={"CORPUS_ROOT": str(sample_clinical_corpus)})
+    tc = TestClient(create_app(cfg, embedder=embedder))
+    page = tc.get("/emergency/reader/msf-eonc/1").text
+    phone = _phone_css(page, ".reader-wrap {")
+    # Controls, then the scan, then the warning, the search box and the extracted text.
+    order = [
+        ".reader-bar { order: 1; }",
+        ".scan-frame { order: 2;",
+        ".callout-warn { order: 3;",
+        ".doc-search { order: 4; }",
+        "details.extracted { order: 5;",
+    ]
+    assert all(rule in phone for rule in order)
+    assert ".reader-panel { display: contents; }" in phone
+    # A page with no scan shows its text straight after the controls.
+    assert ".no-scan details.extracted { order: 3; }" in phone
+    has_scan = 'class="scan-frame"' in page
+    assert ('<div class="wrap reader-wrap">' in page) == has_scan
+    assert ('<div class="wrap reader-wrap no-scan">' in page) != has_scan
+    # Desktop keeps "Open PDF" in the controls; the copy under the scan is phone-only.
+    assert page.index(".scan-pdf { display: none; }") < page.index(".reader-wrap { display: flex;")
+    assert ".scan-pdf { display: inline-flex;" in phone
+    assert 'class="btn pager-pdf"' in page
