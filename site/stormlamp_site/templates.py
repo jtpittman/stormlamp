@@ -1099,12 +1099,16 @@ _GEAR_CSS = (
     .col-watts { white-space: normal; }
   }
   .section-hdr {
-    margin: 1.25rem 0 0.6rem;
+    margin: 2.2rem 0 0.7rem;
+    padding-top: 1.1rem;
+    border-top: 3px solid var(--ink);
     scroll-margin-top: 1rem;
   }
   .section-hdr h2 {
     margin: 0;
-    font-size: 1.15rem;
+    font-size: 1.5rem;
+    line-height: 1.2;
+    letter-spacing: -0.015em;
     color: var(--ink);
   }
   .section-hdr p {
@@ -1119,7 +1123,8 @@ _GEAR_CSS = (
     margin-bottom: 0.5rem;
     scroll-margin-top: 1rem;
   }
-  details.fold-sec { margin: 1.1rem 0 0.85rem; }
+  details.fold-sec { margin: 2rem 0 0.85rem; }
+  details.fold-sec + details.fold-sec { margin-top: 0.85rem; }
   details.gear-item:target, details.gear-item[open] {
     border-color: var(--accent);
   }
@@ -1161,9 +1166,24 @@ _GEAR_CSS = (
     font-size: 1.02rem;
     color: var(--ink);
   }
-  .gear-group { margin-top: 1.1rem; scroll-margin-top: 1rem; }
-  .gear-group > h3 { margin: 0; font-size: 1rem; color: var(--ink); }
-  .gear-group > p { margin: 0.15rem 0 0.5rem; font-size: 0.85rem; color: var(--muted); }
+  /* Each group must read as a new section at a glance, not as more rows of one list: a rule
+     above it, a heading clearly larger than an item name, and a coloured bar beside it. */
+  .gear-group {
+    margin-top: 1.9rem;
+    padding-top: 1rem;
+    border-top: 2px solid var(--line-strong);
+    scroll-margin-top: 1rem;
+  }
+  .gear-group > h3 {
+    margin: 0;
+    padding-left: 0.6rem;
+    border-left: 5px solid var(--brand);
+    font-size: 1.3rem;
+    line-height: 1.2;
+    letter-spacing: -0.01em;
+    color: var(--ink);
+  }
+  .gear-group > p { margin: 0.3rem 0 0.7rem; font-size: 0.9rem; color: var(--muted); }
   .go-bag-box, .first-100 {
     border: 1px solid var(--line);
     border-left: 4px solid var(--brand);
@@ -1200,7 +1220,7 @@ _GEAR_CSS = (
     padding: 0.75rem 1rem 0.9rem;
     border-top: 1px solid var(--line);
   }
-  details.fold-sec > summary h2 { margin: 0; font-size: 1.12rem; color: var(--ink); }
+  details.fold-sec > summary h2 { margin: 0; font-size: 1.3rem; line-height: 1.2; color: var(--ink); }
   details.fold-sec > summary p { margin: 0.2rem 0 0; font-size: 0.87rem; color: var(--muted); }
   .fold-body { padding: 0.85rem 0.85rem 0.4rem; border-top: 1px solid var(--line); }
   .gear-subhead {
@@ -1317,6 +1337,8 @@ _GEAR_CSS = (
   }
   .site-ftr a:hover { text-decoration: underline; }
   @media (max-width: 720px) {
+    .section-hdr h2 { font-size: 1.32rem; }
+    .gear-group > h3, details.fold-sec > summary h2 { font-size: 1.18rem; }
     .roles-grid { grid-template-columns: 1fr; }
     .gear-body { padding: 0.7rem 0.85rem 0.8rem; }
     .fold-body { padding: 0.7rem 0.5rem 0.3rem; }
