@@ -641,3 +641,28 @@ def test_landing_hero_offers_the_offline_download_beside_its_buttons(tmp_path: P
         r"Download offline copy \(\.zip\)\s*</a>",
         hero,
     )
+
+
+def test_every_public_page_footer_links_the_offline_download(tmp_path: Path) -> None:
+    pages = _build_site_pages(tmp_path)
+    link = '<a href="/stormlamp/stormlamp-offline.zip"'
+    for rel, page in pages.items():
+        footers = re.findall(r"<footer\b.*?</footer>", page, flags=re.S)
+        hits = [f for f in footers if link in f and "Download offline copy (.zip)</a>" in f]
+        assert len(hits) == 1, f"{rel}: expected one footer download link, found {len(hits)}"
+    # On the cards page the footer is screen-only so it never prints with the cards.
+    assert '<footer class="screen-only"' in pages["binder/index.html"]
+
+
+def test_offline_bundle_pages_do_not_link_the_download_they_came_from(tmp_path: Path) -> None:
+    import zipfile
+
+    from stormlamp_site.builder import build_public_site
+
+    out = tmp_path / "bundle-site"
+    build_public_site(
+        repo_root=repo_root(), output_dir=out, base_path="/", env={}, today=dt.date(2026, 12, 3)
+    )
+    with zipfile.ZipFile(out / "stormlamp-offline.zip") as zf:
+        for name in zf.namelist():
+            assert "stormlamp-offline.zip" not in zf.read(name).decode("utf-8"), name

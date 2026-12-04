@@ -45,8 +45,10 @@ from stormlamp_site.templates import (
     inject_csp_and_security_meta,
     render_gear_guide_page,
     render_landing_page,
+    render_offline_download_link,
     render_offline_header,
     render_offline_nav_links,
+    render_public_binder_footer,
     render_public_header,
     render_public_nav_links,
     render_public_prep_body_end_html,
@@ -70,7 +72,9 @@ class BuildReport:
     stale_degraded_gear: tuple[str, ...]
 
 
-def _render_binder_with_header(repo_root: Path, *, header_html: str) -> str:
+def _render_binder_with_header(
+    repo_root: Path, *, header_html: str, footer_html: str = ""
+) -> str:
     """Render tracked `binder/cards.toml` with a custom header and CSP-clean print button."""
     binder_dir = repo_root / "binder"
     # Explicitly pass custom_binder_dir=None so private $CORPUS_ROOT/binder/custom_cards.toml
@@ -98,6 +102,12 @@ def _render_binder_with_header(repo_root: Path, *, header_html: str) -> str:
     )
     replaced = replaced.replace(anchor, print_wire, 1)
 
+    if footer_html:
+        main_end = "\n  </main>\n"
+        if replaced.count(main_end) != 1:
+            raise RuntimeError("Expected exactly one </main> in binder HTML for the public footer")
+        replaced = replaced.replace(main_end, f"{main_end}\n  {footer_html}\n", 1)
+
     if 'onclick="' in replaced:
         raise RuntimeError("Public binder HTML still contains an inline onclick attribute")
     return replaced
@@ -119,7 +129,11 @@ def _render_public_binder_html(repo_root: Path, *, base_path: str) -> str:
         ),
         extra_class="screen-only",
     )
-    return _render_binder_with_header(repo_root, header_html=public_hdr)
+    return _render_binder_with_header(
+        repo_root,
+        header_html=public_hdr,
+        footer_html=render_public_binder_footer(base_path=base_path),
+    )
 
 
 _OFFLINE_README_TXT = """Stormlamp Offline Bundle
@@ -374,6 +388,11 @@ def build_public_site(
         "Stormlamp Emergency Calculators &middot; Runs locally in your browser &middot; "
         f'<a href="{html.escape(norm_base + "binder/", quote=True)}" '
         'style="color:var(--accent);text-decoration:none;font-weight:600;">0-Watt Cards</a>'
+        " &middot; "
+        + render_offline_download_link(
+            base_path=norm_base,
+            style="color:var(--accent);text-decoration:none;font-weight:600;",
+        )
     )
     calc_raw = render_calculators_page(
         header_html=calc_hdr,

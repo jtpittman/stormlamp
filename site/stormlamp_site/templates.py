@@ -140,6 +140,28 @@ def render_public_nav_links(*, active: str, base_path: str = "/") -> str:
     return "\n      ".join(items)
 
 
+def render_offline_download_link(*, base_path: str = "/", style: str = "") -> str:
+    """Footer link to the offline bundle; every public page carries one."""
+    b = normalize_base_path(base_path)
+    style_attr = f' style="{html.escape(style, quote=True)}"' if style else ""
+    return (
+        f'<a href="{html.escape(b + "stormlamp-offline.zip", quote=True)}"{style_attr} download>'
+        "Download offline copy (.zip)</a>"
+    )
+
+
+def render_public_binder_footer(*, base_path: str = "/") -> str:
+    """Screen-only footer for the public cards page (never printed with the cards)."""
+    link_style = "color:var(--accent);text-decoration:none;font-weight:600;"
+    return (
+        '<footer class="screen-only" style="max-width:880px;margin:0 auto 1.5rem;'
+        'padding:0 1rem;font-size:0.8rem;color:var(--muted);text-align:center;">'
+        "Use these cards with no internet: "
+        f"{render_offline_download_link(base_path=base_path, style=link_style)}"
+        "</footer>"
+    )
+
+
 def render_offline_nav_links(*, active: str) -> str:
     """Render purely local relative navigation links for the downloadable offline zip bundle."""
     entries: tuple[tuple[str, str, str], ...] = (
@@ -529,8 +551,7 @@ def render_landing_page(*, base_path: str = "/") -> str:
     <a href="{html.escape(b + "prep/", quote=True)}">Supply Planner</a> &middot;
     <a href="{html.escape(b + "calc/", quote=True)}">Calculators</a> &middot;
     <a href="{html.escape(b + "gear/", quote=True)}">Hardware &amp; Gear</a> &middot;
-    <a href="{html.escape(b + "stormlamp-offline.zip", quote=True)}"
-      download>Download offline copy (.zip)</a>
+    {render_offline_download_link(base_path=b)}
   </footer>
 </div>
 </body>
@@ -873,6 +894,7 @@ def render_public_prep_body_end_html(
         f'<a href="{html.escape(b + "gear/", quote=True)}">'
         "Read the full Hardware &amp; Gear Guide &rarr;</a> &middot; "
         f'<a href="{html.escape(b + "binder/", quote=True)}">0-Watt Printable Prep Cards</a>'
+        f" &middot; {render_offline_download_link(base_path=b)}"
         "</div>\n"
         "  </footer>\n"
         "</div>\n"
@@ -1615,7 +1637,8 @@ def render_gear_guide_page(
     <a href="{html.escape(b, quote=True)}">Home</a> &middot;
     <a href="{html.escape(b + "binder/", quote=True)}">0-Watt Cards</a> &middot;
     <a href="{html.escape(b + "prep/", quote=True)}">Supply Planner</a> &middot;
-    <a href="{html.escape(b + "calc/", quote=True)}">Calculators</a>
+    <a href="{html.escape(b + "calc/", quote=True)}">Calculators</a> &middot;
+    {render_offline_download_link(base_path=b)}
   </footer>
 </div>
 </body>
