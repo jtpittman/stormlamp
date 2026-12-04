@@ -110,6 +110,7 @@ class StormlampSettings:
     allow_private_corpus_cloud_egress: bool
     public_base_url: str
     bind_ip: str
+    chat_http_port: int
     clinical_temperature: float
     clinical_top_p: float
     clinical_reasoning_effort: str
@@ -184,6 +185,13 @@ def load_settings(
     if llm_mode not in VALID_LLM_MODES:
         raise ValueError(
             f"LLM_MODE={llm_mode!r} is invalid; expected one of {sorted(VALID_LLM_MODES)}"
+        )
+
+    chat_http_port_raw = get_str("CHAT_HTTP_PORT", "8084")
+    if not chat_http_port_raw.isdigit() or not 1 <= int(chat_http_port_raw) <= 65535:
+        raise ValueError(
+            f"CHAT_HTTP_PORT={chat_http_port_raw!r} is invalid; expected a port number "
+            "from 1 to 65535 (the host port the AI chat is published on, default 8084)"
         )
 
     temperature = float(get_str("CLINICAL_TEMPERATURE", "0.40"))
@@ -297,6 +305,7 @@ def load_settings(
         allow_private_corpus_cloud_egress=allow_private_corpus_cloud_egress,
         public_base_url=public_url,
         bind_ip=get_str("BIND_IP", "127.0.0.1"),
+        chat_http_port=int(chat_http_port_raw),
         clinical_temperature=temperature,
         clinical_top_p=top_p,
         clinical_reasoning_effort=reasoning_effort,

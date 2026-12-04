@@ -391,6 +391,8 @@ def test_edge_proxy_serves_plain_http_only_with_chat_on_its_own_port() -> None:
         "${BIND_IP:-127.0.0.1}:${EMERGENCY_HTTP_PORT:-8081}:8081",
         "127.0.0.1:${LOOPBACK_HTTP_PORT:-8083}:8083",
     ]
+    # The tool server is told the published chat port, so :8081 library pages can link to it.
+    assert raw["services"]["tool-server"]["environment"]["CHAT_HTTP_PORT"] == "${CHAT_HTTP_PORT:-8084}"
     caddy = (root / "caddy" / "Caddyfile").read_text(encoding="utf-8")
     assert "\tauto_https off\n" in caddy
     assert "tls " not in caddy and "https://" not in caddy and "8443" not in caddy
@@ -589,6 +591,26 @@ def test_live_five_service_compose_boot_and_grounded_sse(sample_clinical_corpus:
         with pytest.raises(urllib.error.HTTPError) as exc_tools:
             urllib.request.urlopen(req_chat_tools, timeout=5)
         assert exc_tools.value.code == 404
+
+        # Library pages on :8081 link to the chat, and the link lands on the chat port of
+        # the same host, where the chat app itself answers at `/`.
+        class _NoRedirect(urllib.request.HTTPRedirectHandler):
+            def redirect_request(self, *_args: object, **_kwargs: object) -> None:
+                return None
+
+        no_follow = urllib.request.build_opener(_NoRedirect)
+        with urllib.request.urlopen("http://127.0.0.1:28081/emergency", timeout=5) as lib_r:
+            assert 'href="/emergency/chat">AI Chat</a>' in lib_r.read().decode()
+        with pytest.raises(urllib.error.HTTPError) as from_library:
+            no_follow.open("http://127.0.0.1:28081/emergency/chat", timeout=5)
+        assert from_library.value.code == 307
+        assert from_library.value.headers["Location"] == "http://127.0.0.1:28084/"
+        with pytest.raises(urllib.error.HTTPError) as on_chat_port:
+            no_follow.open("http://127.0.0.1:28084/emergency/chat", timeout=5)
+        assert on_chat_port.value.code == 307 and on_chat_port.value.headers["Location"] == "/"
+        with urllib.request.urlopen("http://127.0.0.1:28081/emergency/chat", timeout=10) as chat_r:
+            assert chat_r.status == 200 and chat_r.url == "http://127.0.0.1:28084/"
+            assert "<title>" in chat_r.read().decode()
 
         zim_sub = sample_clinical_corpus / "zims" / "tier2_zim_survival_collections"
         zim_sub.mkdir(parents=True, exist_ok=True)

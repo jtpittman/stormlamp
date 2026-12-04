@@ -231,13 +231,40 @@ def test_search_scopes_reader_jump_manuals_filter_and_favicon(sample_clinical_co
     assert efav.status_code == 200
     assert "image/svg+xml" in efav.headers["content-type"]
 
-    # 6. AI Chat nav link hides on plain-HTTP :8081 fallback and shows on normal host
-    normal_home = tc.get("/emergency", headers={"Host": "stormlamp.local"})
-    assert 'href="/">AI Chat</a>' in normal_home.text
+    # 6. AI Chat nav link shows on every port and is sent on to where the chat is served:
+    #    `/` on the chat port, the chat port of the same host from the :8081 library port.
+    chat_link = 'href="/emergency/chat">AI Chat</a>'
+    normal_home = tc.get("/emergency", headers={"Host": "stormlamp.local:8084"})
+    assert chat_link in normal_home.text
     fb_home = tc.get("/emergency", headers={"X-Stormlamp-Fallback": "1"})
-    assert 'href="/">AI Chat</a>' not in fb_home.text
+    assert chat_link in fb_home.text
     p8081_home = tc.get("/emergency", headers={"Host": "192.168.1.50:8081"})
-    assert 'href="/">AI Chat</a>' not in p8081_home.text
+    assert chat_link in p8081_home.text
+
+    on_chat_port = tc.get(
+        "/emergency/chat", headers={"Host": "stormlamp.local:8084"}, follow_redirects=False
+    )
+    assert on_chat_port.status_code == 307 and on_chat_port.headers["location"] == "/"
+    from_library = tc.get(
+        "/emergency/chat", headers={"Host": "192.168.1.50:8081"}, follow_redirects=False
+    )
+    assert from_library.status_code == 307
+    assert from_library.headers["location"] == "http://192.168.1.50:8084/"
+    via_proxy_flag = tc.get(
+        "/emergency/chat",
+        headers={"Host": "stormlamp.local", "X-Stormlamp-Fallback": "1"},
+        follow_redirects=False,
+    )
+    assert via_proxy_flag.headers["location"] == "http://stormlamp.local:8084/"
+    ipv6 = tc.get("/emergency/chat", headers={"Host": "[fd00::1]:8081"}, follow_redirects=False)
+    assert ipv6.headers["location"] == "http://[fd00::1]:8084/"
+    # A Host header that is not a plain name or IP is never copied into a redirect.
+    odd = tc.get(
+        "/emergency/chat",
+        headers={"Host": "evil.example/x?:8081", "X-Stormlamp-Fallback": "1"},
+        follow_redirects=False,
+    )
+    assert odd.status_code == 400 and "location" not in odd.headers
 
 
 def test_astra_review_regressions(sample_clinical_corpus: Path, tmp_path: Path) -> None:
@@ -445,7 +472,7 @@ def test_walkthrough_search_maps_cards_and_ui_regressions(
     # 6. Offline Maps catalog exposes show_ai_chat and viewer normalizes tile_url cleanly
     cat = tc.get("/emergency/maps/catalog.json", headers={"Host": "192.168.1.50:8081"})
     assert cat.status_code == 200
-    assert cat.json()["show_ai_chat"] is False
+    assert cat.json()["show_ai_chat"] is True
     viewer = tc.get("/emergency/maps")
     assert viewer.status_code == 200
     assert "function resolveTileUrl(" in viewer.text

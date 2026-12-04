@@ -34,6 +34,7 @@ from fastapi.responses import (
     FileResponse,
     HTMLResponse,
     JSONResponse,
+    PlainTextResponse,
     RedirectResponse,
     StreamingResponse,
 )
@@ -1109,6 +1110,21 @@ def _html_response_with_csp(
         "img-src 'self' data: blob:; base-uri 'none'; form-action 'self'; frame-ancestors 'self'"
     )
     return HTMLResponse(content=html_doc, headers={"Content-Security-Policy": csp})
+
+
+_HOST_HEADER_NAME_RE = re.compile(
+    r"^(?:[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?|\[[0-9A-Fa-f:.]{2,45}\])$"
+)
+
+
+def _hostname_from_host_header(host_header: str) -> str:
+    """Return the host part of a `Host` header if it is a plain name or IP, else ""."""
+    value = host_header.strip()
+    if value.startswith("["):
+        name = value.split("]", 1)[0] + "]"
+    else:
+        name = value.rsplit(":", 1)[0] if ":" in value else value
+    return name if _HOST_HEADER_NAME_RE.fullmatch(name) else ""
 
 
 def _render_emergency_portal_html(
@@ -4154,13 +4170,38 @@ def create_app(
             media_type="application/json",
         )
 
-    def _has_ai_chat_route(request: Request) -> bool:
-        if cfg.llm_mode == "none":
-            return False
+    def _is_library_only_port(request: Request) -> bool:
+        """True on the plain :8081 library port, where `/` is the library, not the chat."""
         if request.headers.get("x-stormlamp-fallback", "").strip() == "1":
-            return False
+            return True
         host_hdr = (request.headers.get("host") or "").strip().lower()
-        return not host_hdr.endswith(":8081")
+        return host_hdr.endswith(":8081")
+
+    def _has_ai_chat_route(request: Request) -> bool:
+        """Whether pages show the AI Chat link: whenever an AI mode is set up.
+
+        The link is `/emergency/chat` on every port; that route sends the person on to
+        where the chat is served.
+        """
+        return cfg.llm_mode != "none"
+
+    @app.get("/emergency/chat", include_in_schema=False)
+    def open_ai_chat(request: Request) -> Response:
+        if cfg.llm_mode == "none":
+            raise HTTPException(status_code=404, detail="AI chat is not set up on this Stormlamp")
+        if not _is_library_only_port(request):
+            return RedirectResponse(url="/", status_code=307)
+        # The library port cannot serve the chat (both need the root of an address), so
+        # send the person to the chat port on the same host they already reached.
+        host_only = _hostname_from_host_header(request.headers.get("host") or "")
+        if not host_only:
+            return PlainTextResponse(
+                f"AI chat is on port {cfg.chat_http_port} of this Stormlamp's address.",
+                status_code=400,
+            )
+        return RedirectResponse(
+            url=f"http://{host_only}:{cfg.chat_http_port}/", status_code=307
+        )
 
     @app.get("/", include_in_schema=False)
     def root_redirect() -> RedirectResponse:

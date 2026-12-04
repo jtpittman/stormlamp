@@ -153,7 +153,7 @@
       <a href="/emergency/manuals">Manuals</a>
       <a href="/emergency/upload">Add Manuals</a>
       <a href="/kiwix/">Kiwix</a>
-      <a id="nav-ai-chat" href="/">AI Chat</a>
+      <a id="nav-ai-chat" href="/emergency/chat">AI Chat</a>
     </div>
   </header>
 
@@ -714,11 +714,6 @@
     });
 
     document.getElementById("poi-search").addEventListener("input", renderMarkersAndList);
-  }
-
-  const aiLink = document.getElementById("nav-ai-chat");
-  if (aiLink && window.location.port === "8081") {
-    aiLink.style.display = "none";
   }
 
   init().catch((err) => {

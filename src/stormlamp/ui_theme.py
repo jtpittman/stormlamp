@@ -337,7 +337,8 @@ def render_nav_links(
                 f'<a href="{html.escape(href, quote=True)}">{html.escape(label)}</a>'
             )
     if show_ai_chat:
-        items.append('<a href="/">AI Chat</a>')
+        # One address on every port: the server sends it on to wherever chat is served.
+        items.append('<a href="/emergency/chat">AI Chat</a>')
     return "\n      ".join(items)
 
 
