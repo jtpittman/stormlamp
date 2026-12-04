@@ -1013,6 +1013,18 @@ class HybridCorpusSearcher:
         """
         return not isinstance(self._embedder, HashedClinicalEmbedder)
 
+    def corpus_contains_term(self, term: str) -> bool:
+        """True when any indexed page contains the single word `term` (stemmed, as FTS5 sees it)."""
+        tokens = TOKEN_RE.findall(term)
+        if len(tokens) != 1 or not self._db_path.is_file():
+            return False
+        with open_readonly_catalog(self._db_path) as conn:
+            row = conn.execute(
+                "SELECT 1 FROM chunks_fts WHERE chunks_fts MATCH ? LIMIT 1",
+                [f'"{tokens[0].lower()}"'],
+            ).fetchone()
+        return row is not None
+
     def keyword_matched_chunk_ids(self, query: str, chunk_ids: list[str]) -> set[str]:
         """Return which of `chunk_ids` contain a query word or one of its clinical synonyms.
 

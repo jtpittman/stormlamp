@@ -511,7 +511,6 @@ def test_semantic_neighbours_are_listed_apart_and_never_counted(
     manifest = load_manifest(Path("manifest.toml"))
     embedder = HashedClinicalEmbedder()
     ingest_corpus(manifest, sample_clinical_corpus, embedder=embedder, parser_backend="poppler-xml")
-    cfg = load_settings(overrides={"CORPUS_ROOT": str(sample_clinical_corpus)})
     searcher = HybridCorpusSearcher(
         sample_clinical_corpus / "index" / "catalog.sqlite",
         public_base_url="",
@@ -536,3 +535,63 @@ def test_semantic_neighbours_are_listed_apart_and_never_counted(
     assert "These pages do not contain your words." in page
     assert _hit_count(page) == len(neighbours)
     assert "manual page" not in page.split('class="res-meta">')[1].split("</span>")[0]
+
+
+def test_typos_are_corrected_and_made_up_words_are_not(sample_clinical_corpus: Path) -> None:
+    from stormlamp.binder import load_binder_modules_and_cards
+    from stormlamp.server import _edits_between, _suggest_spelling
+
+    assert _edits_between("bleading", "bleeding", 1) == 1
+    assert _edits_between("chokign", "choking", 1) == 1  # swapped neighbours count once
+    assert _edits_between("amoxicilin", "amoxicillin", 2) == 1
+    assert _edits_between("fever", "burns", 2) is None
+
+    _, cards = load_binder_modules_and_cards(Path("binder"))
+
+    def nowhere(_term: str) -> bool:
+        return False
+
+    assert _suggest_spelling("bleading", cards, [], term_is_known=nowhere) == (
+        "bleeding",
+        ["bleading"],
+    )
+    assert _suggest_spelling("baby chokign", cards, [], term_is_known=nowhere) == (
+        "baby choking",
+        ["chokign"],
+    )
+    # Nothing close: leave it alone and let the page say there is no match.
+    assert _suggest_spelling("xqzv flurbo", cards, [], term_is_known=nowhere) is None
+    # A word the library does contain is never "corrected", however close a card word is.
+    assert _suggest_spelling("bleading", cards, [], term_is_known=lambda _t: True) is None
+    # A different ending of a card word is not a typo.
+    assert _suggest_spelling("choked", cards, [], term_is_known=nowhere) is None
+    # Short words are left alone: too many real words are one letter apart.
+    assert _suggest_spelling("burs", cards, [], term_is_known=nowhere) is None
+
+    manifest = load_manifest(Path("manifest.toml"))
+    embedder = HashedClinicalEmbedder()
+    ingest_corpus(manifest, sample_clinical_corpus, embedder=embedder, parser_backend="poppler-xml")
+    cfg = load_settings(overrides={"CORPUS_ROOT": str(sample_clinical_corpus)})
+    tc = TestClient(create_app(cfg, embedder=embedder))
+
+    # Quick-card vocabulary: the typo now finds the bleeding card.
+    page = tc.get("/emergency/search", params={"q": "bleading"}).text
+    assert 'id="spelling-note"' in page
+    assert "Showing results for <strong>bleeding</strong>." in page
+    assert "Nothing in your library contains &ldquo;bleading&rdquo;." in page
+    assert "Matching Quick Cards" in page
+    assert 'value="bleading"' in page  # the box keeps what was typed
+    assert "/emergency/search?q=bleading&amp;exact=1" in page
+
+    # Library vocabulary: a misspelled drug name finds its pages.
+    drug = tc.get("/emergency/search", params={"q": "amoxicilin"}).text
+    assert "Showing results for <strong>amoxicillin</strong>." in drug
+    assert _hit_count(drug) >= 1
+
+    # The way back searches exactly what was typed.
+    exact = tc.get("/emergency/search", params={"q": "bleading", "exact": "1"}).text
+    assert 'id="spelling-note"' not in exact
+    assert "Matching Quick Cards" not in exact
+
+    # Correctly spelled queries get no note.
+    assert 'id="spelling-note"' not in tc.get("/emergency/search", params={"q": "bleeding"}).text

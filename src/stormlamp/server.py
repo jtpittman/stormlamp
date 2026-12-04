@@ -23,7 +23,7 @@ import threading
 import time
 import urllib.parse
 import uuid
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Callable, Iterator
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
@@ -702,6 +702,88 @@ def _token_forms(text: str) -> tuple[set[str], set[str]]:
     return raw, stems
 
 
+def _edits_between(a: str, b: str, limit: int) -> int | None:
+    """Number of single-character edits turning `a` into `b`, or None if more than `limit`.
+
+    An edit is an insert, a delete, a substitution, or a swap of two neighbouring letters
+    (optimal string alignment), which covers ordinary typing slips.
+    """
+    if abs(len(a) - len(b)) > limit:
+        return None
+    prev2: list[int] = []
+    prev = list(range(len(b) + 1))
+    for i, ca in enumerate(a, start=1):
+        cur = [i] + [0] * len(b)
+        for j, cb in enumerate(b, start=1):
+            cost = 0 if ca == cb else 1
+            cur[j] = min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost)
+            if i > 1 and j > 1 and ca == b[j - 2] and a[i - 2] == cb:
+                cur[j] = min(cur[j], prev2[j - 2] + 1)
+        if min(cur) > limit:
+            return None
+        prev2, prev = prev, cur
+    return prev[len(b)] if prev[len(b)] <= limit else None
+
+
+def _suggest_spelling(
+    query: str,
+    cards: list[GoldenMinuteCard],
+    hits: list[SearchHit],
+    *,
+    term_is_known: Callable[[str], bool],
+) -> tuple[str, list[str]] | None:
+    """Return `(corrected_query, misspelled_words)` when a query word looks like a typo.
+
+    A word is corrected only if it appears nowhere in the library or on the quick cards,
+    and a word that does appear is one typing slip away (two for words of 8+ letters) and
+    starts with the same letter. Candidates come from the quick cards and from the text of
+    the nearest pages already found for the query, so "bleading" becomes "bleeding" and
+    "amoxicilin" becomes "amoxicillin", while a made-up word is left alone.
+    """
+    core, _ = expand_query_tokens(query)
+    vocab: dict[str, int] = {}
+
+    def _learn(text: str, weight: int) -> None:
+        for raw in re.findall(r"[A-Za-z]+", text):
+            word = raw.lower()
+            if len(word) >= 5:
+                vocab[word] = vocab.get(word, 0) + weight
+
+    for card in cards:
+        _learn(f"{card.title} {card.summary} {card.use_when} {card.first_action}", 3)
+    for hit in hits:
+        _learn(f"{hit.title} {hit.section_heading} {hit.content_markdown}", 1)
+    vocab_stems = {_stem_lite(w) for w in vocab}
+
+    replacements: dict[str, str] = {}
+    for tok in core:
+        if len(tok) < 5 or not tok.isalpha() or tok in replacements:
+            continue
+        if tok in vocab or _stem_lite(tok) in vocab_stems or term_is_known(tok):
+            continue
+        limit = 1 if len(tok) < 8 else 2
+        best: tuple[int, int, str] | None = None
+        for word, weight in vocab.items():
+            if word[0] != tok[0]:
+                continue
+            edits = _edits_between(tok, word, limit)
+            if edits is None:
+                continue
+            key = (edits, -weight, word)
+            if best is None or key < best:
+                best = key
+        if best is not None:
+            replacements[tok] = best[2]
+    if not replacements:
+        return None
+    corrected = re.sub(
+        r"[A-Za-z0-9]+",
+        lambda m: replacements.get(m.group(0).lower(), m.group(0)),
+        query,
+    )
+    return corrected, list(replacements)
+
+
 def _match_golden_cards(
     cards: list[GoldenMinuteCard],
     query: str,
@@ -946,14 +1028,18 @@ def _render_emergency_portal_html(
     doc_filter: str = "",
     doc_filter_title: str = "",
     closest_hits: list[SearchHit] | None = None,
+    corrected_query: str = "",
+    misspelled_words: list[str] | None = None,
 ) -> str:
     """Render the library home / search results page.
 
     `tier1_hits` are manual pages that contain the query's words. `closest_hits` are pages a
     semantic embedder ranked nearest when no page contains them; they are listed apart,
-    under a heading that says so, and never counted as matches.
+    under a heading that says so, and never counted as matches. `corrected_query` is set
+    when the results are for a spelling correction of `query`; the search box keeps what
+    the person typed.
     """
-    escaped_q = html.escape(query)
+    escaped_q = html.escape(corrected_query or query)
     has_query = bool(query.strip())
     clean_scope = scope if any(k == scope for k, _ in _SEARCH_SCOPES) else "all"
     default_cards = [c for c in cards if c.default_selected] or cards
@@ -1039,6 +1125,21 @@ def _render_emergency_portal_html(
         if clean_scope != "all" and not doc_filter
         else ""
     )
+
+    spelling_note_html = ""
+    if has_query and corrected_query:
+        typed = ", ".join(f"&ldquo;{html.escape(w)}&rdquo;" for w in (misspelled_words or []))
+        exact_href = f"/emergency/search?q={urllib.parse.quote_plus(query)}&amp;exact=1"
+        if clean_scope != "all" and not doc_filter:
+            exact_href += f"&amp;scope={clean_scope}"
+        if doc_filter:
+            exact_href += f"&amp;doc={urllib.parse.quote(doc_filter)}"
+        spelling_note_html = (
+            '<p class="spelling-note" id="spelling-note" role="status">'
+            f"Showing results for <strong>{html.escape(corrected_query)}</strong>. "
+            f"Nothing in your library contains {typed}. "
+            f'<a href="{exact_href}">Search for it anyway</a></p>'
+        )
 
     results_html = ""
     matched_cards_section = ""
@@ -1151,6 +1252,7 @@ def _render_emergency_portal_html(
             counts_parts.append(f"{len(zim_hits)} Kiwix {'article' if len(zim_hits) == 1 else 'articles'}")
         counts_txt = " &middot; ".join(counts_parts) if counts_parts else "No matches"
         results_html = (
+            f"{spelling_note_html}\n"
             f"{matched_cards_section}\n"
             '<section class="section-blk">\n'
             '  <div class="section-hdr">\n'
@@ -1517,6 +1619,17 @@ def _render_emergency_portal_html(
   }}
   .empty-msg {{ font-size: 0.9rem; color: var(--muted); }}
   .empty-msg strong {{ color: var(--ink); }}
+  .spelling-note {{
+    margin: 0 0 0.8rem;
+    padding: 0.55rem 0.8rem;
+    border: 1px solid var(--line);
+    border-left: 4px solid var(--accent);
+    border-radius: 7px;
+    background: var(--card);
+    font-size: 0.92rem;
+    color: var(--ink);
+  }}
+  .spelling-note a {{ color: var(--accent); font-weight: 600; }}
   .closest-hdr {{ margin: 1rem 0 0.15rem; font-size: 0.98rem; color: var(--ink); }}
   .closest-note {{ margin: 0 0 0.6rem; font-size: 0.86rem; color: var(--muted); }}
   .empty-msg a {{ color: var(--accent); font-weight: 600; }}
@@ -1534,7 +1647,7 @@ def _render_emergency_portal_html(
     <form class="search" action="/emergency/search" method="get">
       {doc_hidden_input}
       {scope_hidden_input}
-      <input type="search" name="q" value="{escaped_q}"
+      <input type="search" name="q" value="{html.escape(query)}"
         placeholder="Search manuals: bleeding, burns, dosing, water..."
         aria-label="Search manuals">
       <button type="submit" class="btn primary search-btn">Search Library</button>
@@ -3844,6 +3957,7 @@ def create_app(
         q: str = Query(default="", max_length=500),
         scope: str = Query(default="all", max_length=24),
         doc: str = Query(default="", max_length=128),
+        exact: bool = Query(default=False),
     ) -> HTMLResponse:
         cleaned = q.strip()
         clean_scope = scope.strip().lower()
@@ -3858,26 +3972,52 @@ def create_app(
             )
             doc_title = str(doc_meta["title"]) if doc_meta is not None else clean_doc
 
+        def _run_search(
+            query: str,
+        ) -> tuple[list[SearchHit], list[GoldenMinuteCard], list[ZimHit]]:
+            if clean_doc:
+                return searcher.search(query, top_k=12, doc_id=clean_doc), [], []
+            if clean_scope == "medical":
+                return (
+                    searcher.search(query, top_k=8, categories=_MEDICAL_CATEGORIES),
+                    _match_golden_cards(cards, query, categories=_MEDICAL_CATEGORIES),
+                    [],
+                )
+            if clean_scope == "water_food":
+                return (
+                    searcher.search(query, top_k=8, categories=_WATER_FOOD_CATEGORIES),
+                    _match_golden_cards(cards, query, categories=_WATER_FOOD_CATEGORIES),
+                    [],
+                )
+            if clean_scope == "household":
+                return searcher.search(query, top_k=10, pack_id="local_custom_pdfs"), [], []
+            if clean_scope == "kiwix":
+                return [], [], zim_mgr.search_all(query, limit=10)
+            return (
+                searcher.search(query, top_k=8),
+                _match_golden_cards(cards, query),
+                zim_mgr.search_all(query, limit=4),
+            )
+
         tier1: list[SearchHit] = []
         matched: list[GoldenMinuteCard] = []
         zims: list[ZimHit] = []
+        effective = cleaned
+        misspelled: list[str] = []
         if cleaned:
-            if clean_doc:
-                tier1 = searcher.search(cleaned, top_k=12, doc_id=clean_doc)
-            elif clean_scope == "medical":
-                tier1 = searcher.search(cleaned, top_k=8, categories=_MEDICAL_CATEGORIES)
-                matched = _match_golden_cards(cards, cleaned, categories=_MEDICAL_CATEGORIES)
-            elif clean_scope == "water_food":
-                tier1 = searcher.search(cleaned, top_k=8, categories=_WATER_FOOD_CATEGORIES)
-                matched = _match_golden_cards(cards, cleaned, categories=_WATER_FOOD_CATEGORIES)
-            elif clean_scope == "household":
-                tier1 = searcher.search(cleaned, top_k=10, pack_id="local_custom_pdfs")
-            elif clean_scope == "kiwix":
-                zims = zim_mgr.search_all(cleaned, limit=10)
-            else:
-                tier1 = searcher.search(cleaned, top_k=8)
-                matched = _match_golden_cards(cards, cleaned)
-                zims = zim_mgr.search_all(cleaned, limit=4)
+            tier1, matched, zims = _run_search(cleaned)
+            # A typo used to lose the quick card and return unrelated pages ("bleading").
+            # `exact=1` is the way back when a correction is unwanted.
+            suggestion = (
+                None
+                if exact
+                else _suggest_spelling(
+                    cleaned, cards, tier1, term_is_known=searcher.corpus_contains_term
+                )
+            )
+            if suggestion is not None:
+                effective, misspelled = suggestion
+                tier1, matched, zims = _run_search(effective)
 
         # A page that contains none of the query's words is not a match. Say so instead of
         # listing nearest neighbours as "N manual pages": a nonsense query once returned
@@ -3885,7 +4025,7 @@ def create_app(
         closest: list[SearchHit] = []
         if tier1:
             keyword_ids = searcher.keyword_matched_chunk_ids(
-                cleaned, [h.chunk_id for h in tier1]
+                effective, [h.chunk_id for h in tier1]
             )
             if not searcher.uses_semantic_embeddings:
                 # Hashed fallback embedder: a neighbour without the words is hash noise.
@@ -3908,6 +4048,8 @@ def create_app(
             doc_filter=clean_doc,
             doc_filter_title=doc_title,
             closest_hits=closest,
+            corrected_query=effective if effective != cleaned else "",
+            misspelled_words=misspelled,
         )
         return HTMLResponse(content=html_doc)
 
