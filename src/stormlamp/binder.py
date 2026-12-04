@@ -15,6 +15,7 @@ from __future__ import annotations
 import html
 import json
 import re
+from dataclasses import dataclass
 from pathlib import Path
 
 from stormlamp.manifest import BinderModule, GoldenMinuteCard, load_binder_modules_and_cards
@@ -60,6 +61,120 @@ PRESET_MODULES: dict[str, tuple[str, tuple[str, ...]]] = {
         ),
     ),
 }
+
+@dataclass(frozen=True)
+class PrefillField:
+    """One builder pre-fill input and the exact card write-in labels it may fill."""
+
+    key: str
+    label: str
+    placeholder: str
+    card_labels: tuple[str, ...]
+
+
+# Each card write-in label belongs to at most one pre-fill input, and an input only fills
+# labels listed here. Matching is on the whole label, never a substring: `er` once matched
+# "Emergency", "Allergies" and "Shelter" and printed the hospital on the wrong lines.
+# Anything not listed stays blank for handwriting.
+PREFILL_FIELDS: tuple[PrefillField, ...] = (
+    PrefillField(
+        key="address",
+        label="Home Address & Cross-Street",
+        placeholder="e.g. 742 Evergreen Ter (at Oak St)",
+        card_labels=(
+            "Home Address & Nearest Cross-Street",
+            "Building Address, Floor & Unit #",
+        ),
+    ),
+    PrefillField(
+        key="emergency",
+        label="Local Emergency & Poison #",
+        placeholder="e.g. 911 / Poison: 1-800-222-1222",
+        card_labels=(
+            "Local Emergency # / Poison Control #",
+            "Local Emergency #",
+            "Poison Control # (US: 1-800-222-1222)",
+        ),
+    ),
+    PrefillField(
+        key="er",
+        label="Nearest 24/7 Trauma / Burn / Peds ER",
+        placeholder="e.g. County General ER — 2.4 mi N",
+        card_labels=(
+            "Nearest 24/7 Trauma ER & Route",
+            "Nearest Burn / Trauma ER",
+            "Nearest 24/7 ER",
+            "Nearest Pediatric ER",
+        ),
+    ),
+    PrefillField(
+        key="shutoffs",
+        label="Gas / Water / Breaker Shutoffs",
+        placeholder="e.g. Gas: East alley; Breaker: Garage",
+        card_labels=(
+            "Gas / Water / Main Breaker Locations",
+            "Gas Meter & Wrench Location",
+            "Main Electrical Breaker Location",
+        ),
+    ),
+    PrefillField(
+        key="kit",
+        label="First-Aid / Tourniquet / EpiPen Location",
+        placeholder="e.g. Hall closet top red pouch",
+        card_labels=(
+            "First-Aid & Tourniquet Kit Location",
+            "Trauma Kit & Backup Tourniquet Location",
+            "EpiPen Location(s) & Dose (0.3 mg / 0.15 mg Jr)",
+        ),
+    ),
+    PrefillField(
+        key="vet_radio",
+        label="24/7 Emergency Vet & Radio Channel",
+        placeholder="e.g. Valley Vet 555-0199 / GMRS Ch 1",
+        card_labels=(
+            "24/7 Emergency Vet Hospital & Phone #",
+            "Household Channel & Tone",
+        ),
+    ),
+)
+
+
+def _norm_fill_label(label: str) -> str:
+    return " ".join(label.split()).casefold()
+
+
+_PREFILL_KEY_BY_LABEL: dict[str, str] = {
+    _norm_fill_label(card_label): field.key
+    for field in PREFILL_FIELDS
+    for card_label in field.card_labels
+}
+
+
+def prefill_key_for_label(label: str) -> str | None:
+    """Return the pre-fill input key that fills this card write-in label, if any."""
+    return _PREFILL_KEY_BY_LABEL.get(_norm_fill_label(label))
+
+
+def _fill_item_html(label: str) -> str:
+    key = prefill_key_for_label(label)
+    key_attr = f' data-prefill-key="{html.escape(key)}"' if key else ""
+    return (
+        '<div class="fill-item">'
+        f'<span class="fill-lbl">{html.escape(label)}:</span>'
+        f'<span class="fill-val"{key_attr}></span>'
+        "</div>"
+    )
+
+
+def _prefill_inputs_html() -> str:
+    return "\n".join(
+        f"          <label>{html.escape(field.label)}\n"
+        f'            <input type="text" data-prefill-key="{html.escape(field.key)}" '
+        f'placeholder="{html.escape(field.placeholder)}">\n'
+        "          </label>"
+        for field in PREFILL_FIELDS
+    )
+
 
 _LEAD_VERB_RE = re.compile(r"^([A-Z0-9][A-Z0-9 /()&'<>+.-]{1,42}:|[A-Z]{2,}(?:\s+[A-Z0-9/&+-]+){0,3})")
 
@@ -215,13 +330,7 @@ def render_interactive_binder_html(
 
         fill_block = ""
         if card.fill_in_fields:
-            boxes = "".join(
-                f'<div class="fill-item">'
-                f'<span class="fill-lbl">{html.escape(flbl)}:</span>'
-                f'<span class="fill-val" data-fill-label="{html.escape(flbl.lower())}"></span>'
-                f"</div>"
-                for flbl in card.fill_in_fields
-            )
+            boxes = "".join(_fill_item_html(flbl) for flbl in card.fill_in_fields)
             fill_block = (
                 '<div class="fill-grid">'
                 '<div class="fill-hdr">WRITE IN BEFORE POSTING (OR PRE-FILL ABOVE):</div>'
@@ -632,29 +741,7 @@ def render_interactive_binder_html(
       <details class="adv-panel">
         <summary>Pre-fill household numbers &amp; shutoffs before printing (stays in browser)</summary>
         <div class="prefill-grid">
-          <label>Home Address &amp; Cross-Street
-            <input type="text" data-prefill="address" placeholder="e.g. 742 Evergreen Ter (at Oak St)">
-          </label>
-          <label>Local Emergency &amp; Poison #
-            <input type="text" data-prefill="emergency|poison"
-              placeholder="e.g. 911 / Poison: 1-800-222-1222">
-          </label>
-          <label>Nearest 24/7 Trauma / Burn / Peds ER
-            <input type="text" data-prefill="trauma|burn|er|hospital"
-              placeholder="e.g. County General ER — 2.4 mi N">
-          </label>
-          <label>Gas / Water / Breaker Shutoffs
-            <input type="text" data-prefill="gas|breaker|water"
-              placeholder="e.g. Gas: East alley; Breaker: Garage">
-          </label>
-          <label>First-Aid / Tourniquet / EpiPen Location
-            <input type="text" data-prefill="kit|tourniquet|epipen|naloxone|aed"
-              placeholder="e.g. Hall closet top red pouch">
-          </label>
-          <label>24/7 Emergency Vet &amp; Radio Channel
-            <input type="text" data-prefill="vet|radio|channel|meeting"
-              placeholder="e.g. Valley Vet 555-0199 / GMRS Ch 1">
-          </label>
+{_prefill_inputs_html()}
         </div>
       </details>
 
@@ -722,14 +809,11 @@ def render_interactive_binder_html(
     }});
   }}
 
-  for (const inp of document.querySelectorAll('input[data-prefill]')) {{
+  for (const inp of document.querySelectorAll('input[data-prefill-key]')) {{
     inp.addEventListener('input', function() {{
-      const keys = (inp.dataset.prefill || '').split('|').filter(Boolean);
-      for (const span of document.querySelectorAll('.fill-val')) {{
-        const lbl = span.dataset.fillLabel || '';
-        if (keys.some(function(k) {{ return lbl.indexOf(k) !== -1; }})) {{
-          span.textContent = inp.value;
-        }}
+      const key = inp.dataset.prefillKey;
+      for (const span of document.querySelectorAll('.fill-val[data-prefill-key]')) {{
+        if (span.dataset.prefillKey === key) span.textContent = inp.value;
       }}
     }});
   }}

@@ -1,0 +1,81 @@
+"""Printable-card pre-fill: an input fills only the write-in lines it is mapped to."""
+
+from __future__ import annotations
+
+import re
+
+from stormlamp.binder import (
+    PREFILL_FIELDS,
+    prefill_key_for_label,
+    render_interactive_binder_html,
+)
+from stormlamp.config import repo_root
+from stormlamp.manifest import load_binder_modules_and_cards
+
+
+def _builtin_fill_labels() -> set[str]:
+    _, cards = load_binder_modules_and_cards(repo_root() / "binder")
+    return {label for card in cards for label in card.fill_in_fields}
+
+
+def test_prefill_map_is_unambiguous_and_matches_real_card_labels() -> None:
+    keys = [field.key for field in PREFILL_FIELDS]
+    assert len(keys) == len(set(keys))
+
+    mapped = [label.casefold() for field in PREFILL_FIELDS for label in field.card_labels]
+    assert len(mapped) == len(set(mapped)), "a card label is claimed by two pre-fill inputs"
+
+    card_labels = _builtin_fill_labels()
+    for field in PREFILL_FIELDS:
+        for label in field.card_labels:
+            assert label in card_labels, f"{field.key}: no card has a write-in line {label!r}"
+
+
+def test_prefill_never_fills_lookalike_labels() -> None:
+    # Each of these received another field's value under substring matching.
+    for label in (
+        "Known Household Allergies",
+        "Designated Shelter Room in Our Home",
+        "Primary & Alternate Evacuation Routes",
+        "Midwife / OB Emergency #",
+        "Electric Utility Emergency #",
+        "Local Emergency Repeater (Freq / Offset / Tone)",
+        "Inverter Max Solar Voc Limit",
+        "Stored Water & Unscented Bleach Location",
+        "Nearest AED Location",
+        "Naloxone Kit Location",
+        "Outdoor Family Meeting Point",
+        "Family Meeting Spot & Radio Channel",
+        "Battery AM/FM/NOAA Radio Location",
+        "24/7 Labor & Delivery Hospital",
+        "ASPCA Animal Poison # (888-426-4435)",
+    ):
+        assert label in _builtin_fill_labels()
+        assert prefill_key_for_label(label) is None, label
+
+    assert prefill_key_for_label("Local Emergency #") == "emergency"
+    assert prefill_key_for_label("  local   emergency #") == "emergency"
+    assert prefill_key_for_label("Nearest Pediatric ER") == "er"
+
+
+def test_rendered_binder_tags_only_mapped_write_in_lines() -> None:
+    modules, cards = load_binder_modules_and_cards(repo_root() / "binder")
+    page = render_interactive_binder_html(modules, cards)
+
+    items = re.findall(
+        r'<span class="fill-lbl">(.*?):</span><span class="fill-val"([^>]*)></span>', page
+    )
+    assert len(items) == sum(len(card.fill_in_fields) for card in cards)
+    by_label: dict[str, set[str]] = {}
+    for label_html, attrs in items:
+        by_label.setdefault(label_html, set()).add(attrs.strip())
+
+    assert by_label["Local Emergency #"] == {'data-prefill-key="emergency"'}
+    assert by_label["Nearest 24/7 ER"] == {'data-prefill-key="er"'}
+    assert by_label["Known Household Allergies"] == {""}
+    assert by_label["Nearest AED Location"] == {""}
+
+    for field in PREFILL_FIELDS:
+        assert page.count(f'<input type="text" data-prefill-key="{field.key}"') == 1
+    assert "data-fill-label" not in page
+    assert "indexOf" not in page
