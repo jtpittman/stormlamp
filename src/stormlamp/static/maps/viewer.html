@@ -222,6 +222,7 @@
   let activeCategory = "";
   let pinsVisible = true;
   let markers = [];
+  let directoryPopup = null;
   let customPin = null;
   let measureMode = false;
   let measurePts = [];
@@ -404,6 +405,10 @@
   function renderMarkersAndList() {
     markers.forEach((m) => m.remove());
     markers = [];
+    if (directoryPopup) {
+      directoryPopup.remove();
+      directoryPopup = null;
+    }
     const listEl = document.getElementById("poi-list");
     listEl.innerHTML = "";
 
@@ -482,16 +487,8 @@
       badgeEl.textContent = catMeta.label;
       badgeEl.style.backgroundColor = catMeta.color || "#ef4444";
       card.querySelector(".poi-desc").textContent = lm.summary;
-      card.addEventListener("click", () => {
-        if (!map) return;
-        map.flyTo({ center: [lm.lon, lm.lat], zoom: lm.default_zoom || 14.8 });
-        if (window.innerWidth <= 760) {
-          document.getElementById("sidebar").classList.add("collapsed");
-        }
-      });
-      listEl.appendChild(card);
 
-      if (pinsVisible && map) {
+      function buildPopupNode() {
         const popupNode = document.createElement("div");
         const strong = document.createElement("strong");
         strong.textContent = lm.name;
@@ -506,17 +503,53 @@
         popupNode.appendChild(strong);
         popupNode.appendChild(p);
         popupNode.appendChild(coords);
+        return popupNode;
+      }
 
-        const marker = new maplibregl.Marker({
+      let marker = null;
+      if (pinsVisible && map) {
+        marker = new maplibregl.Marker({
           color: catMeta.color || "#ef4444",
           scale: 0.85
         })
           .setLngLat([lm.lon, lm.lat])
-          .setPopup(new maplibregl.Popup({ offset: 18 }).setDOMContent(popupNode))
+          .setPopup(new maplibregl.Popup({ offset: 18 }).setDOMContent(buildPopupNode()))
           .addTo(map);
         markers.push(marker);
       }
+
+      card.addEventListener("click", () => {
+        if (!map) return;
+        map.flyTo({ center: [lm.lon, lm.lat], zoom: lm.default_zoom || 14.8 });
+        // Open this place's label straight away. The map used to fly to a bare pin that
+        // had to be tapped again to learn which place it was.
+        closePlacePopups();
+        if (marker) {
+          marker.togglePopup();
+        } else {
+          // Pins are switched off: show the label on its own at the place.
+          directoryPopup = new maplibregl.Popup({ offset: 6 })
+            .setLngLat([lm.lon, lm.lat])
+            .setDOMContent(buildPopupNode())
+            .addTo(map);
+        }
+        if (window.innerWidth <= 760) {
+          document.getElementById("sidebar").classList.add("collapsed");
+        }
+      });
+      listEl.appendChild(card);
     });
+  }
+
+  function closePlacePopups() {
+    markers.forEach((m) => {
+      const popup = m.getPopup();
+      if (popup && popup.isOpen()) m.togglePopup();
+    });
+    if (directoryPopup) {
+      directoryPopup.remove();
+      directoryPopup = null;
+    }
   }
 
   function formatArchiveLabel(archive) {

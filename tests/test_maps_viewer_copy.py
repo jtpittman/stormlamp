@@ -57,3 +57,23 @@ def test_gps_problems_are_explained_on_the_page_not_in_an_alert() -> None:
     # Messages are set with textContent, never innerHTML.
     block = viewer[viewer.index("function showGpsNote(") : viewer.index("function hideGpsNote(")]
     assert "innerHTML" not in block
+
+
+def test_theme_button_names_the_map_that_is_showing() -> None:
+    viewer = _viewer()
+    assert 'btn.textContent = currentTheme === "dark" ? "Map: Dark" : "Map: Light";' in viewer
+    assert "Light Map" not in viewer and "Dark Map" not in viewer
+
+
+def test_directory_tap_opens_the_place_label() -> None:
+    viewer = _viewer()
+    handler = viewer[viewer.index('card.addEventListener("click", () => {') :]
+    handler = handler[: handler.index("listEl.appendChild(card);")]
+    # Fly there, close any other label, then open this place's label without a second tap.
+    assert handler.index("map.flyTo(") < handler.index("closePlacePopups();")
+    assert handler.index("closePlacePopups();") < handler.index("marker.togglePopup();")
+    # With pins switched off there is no marker, so the label is shown on its own.
+    assert "directoryPopup = new maplibregl.Popup(" in handler
+    # Labels are built from text nodes, never innerHTML.
+    builder = viewer[viewer.index("function buildPopupNode()") : viewer.index("let marker = null;")]
+    assert "innerHTML" not in builder and "strong.textContent = lm.name;" in builder
