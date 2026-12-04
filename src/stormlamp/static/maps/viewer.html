@@ -95,6 +95,18 @@
       border-radius: 5px; padding: 0.3rem 0.55rem; font-family: monospace;
       font-size: 0.76rem; color: #e2e8f0; pointer-events: auto;
     }
+    #gps-note {
+      position: absolute; top: 0.65rem; left: 50%; transform: translateX(-50%);
+      z-index: 13; width: min(34rem, calc(100% - 1.3rem));
+      background: rgba(15, 23, 42, 0.97); border: 1px solid #f59e0b; border-radius: 6px;
+      padding: 0.6rem 0.75rem; font-size: 0.86rem; line-height: 1.45; color: #f8fafc;
+    }
+    #gps-note[hidden] { display: none; }
+    #gps-note a { display: inline-block; margin: 0.4rem 0.6rem 0 0; color: #fbbf24; font-weight: 700; }
+    #gps-note button {
+      margin-top: 0.4rem; min-height: 32px; padding: 0.2rem 0.7rem; border-radius: 5px;
+      border: 1px solid #64748b; background: transparent; color: #e2e8f0; cursor: pointer;
+    }
     #empty-banner {
       display: none; position: absolute; top: 0.65rem; left: 50%; transform: translateX(-50%);
       z-index: 12; background: rgba(127, 29, 29, 0.95); border: 1px solid #fca5a5;
@@ -161,6 +173,11 @@
 
     <div id="map-wrap">
       <div id="empty-banner"></div>
+      <div id="gps-note" role="status" hidden>
+        <span id="gps-note-text"></span>
+        <a id="gps-note-link" hidden></a>
+        <button id="gps-note-close" type="button" aria-label="Dismiss this message">Close</button>
+      </div>
       <div id="map"></div>
       <div id="statusbar">Loading offline map catalog...</div>
     </div>
@@ -652,13 +669,53 @@
       refreshMeasureGeometry();
     });
 
+    // GPS problems are explained on the page. A browser alert used to block the map and, on
+    // the plain-http address phones are told to use, said only "Only secure origins are
+    // allowed".
+    function showGpsNote(text, linkHref, linkText) {
+      document.getElementById("gps-note-text").textContent = text;
+      const link = document.getElementById("gps-note-link");
+      link.hidden = !linkHref;
+      if (linkHref) {
+        link.href = linkHref;
+        link.textContent = linkText;
+      }
+      document.getElementById("gps-note").hidden = false;
+    }
+    function hideGpsNote() {
+      document.getElementById("gps-note").hidden = true;
+    }
+    // Stormlamp's secure address for this map, when the port in use tells us which it is.
+    // It is this same host on its https port, never an outside site.
+    function secureMapsUrl() {
+      const port = window.location.port;
+      const httpsPort = port === "8081" ? "8443" : (port === "" || port === "80" ? "" : null);
+      if (httpsPort === null) return null;
+      const secure = new URL("/maps", window.location.href);
+      secure.protocol = "https:";
+      secure.port = httpsPort;
+      return secure.href;
+    }
+    document.getElementById("gps-note-close").addEventListener("click", hideGpsNote);
+
     document.getElementById("btn-gps").addEventListener("click", () => {
-      if (!navigator.geolocation) {
-        alert("Browser geolocation unavailable (requires HTTPS or localhost).");
+      if (!window.isSecureContext || !navigator.geolocation) {
+        const secureUrl = secureMapsUrl();
+        showGpsNote(
+          "Your browser only shares your location with a secure (https) address, and this " +
+            "is the plain http one. " +
+            (secureUrl
+              ? "Open the secure map, accept its certificate warning once, then tap My GPS there."
+              : "Open this map at your Stormlamp's https address, then tap My GPS there.") +
+            " You can also type a lat, lon into the Directory search.",
+          secureUrl,
+          "Open the secure map"
+        );
         return;
       }
       navigator.geolocation.getCurrentPosition(
         (pos) => {
+          hideGpsNote();
           const lat = pos.coords.latitude, lon = pos.coords.longitude;
           if (customPin) customPin.remove();
           customPin = new maplibregl.Marker({ color: "#22c55e" })
@@ -667,7 +724,13 @@
             .addTo(map);
           map.flyTo({ center: [lon, lat], zoom: 15 });
         },
-        (err) => alert("GPS fix failed: " + err.message),
+        (err) => showGpsNote(
+          err.code === 1
+            ? "Location permission was refused. Allow location for this site in your " +
+              "browser settings, then tap My GPS again."
+            : "No GPS fix. Check that location is switched on, move outdoors or near a " +
+              "window, then tap My GPS again."
+        ),
         { enableHighAccuracy: true, timeout: 10000 }
       );
     });
