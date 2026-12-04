@@ -4746,6 +4746,17 @@ def create_app(
     .doc-row {{ flex-direction: column; align-items: flex-start; gap: 0.45rem; }}
     .doc-meta {{ width: 100%; flex-wrap: wrap; justify-content: space-between; }}
     .doc-len {{ min-width: 0; text-align: left; }}
+    /* Thumb-sized on phones: Read / PDF / Remove and the remove confirmation were 25-28px
+       tall. They may wrap to a second line instead of squeezing into one. */
+    .doc-acts {{ flex-wrap: wrap; white-space: normal; gap: 0.4rem; }}
+    .row-read, .row-pdf, .row-del, .row-del-confirm, .row-del-cancel {{
+      display: inline-flex;
+      align-items: center;
+      min-height: 40px;
+      padding: 0 0.85rem;
+      font-size: 0.85rem;
+    }}
+    .cat-pill {{ min-height: 40px; }}
   }}
   </style>
 </head>
@@ -5921,6 +5932,17 @@ def create_app(
   }}
   @media (max-width: 640px) {{
     .custom-row {{ flex-direction: column; align-items: flex-start; }}
+    /* Thumb-sized on phones: Read / Search / Remove and the remove confirmation were
+       25-26px tall, up to five in one row. They may wrap to a second line. */
+    .custom-acts, .job-actions {{ flex-wrap: wrap; white-space: normal; gap: 0.4rem; }}
+    .c-btn, .c-del, .c-confirm, .c-cancel, .job-act {{
+      display: inline-flex;
+      align-items: center;
+      min-height: 40px;
+      padding: 0 0.85rem;
+      font-size: 0.85rem;
+    }}
+    .c-del[hidden] {{ display: none; }}
   }}
   </style>
 </head>

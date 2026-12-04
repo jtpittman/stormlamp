@@ -904,3 +904,22 @@ def test_phone_nav_links_and_lookup_chips_are_thumb_sized(sample_clinical_corpus
     assert "min-height: 40px;" in nav.split(".navlinks a {")[1].split("}")[0]
     chips = _phone_css(home, ".topic-chip {")
     assert "min-height: 38px;" in chips.split(".topic-chip {")[1].split("}")[0]
+
+
+def test_phone_manual_row_buttons_are_thumb_sized(sample_clinical_corpus: Path) -> None:
+    manifest = load_manifest(Path("manifest.toml"))
+    embedder = HashedClinicalEmbedder()
+    ingest_corpus(manifest, sample_clinical_corpus, embedder=embedder, parser_backend="poppler-xml")
+    cfg = load_settings(overrides={"CORPUS_ROOT": str(sample_clinical_corpus)})
+    tc = TestClient(create_app(cfg, embedder=embedder))
+    # Manuals list: Read / PDF / Remove and the two-step remove confirmation.
+    rows = _phone_css(tc.get("/emergency/manuals").text, ".row-del-confirm, .row-del-cancel {")
+    rule = rows.split(".row-read, .row-pdf, .row-del, .row-del-confirm, .row-del-cancel {")[1]
+    assert "min-height: 40px;" in rule.split("}")[0]
+    assert ".doc-acts { flex-wrap: wrap; white-space: normal; gap: 0.4rem; }" in rows
+    # Upload page: the same buttons on "your manuals" and on a finished upload.
+    up = _phone_css(tc.get("/emergency/upload").text, ".c-confirm, .c-cancel, .job-act {")
+    rule = up.split(".c-btn, .c-del, .c-confirm, .c-cancel, .job-act {")[1]
+    assert "min-height: 40px;" in rule.split("}")[0]
+    # The hidden "Remove" button stays hidden while its confirmation is showing.
+    assert ".c-del[hidden] { display: none; }" in up
