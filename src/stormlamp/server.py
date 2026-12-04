@@ -635,14 +635,86 @@ def _should_opportunistically_search_web(
     return (matched_count / len(specific_tokens)) < 0.60
 
 
-def _match_golden_cards(cards: list[GoldenMinuteCard], query: str) -> list[GoldenMinuteCard]:
+_GENERIC_TITLE_WORDS = frozenset(
+    {
+        "adult",
+        "age",
+        "big",
+        "care",
+        "check",
+        "close",
+        "come",
+        "coming",
+        "day",
+        "direct",
+        "door",
+        "emergency",
+        "first",
+        "give",
+        "guide",
+        "handle",
+        "home",
+        "hour",
+        "inside",
+        "keep",
+        "kit",
+        "last",
+        "leave",
+        "local",
+        "low",
+        "major",
+        "make",
+        "minute",
+        "open",
+        "outside",
+        "over",
+        "place",
+        "plan",
+        "quick",
+        "run",
+        "safe",
+        "safety",
+        "severe",
+        "sheet",
+        "stay",
+        "time",
+        "under",
+        "use",
+        "wide",
+        "year",
+    }
+)
+
+
+def _stem_lite(tok: str) -> str:
+    """Lightweight English stemmer for quick-card matching (e.g. evacuate/evacuation -> evacu)."""
+    t = tok.lower()
+    for suf in ("ation", "ition", "ings", "ing", "ions", "ion", "ies", "ate", "ed", "es", "er", "ly", "s"):
+        if t.endswith(suf) and len(t) - len(suf) >= 4:
+            return t[: -len(suf)]
+    return t
+
+
+def _token_forms(text: str) -> tuple[set[str], set[str]]:
+    raw = {t.lower() for t in re.findall(r"[A-Za-z0-9]+", text) if len(t) >= 2}
+    stems = {_stem_lite(t) for t in raw}
+    return raw, stems
+
+
+def _match_golden_cards(
+    cards: list[GoldenMinuteCard],
+    query: str,
+    *,
+    categories: tuple[str, ...] | None = None,
+) -> list[GoldenMinuteCard]:
     core, extra = expand_query_tokens(query)
-    core_set = set(core)
-    terms = core_set | set(extra)
-    if not terms:
+    if not core and not extra:
         return []
+    core_stems = {_stem_lite(t) for t in core}
+    extra_only = [t for t in extra if _stem_lite(t) not in core_stems]
+    extra_stems = {_stem_lite(t) for t in extra_only}
     species = detect_patient_species(query)
-    scored: list[tuple[tuple[int, int, int], GoldenMinuteCard]] = []
+    scored: list[tuple[tuple[int, int, int, int, int], GoldenMinuteCard]] = []
     for card in cards:
         card_is_pet = (
             card.module == "pets"
@@ -651,7 +723,15 @@ def _match_golden_cards(cards: list[GoldenMinuteCard], query: str) -> list[Golde
         )
         if species == "human" and card_is_pet:
             continue
-        haystack = " ".join(
+        if (
+            categories is not None
+            and card.category not in categories
+            and not (species == "pet" and card_is_pet and categories == _MEDICAL_CATEGORIES)
+        ):
+            continue
+        title_raw, title_stems = _token_forms(card.title)
+        use_raw, use_stems = _token_forms(f"{card.summary} {card.use_when}")
+        body_text = " ".join(
             [
                 card.title,
                 card.summary,
@@ -660,13 +740,46 @@ def _match_golden_cards(cards: list[GoldenMinuteCard], query: str) -> list[Golde
                 " ".join(card.never_do),
                 " ".join(card.steps),
             ]
-        ).lower()
-        core_hits = sum(1 for tok in core_set if tok in haystack)
-        total_hits = sum(1 for tok in terms if tok in haystack)
-        title_hit = any(tok in card.title.lower() for tok in core if len(tok) >= 4)
-        use_hit = any(tok in card.use_when.lower() for tok in core if len(tok) >= 3)
-        pet_card_match = species == "pet" and card_is_pet and (core_hits >= 1 or use_hit)
-        if total_hits >= 2 or title_hit or pet_card_match:
+        )
+        all_raw, all_stems = _token_forms(body_text)
+
+        def _matches(tok: str, raw_set: set[str], stem_set: set[str]) -> bool:
+            if tok in raw_set:
+                return True
+            return len(tok) >= 4 and _stem_lite(tok) in stem_set
+
+        title_hit = any(
+            tok not in _GENERIC_TITLE_WORDS and _matches(tok, title_raw, title_stems)
+            for tok in core
+        )
+        use_hit = any(
+            _matches(tok, use_raw, use_stems) for tok in core if len(tok) >= 3
+        )
+        core_hits = len(
+            {
+                _stem_lite(tok)
+                for tok in core
+                if _matches(tok, all_raw, all_stems)
+            }
+        )
+        extra_hits = len(
+            {
+                st
+                for st in extra_stems
+                if st in all_stems or st in all_raw
+            }
+        )
+        pet_card_match = species == "pet" and card_is_pet and (
+            core_hits >= 1 or use_hit or extra_hits >= 1
+        )
+        matched_card = (
+            title_hit
+            or core_hits >= 2
+            or (core_hits >= 1 and (use_hit or extra_hits >= 2))
+            or extra_hits >= 3
+            or pet_card_match
+        )
+        if matched_card:
             if species == "pet":
                 if card_is_pet:
                     species_rank = 2
@@ -676,7 +789,9 @@ def _match_golden_cards(cards: list[GoldenMinuteCard], query: str) -> list[Golde
                     species_rank = 1
             else:
                 species_rank = 0 if card_is_pet else 1
-            scored.append(((species_rank, core_hits, total_hits), card))
+            scored.append(
+                ((species_rank, int(title_hit), core_hits, int(use_hit), extra_hits), card)
+            )
     scored.sort(key=lambda item: item[0], reverse=True)
     return [c for _, c in scored[:3]]
 
@@ -712,7 +827,7 @@ def _split_markdown_table_cells(line: str) -> list[str]:
 
 
 def _markdown_snippet_to_safe_html(md: str) -> str:
-    """Render retrieved Markdown (including pipe tables!) into safe, zero-JS HTML."""
+    """Render retrieved Markdown (including pipe tables, headings, and lists) into safe, zero-JS HTML."""
     lines = md.splitlines()
     out: list[str] = []
     idx = 0
@@ -738,10 +853,19 @@ def _markdown_snippet_to_safe_html(md: str) -> str:
                 idx += 1
             out.append("</tbody></table>")
             continue
-        if line.startswith("## "):
-            out.append(f"<h4>{html.escape(line[3:].strip())}</h4>")
-        elif line.strip():
-            out.append(f"<p>{html.escape(line.strip())}</p>")
+        stripped = line.strip()
+        heading_match = re.match(r"^#{1,4}\s+(.+)$", stripped)
+        if heading_match:
+            out.append(f"<h4>{html.escape(heading_match.group(1).strip())}</h4>")
+        elif stripped.startswith(("- ", "* ")):
+            items: list[str] = []
+            while idx < len(lines) and lines[idx].strip().startswith(("- ", "* ")):
+                items.append(f"<li>{html.escape(lines[idx].strip()[2:].strip())}</li>")
+                idx += 1
+            out.append("<ul>" + "".join(items) + "</ul>")
+            continue
+        elif stripped:
+            out.append(f"<p>{html.escape(stripped)}</p>")
         idx += 1
     return "\n".join(out)
 
@@ -927,10 +1051,11 @@ def _render_emergency_portal_html(
             reader_href = f"/emergency/reader/{urllib.parse.quote(h.doc_id)}/{h.page_start}"
             img_tag = ""
             if h.diagram_url:
+                loading_attr = ' loading="lazy"' if idx >= 2 else ""
                 scan_inner = (
                     f'<div class="diagram"><a href="{html.escape(reader_href)}">'
                     f'<img src="{html.escape(h.diagram_url)}" '
-                    f'alt="{html.escape(h.title)}, page {h.page_start}" loading="lazy">'
+                    f'alt="{html.escape(h.title)}, page {h.page_start}"{loading_attr}>'
                     f"</a></div>"
                 )
                 if idx < 2:
@@ -945,9 +1070,10 @@ def _render_emergency_portal_html(
                 f'<a class="btn primary" href="{html.escape(reader_href)}">'
                 f"Open Page {h.page_start}</a>"
             )
+            is_pdf = bool(h.pdf_url) and ".pdf" in h.pdf_url.split("#", 1)[0].lower()
             pdf_link = (
                 f'<a class="btn" href="{html.escape(h.pdf_url)}">Full PDF</a>'
-                if h.pdf_url
+                if is_pdf
                 else ""
             )
             sec_txt = html.escape(h.section_heading)
@@ -1385,7 +1511,7 @@ def _render_emergency_portal_html(
       {doc_hidden_input}
       {scope_hidden_input}
       <input type="search" name="q" value="{escaped_q}"
-        placeholder="Search manuals: bleeding, choking, amoxicillin mg/kg, canning PSI, generator..."
+        placeholder="Search manuals: bleeding, burns, dosing, water..."
         aria-label="Search manuals">
       <button type="submit" class="btn primary search-btn">Search Library</button>
     </form>
@@ -3716,10 +3842,10 @@ def create_app(
                 tier1 = searcher.search(cleaned, top_k=12, doc_id=clean_doc)
             elif clean_scope == "medical":
                 tier1 = searcher.search(cleaned, top_k=8, categories=_MEDICAL_CATEGORIES)
-                matched = _match_golden_cards(cards, cleaned)
+                matched = _match_golden_cards(cards, cleaned, categories=_MEDICAL_CATEGORIES)
             elif clean_scope == "water_food":
                 tier1 = searcher.search(cleaned, top_k=8, categories=_WATER_FOOD_CATEGORIES)
-                matched = _match_golden_cards(cards, cleaned)
+                matched = _match_golden_cards(cards, cleaned, categories=_WATER_FOOD_CATEGORIES)
             elif clean_scope == "household":
                 tier1 = searcher.search(cleaned, top_k=10, pack_id="local_custom_pdfs")
             elif clean_scope == "kiwix":
@@ -3776,9 +3902,10 @@ def create_app(
             else:
                 unit_lbl = "page" if cnt == 1 else "pages"
             pages_txt = f"{cnt} {unit_lbl}"
+            is_pdf_doc = str(d.get("url", "")).split("#", 1)[0].lower().endswith(".pdf")
             pdf_link = (
                 f'<a class="row-pdf" href="{url_esc}" target="_blank" rel="noopener">PDF</a>'
-                if d.get("url")
+                if is_pdf_doc
                 else ""
             )
             del_html = (
@@ -4757,11 +4884,14 @@ def create_app(
                     "(scanned image PDF; browse in reader)"
                 )
             else:
-                chunk_word = "section" if res.chunks_indexed == 1 else "sections"
-                stage_done = (
-                    f"Ready — {res.pages_indexed} {unit}, "
-                    f"{res.chunks_indexed} searchable {chunk_word}"
-                )
+                if res.kind == "markdown":
+                    stage_done = f"Ready — {res.pages_indexed} {unit} indexed"
+                else:
+                    chunk_word = "section" if res.chunks_indexed == 1 else "sections"
+                    stage_done = (
+                        f"Ready — {res.pages_indexed} {unit}, "
+                        f"{res.chunks_indexed} searchable {chunk_word}"
+                    )
             doc_q = urllib.parse.quote(res.doc_id)
             _update_index_job(
                 job_id,
@@ -4960,6 +5090,12 @@ def create_app(
     font-size: 0.85rem;
     color: var(--muted);
   }}
+  .dz-sub a {{
+    color: var(--accent);
+    font-weight: 600;
+    text-decoration: none;
+  }}
+  .dz-sub a:hover {{ text-decoration: underline; }}
   #status-list {{ margin-top: 0.85rem; }}
   .status-item {{
     border: 1px solid var(--line);
@@ -5710,12 +5846,14 @@ def create_app(
         return FileResponse(viewer_html, media_type="text/html; charset=utf-8")
 
     @app.get("/emergency/maps/catalog.json", include_in_schema=False)
-    def emergency_maps_catalog() -> dict[str, Any]:
-        return lookup_offline_map_landmarks(
+    def emergency_maps_catalog(request: Request) -> dict[str, Any]:
+        payload = lookup_offline_map_landmarks(
             maps_dir=cfg.maps_dir,
             public_base_url=cfg.public_base_url,
             limit=200,
         )
+        payload["show_ai_chat"] = _has_ai_chat_route(request)
+        return payload
 
     @app.get("/emergency/maps/vendor/{asset_name}", include_in_schema=False)
     def emergency_maps_vendor(asset_name: str) -> FileResponse:

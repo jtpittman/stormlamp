@@ -64,6 +64,33 @@ PRESET_MODULES: dict[str, tuple[str, tuple[str, ...]]] = {
 _LEAD_VERB_RE = re.compile(r"^([A-Z0-9][A-Z0-9 /()&'<>+.-]{1,42}:|[A-Z]{2,}(?:\s+[A-Z0-9/&+-]+){0,3})")
 
 
+_SOURCE_LABELS: dict[str, str] = {
+    "aap-who-hbb-2e": "AAP / WHO Helping Babies Breathe",
+    "dhs-nifog": "DHS NIFOG Radio Guide",
+    "epa-emergency-water": "EPA Emergency Water Disinfection",
+    "fema-food-water-emergency": "FEMA Food & Water in an Emergency",
+    "hesperian-midwives": "Hesperian A Book for Midwives",
+    "jts-crush-syndrome": "JTS Crush Syndrome CPG",
+    "jts-pcc-cpg-91": "JTS Prolonged Casualty Care",
+    "msf-clinical-guidelines": "MSF Clinical Guidelines",
+    "msf-eonc": "MSF Essential Obstetric & Newborn Care",
+    "msf-essential-drugs": "MSF Essential Drugs",
+    "who-impac-pregnancy": "WHO Managing Complications in Pregnancy",
+    "who-pocket-pediatrics": "WHO Pocket Book of Hospital Care for Children",
+}
+
+
+_SOURCE_SLUG_RE = re.compile(r"\[([a-z0-9-]+)\]")
+
+
+def _format_source_ref(raw: str) -> str:
+    return _SOURCE_LABELS.get(raw, raw.replace("-", " ").title())
+
+
+def _format_deeper_ref(raw: str) -> str:
+    return _SOURCE_SLUG_RE.sub(lambda m: _format_source_ref(m.group(1)), raw)
+
+
 def _bold_lead_phrase(step_text: str) -> str:
     escaped = html.escape(step_text)
     m = _LEAD_VERB_RE.match(step_text)
@@ -201,8 +228,11 @@ def render_interactive_binder_html(
                 f"{boxes}</div>"
             )
 
-        ref_parts = [f"[{s}]" for s in card.sources]
-        ref_parts.extend(card.deeper_refs)
+        ref_parts = [_format_source_ref(s) for s in card.sources]
+        for ref in card.deeper_refs:
+            if standalone and "stormlamp.local" in ref:
+                continue
+            ref_parts.append(_format_deeper_ref(ref))
         footer_txt = " · ".join(ref_parts) if ref_parts else "Household Reference"
 
         cards_html.append(

@@ -321,3 +321,128 @@ def test_astra_review_regressions(sample_clinical_corpus: Path, tmp_path: Path) 
     assert 'href="../prep/"' in calc_static
     assert 'href="../"' in prep_static
     assert 'href="../"' in calc_static
+
+
+def test_walkthrough_search_maps_cards_and_ui_regressions(
+    sample_clinical_corpus: Path,
+) -> None:
+    from stormlamp.binder import render_interactive_binder_html
+    from stormlamp.manifest import load_binder_modules_and_cards
+    from stormlamp.pdf_layout import TextSpan, _cluster_visual_rows, _normalize_ws
+    from stormlamp.prep_ui import render_prep_planner_page
+    from stormlamp.search import build_safe_fts5_queries
+    from stormlamp.server import _markdown_snippet_to_safe_html, _match_golden_cards
+
+    # 1. PDF NFKC ligatures & zero-gap kerning splits
+    assert _normalize_ws("Arti\ufb01cial de\ufb01ned \ufb01rst in\ufb02ammation") == (
+        "Artificial defined first inflammation"
+    )
+    rows = _cluster_visual_rows(
+        [
+            TextSpan(top=100, left=50, width=80, height=14, text="disorder"),
+            TextSpan(top=100, left=130.5, width=10, height=14, text="s."),
+        ]
+    )
+    assert rows and rows[0][0].text == "disorders."
+
+    # 2. US/UK medical spelling equivalence in strict FTS5 queries
+    strict_q, broad_q = build_safe_fts5_queries("postpartum hemorrhage")
+    assert '"hemorrhage" OR "haemorrhage"' in strict_q
+    assert '"haemorrhage"' in broad_q
+
+    # 3. Real corpus: UK-spelled chapter heading beats US-spelled footnote, and
+    #    specific household multi-word query trims unrelated single-word noise
+    custom = sample_clinical_corpus / "pdfs" / "local_custom_pdfs"
+    custom.mkdir(parents=True, exist_ok=True)
+    (custom / "uk-pph-chapter.md").write_text(
+        "# Obstetric Reference\n\n"
+        "## Early postpartum haemorrhage\n"
+        "Early postpartum haemorrhage management: massage uterus, give oxytocin IM.\n\n"
+        "## Footnotes\n"
+        "Citation: Textbook of Postpartum Hemorrhage, well known reference.\n",
+        encoding="utf-8",
+    )
+    (custom / "well-pump-notes.md").write_text(
+        "# Well Pump Backup Notes\n\n"
+        "- Breaker #14 feeds the submersible well pump (240V).\n",
+        encoding="utf-8",
+    )
+    manifest = load_manifest(Path("manifest.toml"))
+    embedder = HashedClinicalEmbedder()
+    ingest_corpus(manifest, sample_clinical_corpus, embedder=embedder, parser_backend="poppler-xml")
+
+    searcher = HybridCorpusSearcher(
+        sample_clinical_corpus / "index" / "catalog.sqlite",
+        public_base_url="",
+        embedder=embedder,
+    )
+    pph_hits = searcher.search("postpartum hemorrhage", top_k=4, doc_id="custom-uk-pph-chapter")
+    assert pph_hits
+    assert "Early postpartum haemorrhage" in pph_hits[0].section_heading
+
+    well_hits = searcher.search("submersible well pump", top_k=6)
+    assert [h.doc_id for h in well_hits] == ["custom-well-pump-notes"]
+
+    # 4. Quick Emergency Card matcher covers acronyms & lay queries without false leaks
+    modules, builtin_cards = load_binder_modules_and_cards(Path("binder"))
+    assert any(c.code == "C1" for c in _match_golden_cards(builtin_cards, "cpr"))
+    assert any(c.code == "C1" for c in _match_golden_cards(builtin_cards, "aed"))
+    assert any(c.code == "B1" for c in _match_golden_cards(builtin_cards, "ors"))
+    assert any(c.code == "H1" for c in _match_golden_cards(builtin_cards, "co detector"))
+    assert any(c.code == "E1" for c in _match_golden_cards(builtin_cards, "evacuate"))
+    assert any(c.code == "E1" for c in _match_golden_cards(builtin_cards, "wildfire"))
+    assert any(c.code == "K1" for c in _match_golden_cards(builtin_cards, "heat stroke"))
+    assert any(c.code == "M2" for c in _match_golden_cards(builtin_cards, "narcan"))
+    assert all(c.code != "O2" for c in _match_golden_cards(builtin_cards, "burns"))
+    assert all(c.code != "M3" for c in _match_golden_cards(builtin_cards, "postpartum hemorrhage"))
+
+    # 5. Markdown snippet rendering + portal non-PDF button hiding + scoped quick cards
+    rendered_md = _markdown_snippet_to_safe_html("# Main Title\n- First item\n- Second item")
+    assert "<h4>Main Title</h4>" in rendered_md
+    assert "<ul><li>First item</li><li>Second item</li></ul>" in rendered_md
+    assert "# Main Title" not in rendered_md
+
+    cfg = load_settings(
+        overrides={
+            "CORPUS_ROOT": str(sample_clinical_corpus),
+            "PUBLIC_BASE_URL": "http://stormlamp.local:8081",
+        }
+    )
+    tc = TestClient(create_app(cfg, embedder=embedder))
+
+    # Water & Food scope does not surface medical bleeding quick cards
+    wf_bleed = tc.get("/emergency/search", params={"q": "bleeding tourniquet", "scope": "water_food"})
+    assert wf_bleed.status_code == 200
+    assert "Matching Quick Cards" not in wf_bleed.text
+
+    # Uploaded Markdown guide does not render a bogus Full PDF / PDF link
+    well_search = tc.get("/emergency/search", params={"q": "submersible well pump"})
+    assert well_search.status_code == 200
+    assert "Well Pump Backup Notes" in well_search.text
+    assert "Full PDF" not in well_search.text
+    assert "# Well Pump Backup Notes" not in well_search.text
+
+    manuals_page = tc.get("/emergency/manuals")
+    assert manuals_page.status_code == 200
+    well_row_idx = manuals_page.text.index('data-doc-id="custom-well-pump-notes"')
+    well_row_end = manuals_page.text.index("</div>\n</div>", well_row_idx)
+    assert ">PDF<" not in manuals_page.text[well_row_idx:well_row_end]
+    pdf_row_idx = manuals_page.text.index('data-doc-id="msf-eonc"')
+    pdf_row_end = manuals_page.text.index("</div>\n</div>", pdf_row_idx)
+    assert ">PDF<" in manuals_page.text[pdf_row_idx:pdf_row_end]
+
+    # 6. Offline Maps catalog exposes show_ai_chat and viewer normalizes tile_url cleanly
+    cat = tc.get("/emergency/maps/catalog.json", headers={"Host": "192.168.1.50:8081"})
+    assert cat.status_code == 200
+    assert cat.json()["show_ai_chat"] is False
+    viewer = tc.get("/emergency/maps")
+    assert viewer.status_code == 200
+    assert "function resolveTileUrl(" in viewer.text
+    assert 'url: "pmtiles://" + origin + archive.tile_url' not in viewer.text
+
+    # 7. Print margins on Prep Planner + human-readable binder footers without local URLs on static
+    assert "@page { margin: 0.4in; }" in render_prep_planner_page(static_site=True)
+    binder_static = render_interactive_binder_html(modules, builtin_cards, standalone=True)
+    assert "[who-pocket-pediatrics]" not in binder_static
+    assert "WHO Pocket Book of Hospital Care for Children" in binder_static
+    assert "http://stormlamp.local:8081/maps" not in binder_static

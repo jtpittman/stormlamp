@@ -17,6 +17,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import unicodedata
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from pathlib import Path
@@ -66,7 +67,7 @@ class ParsedDocument:
 
 
 def _normalize_ws(text: str) -> str:
-    return " ".join(text.split())
+    return " ".join(unicodedata.normalize("NFKC", text).split())
 
 
 def _escape_pipe(cell: str) -> str:
@@ -105,7 +106,11 @@ def _cluster_visual_rows(spans: list[TextSpan]) -> list[list[TextSpan]]:
             if gap <= merge_thresh:
                 joiner = (
                     ""
-                    if (prev.text.endswith("-") or sp.text.startswith((",", ".", ":", ";", ")")))
+                    if (
+                        gap <= 1.2
+                        or prev.text.endswith("-")
+                        or sp.text.startswith((",", ".", ":", ";", ")"))
+                    )
                     else " "
                 )
                 merged[-1] = TextSpan(
@@ -350,12 +355,15 @@ def reconstruct_page_markdown(
             continue
         max_h = max(sp.height for sp in row)
         any_bold = any(sp.is_bold for sp in row)
-        if len(row) == 1 and len(line_text) <= 110 and (max_h >= median_h * 1.15 or any_bold):
+        if (
+            len(row) == 1
+            and len(line_text) <= 110
+            and not line_text[0].islower()
+            and not line_text.endswith(",")
+            and (max_h >= median_h * 1.15 or any_bold)
+        ):
             heading = line_text
             break
-    if not heading:
-        first_line = _normalize_ws(" ".join(sp.text for sp in rows[0]))
-        heading = first_line[:90]
 
     # Handle two-column pages (both pure prose and mixed table + prose columns) without interleaving
     if _has_two_column_gutter(rows, page_width, page_height):
@@ -455,6 +463,7 @@ def parse_pdf_poppler_xml(pdf_path: Path) -> ParsedDocument:
             bold_fonts.add(fid)
 
     parsed_pages: list[ParsedPage] = []
+    last_heading = ""
     for page_elem in root.findall("page"):
         pnum = int(page_elem.attrib.get("number", len(parsed_pages) + 1))
         pwidth = float(page_elem.attrib.get("width", "612"))
@@ -479,6 +488,16 @@ def parse_pdf_poppler_xml(pdf_path: Path) -> ParsedDocument:
             )
 
         markdown, has_table, heading = reconstruct_page_markdown(spans, pwidth, pheight)
+        if heading:
+            last_heading = heading
+        elif last_heading:
+            heading = last_heading
+        else:
+            for line in markdown.splitlines():
+                cand = line.lstrip("#").strip()
+                if cand and len(cand) <= 90 and not cand[0].islower():
+                    heading = cand
+                    break
         has_xml_image = page_elem.find("image") is not None
         has_diagram = pnum in raster_pages or has_xml_image or bool(DIAGRAM_CAPTION_RE.search(markdown))
         parsed_pages.append(
@@ -519,7 +538,7 @@ def parse_pdf_docling(pdf_path: Path) -> ParsedDocument:
     parsed_pages: list[ParsedPage] = []
 
     for pnum in page_numbers:
-        md = doc.export_to_markdown(page_no=pnum).strip()
+        md = unicodedata.normalize("NFKC", doc.export_to_markdown(page_no=pnum)).strip()
         has_table = "| ---" in md or "|---" in md
         has_diagram = pnum in raster_pages or "<!-- image -->" in md or bool(DIAGRAM_CAPTION_RE.search(md))
         first_heading = ""

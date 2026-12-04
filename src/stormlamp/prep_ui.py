@@ -807,6 +807,7 @@ _CSS = """
   }
 
   @media print {
+    @page { margin: 0.4in; }
     body { background: #ffffff; padding: 0; font-size: 10pt; color: #000000; }
     .wrap { max-width: none; padding: 0; }
     header.site-hdr, .setup-card, .mini-actions, .mode-toggle, .ref-links,

@@ -12,6 +12,7 @@ import hashlib
 import os
 import re
 import sqlite3
+import unicodedata
 import urllib.parse
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -198,7 +199,10 @@ LAY_TO_CLINICAL_SYNONYMS: tuple[tuple[re.Pattern[str], tuple[str, ...]], ...] = 
         ("water", "disinfection", "bleach", "hypochlorite", "drops", "boil", "altitude"),
     ),
     (
-        re.compile(r"\b(dehydrat\w*|diarrhea|oral\s+rehydration|homemade\s+ors)\b", re.IGNORECASE),
+        re.compile(
+            r"\b(dehydrat\w*|diarrh(?:ea|oea)|oral\s+rehydration|homemade\s+ors|ors)\b",
+            re.IGNORECASE,
+        ),
         ("rehydration", "ors", "sugar", "salt", "teaspoon", "liter", "dehydration"),
     ),
     (
@@ -239,7 +243,52 @@ LAY_TO_CLINICAL_SYNONYMS: tuple[tuple[re.Pattern[str], tuple[str, ...]], ...] = 
             r"\b(bleed\w*|hemorrhag\w*|haemorrhag\w*)\b",
             re.IGNORECASE,
         ),
-        ("hemorrhage", "haemorrhage", "bleeding", "tourniquet", "pressure", "packing"),
+        ("hemorrhage", "haemorrhage", "bleeding", "tourniquet", "packing"),
+    ),
+    (
+        re.compile(
+            r"\b(cpr|aed|cardiac\s+arrest|chest\s+compressions?|unresponsive|not\s+breathing)\b",
+            re.IGNORECASE,
+        ),
+        ("cpr", "aed", "compressions", "resuscitation", "unresponsive", "breathing"),
+    ),
+    (
+        re.compile(
+            r"\b(co\s*(?:detector|alarm|poison\w*|leak)?|carbon\s+monoxide|"
+            r"gas\s+smell|natural\s+gas|"
+            r"generator\s+.*(?:garage|inside|indoor\w*|basement|porch|shed|window|door)|"
+            r"(?:garage|inside|indoor\w*|basement).*\bgenerator)\b",
+            re.IGNORECASE,
+        ),
+        ("carbon", "monoxide", "co", "generator", "garage", "evacuate", "exhaust", "gas"),
+    ),
+    (
+        re.compile(
+            r"\b(evacuat\w*|go[- ]bag|grab[- ]and[- ]go|wildfire|bug[- ]out)\b",
+            re.IGNORECASE,
+        ),
+        ("evacuation", "evacuate", "grab", "reunion", "checklist", "wildfire"),
+    ),
+    (
+        re.compile(
+            r"\b(narcan|naloxone|opioid|fentanyl|heroin|overdose)\b",
+            re.IGNORECASE,
+        ),
+        ("naloxone", "narcan", "opioid", "overdose", "rescue", "breaths"),
+    ),
+    (
+        re.compile(
+            r"\b(heat\s*stroke|heat\s+exhaustion|overheat\w*)\b",
+            re.IGNORECASE,
+        ),
+        ("heatstroke", "cool", "cold", "water", "ice", "shade"),
+    ),
+    (
+        re.compile(
+            r"(?:\bheart\s+attack\b|\bchest\s+pain\b|(?<!heat\s)\bstroke\b|\bhypoglycemi\w*|\blow\s+blood\s+sugar\b|\bdiabetic\b)",
+            re.IGNORECASE,
+        ),
+        ("chest", "pain", "aspirin", "stroke", "fast", "seizure", "glucose", "sugar"),
     ),
     (
         re.compile(
@@ -667,17 +716,61 @@ def build_default_reranker(models_embed_root: Path, rerank_model_name: str) -> R
     return None
 
 
+_SPELLING_EQUIVALENTS: dict[str, tuple[str, ...]] = {
+    "hemorrhage": ("hemorrhage", "haemorrhage"),
+    "haemorrhage": ("haemorrhage", "hemorrhage"),
+    "hemorrhagic": ("hemorrhagic", "haemorrhagic"),
+    "haemorrhagic": ("haemorrhagic", "hemorrhagic"),
+    "labor": ("labor", "labour"),
+    "labour": ("labour", "labor"),
+    "diarrhea": ("diarrhea", "diarrhoea"),
+    "diarrhoea": ("diarrhoea", "diarrhea"),
+    "edema": ("edema", "oedema"),
+    "oedema": ("oedema", "edema"),
+    "fetus": ("fetus", "foetus"),
+    "foetus": ("foetus", "fetus"),
+    "fetal": ("fetal", "foetal"),
+    "foetal": ("foetal", "fetal"),
+    "anemia": ("anemia", "anaemia"),
+    "anaemia": ("anaemia", "anemia"),
+    "cesarean": ("cesarean", "caesarean"),
+    "caesarean": ("caesarean", "cesarean"),
+    "pediatric": ("pediatric", "paediatric"),
+    "paediatric": ("paediatric", "pediatric"),
+    "pediatrics": ("pediatrics", "paediatrics"),
+    "paediatrics": ("paediatrics", "pediatrics"),
+    "maneuver": ("maneuver", "manoeuvre"),
+    "manoeuvre": ("manoeuvre", "maneuver"),
+    "maneuvers": ("maneuvers", "manoeuvres"),
+    "manoeuvres": ("manoeuvres", "maneuvers"),
+    "esophagus": ("esophagus", "oesophagus"),
+    "oesophagus": ("oesophagus", "esophagus"),
+    "sulfate": ("sulfate", "sulphate"),
+    "sulphate": ("sulphate", "sulfate"),
+    "paracetamol": ("paracetamol", "acetaminophen"),
+    "acetaminophen": ("acetaminophen", "paracetamol"),
+    "epinephrine": ("epinephrine", "adrenaline"),
+    "adrenaline": ("adrenaline", "epinephrine"),
+}
+
+
 def expand_query_tokens(query: str) -> tuple[list[str], list[str]]:
     """Return `(core_user_tokens, clinical_expansion_tokens)` for a raw user query."""
-    raw_tokens = [t.lower() for t in TOKEN_RE.findall(query)]
+    norm_q = unicodedata.normalize("NFKC", query)
+    raw_tokens = [t.lower() for t in TOKEN_RE.findall(norm_q)]
     core = [t for t in raw_tokens if t not in STOPWORDS and len(t) >= 2]
     if not core:
         core = [t for t in raw_tokens if len(t) >= 2]
 
     expansions: list[str] = []
     seen = set(core)
+    for tok in core:
+        for alt in _SPELLING_EQUIVALENTS.get(tok, ()):
+            if alt not in seen:
+                seen.add(alt)
+                expansions.append(alt)
     for pattern, extra_terms in LAY_TO_CLINICAL_SYNONYMS:
-        if pattern.search(query):
+        if pattern.search(norm_q):
             for term in extra_terms:
                 if term not in seen:
                     seen.add(term)
@@ -686,18 +779,20 @@ def expand_query_tokens(query: str) -> tuple[list[str], list[str]]:
 
 
 def expand_query_text(query: str) -> str:
-    _, extra = expand_query_tokens(query)
+    norm_q = unicodedata.normalize("NFKC", query)
+    _, extra = expand_query_tokens(norm_q)
     if not extra:
-        return query
-    return f"{query} {' '.join(extra)}"
+        return norm_q
+    return f"{norm_q} {' '.join(extra)}"
 
 
 def build_clinical_expansion_fts5_query(query: str) -> str:
     """Return an undiluted FTS5 OR-query over matched clinical synonym terms, or empty string."""
+    norm_q = unicodedata.normalize("NFKC", query)
     matched: list[str] = []
     seen: set[str] = set()
     for pattern, extra_terms in LAY_TO_CLINICAL_SYNONYMS:
-        if pattern.search(query):
+        if pattern.search(norm_q):
             for term in extra_terms:
                 if term not in seen:
                     seen.add(term)
@@ -710,7 +805,13 @@ def build_safe_fts5_queries(query: str) -> tuple[str, str]:
     core, expansions = expand_query_tokens(query)
     if not core and not expansions:
         return "", ""
-    strict_terms = [f'"{tok}"' for tok in core[:8]]
+    strict_terms: list[str] = []
+    for tok in core[:8]:
+        alts = _SPELLING_EQUIVALENTS.get(tok)
+        if alts:
+            strict_terms.append("(" + " OR ".join(f'"{a}"' for a in alts) + ")")
+        else:
+            strict_terms.append(f'"{tok}"')
     broad_terms = [f'"{tok}"' for tok in [*core, *expansions]]
     strict_q = " AND ".join(strict_terms) if strict_terms else ""
     broad_q = " OR ".join(broad_terms)
@@ -943,10 +1044,14 @@ class HybridCorpusSearcher:
 
         with open_readonly_catalog(self._db_path) as conn:
             # 1. Lexical FTS5 BM25 stage (strict AND + broad OR + undiluted clinical-synonym OR)
-            for weight, fts_expr in (
-                (1.25, strict_fts),
-                (1.0, broad_fts),
-                (0.9, clinical_fts),
+            # chunks_fts columns: (chunk_id UNINDEXED, doc_id UNINDEXED, title, heading, content)
+            strict_matched_cids: set[str] = set()
+            for stage_idx, (weight, fts_expr) in enumerate(
+                (
+                    (1.25, strict_fts),
+                    (1.0, broad_fts),
+                    (0.9, clinical_fts),
+                )
             ):
                 if not fts_expr:
                     continue
@@ -959,18 +1064,21 @@ class HybridCorpusSearcher:
                     WHERE chunks_fts MATCH ?
                     """
                     + filter_sql
-                    + " ORDER BY bm25(chunks_fts, 4.0, 2.5, 1.0) LIMIT ?"
+                    + " ORDER BY bm25(chunks_fts, 0.0, 0.0, 4.0, 2.5, 1.0) LIMIT ?"
                 )
                 params: list[object] = [fts_expr, *filter_params, candidate_pool]
 
                 rows = conn.execute(sql, params).fetchall()
                 for rank, row in enumerate(rows):
                     cid = str(row["chunk_id"])
+                    if stage_idx == 0:
+                        strict_matched_cids.add(cid)
                     rrf_scores[cid] = rrf_scores.get(cid, 0.0) + weight * (1.0 / (rrf_k + rank + 1))
 
             # 2. Dense vector cosine stage (matched strictly by embedder model_name + dim)
             q_vec = self._embedder.encode([expand_query_text(query)])[0]
             q_norm = float(np.linalg.norm(q_vec))
+            min_sim = 0.08 if isinstance(self._embedder, HashedClinicalEmbedder) else 0.02
             if q_norm > 1e-8:
                 vec_sql = (
                     """
@@ -995,7 +1103,7 @@ class HybridCorpusSearcher:
                     top_indices = np.argsort(-sims)[:candidate_pool]
                     for rank, idx in enumerate(top_indices):
                         sim_val = float(sims[int(idx)])
-                        if sim_val <= 0.02:
+                        if sim_val <= min_sim:
                             continue
                         cid = cids[int(idx)]
                         rrf_scores[cid] = rrf_scores.get(cid, 0.0) + (1.0 / (rrf_k + rank + 1))
@@ -1097,9 +1205,37 @@ class HybridCorpusSearcher:
                     core_tokens, extra_tokens, str(r["title"]), str(r["section_heading"])
                 )
                 dom_adj = _domain_adjustment(r, ce_scale=False)
-                final_scores[cid] = rrf_scores[cid] + trust_boost + head_boost + dom_adj
+                table_boost = 0.0015 if bool(r["has_table"]) else 0.0
+                final_scores[cid] = (
+                    rrf_scores[cid] + trust_boost + head_boost + dom_adj + table_boost
+                )
 
         ordered_rows.sort(key=lambda r: -final_scores[str(r["chunk_id"])])
+
+        # Trim weak single-word fallback noise when a specific multi-word query has exact AND matches.
+        if strict_matched_cids and len(core_tokens) >= 2 and self._reranker is None:
+            top_strict_rrf = max(
+                (rrf_scores[cid] for cid in strict_matched_cids if cid in rrf_scores),
+                default=0.0,
+            )
+            query_terms = set(core_tokens) | set(extra_tokens)
+            filtered_rows: list[sqlite3.Row] = []
+            for r in ordered_rows:
+                cid = str(r["chunk_id"])
+                if cid in strict_matched_cids:
+                    filtered_rows.append(r)
+                    continue
+                if rrf_scores.get(cid, 0.0) >= top_strict_rrf * 0.55:
+                    row_toks = {
+                        t.lower()
+                        for t in TOKEN_RE.findall(
+                            f"{r['title']} {r['section_heading']} {r['content_markdown']}"
+                        )
+                    }
+                    if sum(1 for t in query_terms if t in row_toks) >= 2:
+                        filtered_rows.append(r)
+            if filtered_rows:
+                ordered_rows = filtered_rows
 
         # 4. Deduplicate identical (doc_id, page_start) chunks and apply soft per-doc diversity
         # on broad cross-manual queries so one 500-page manual doesn't crowd out other sources.

@@ -108,6 +108,8 @@
     }
     .maplibregl-popup-close-button { color: #e2e8f0 !important; font-size: 1.1rem; }
     @media (max-width: 760px) {
+      .nav-divider { display: none; }
+      #statusbar { bottom: 2.35rem; font-size: 0.72rem; }
       aside#sidebar {
         position: absolute; top: 0; bottom: 0; left: 0; width: 300px;
       }
@@ -217,6 +219,19 @@
     return { km, miles: km * 0.621371, brng, card };
   }
 
+  function resolveTileUrl(rawUrl) {
+    const origin = window.location.origin;
+    try {
+      const parsed = new URL(String(rawUrl || ""), origin);
+      if (parsed.pathname.startsWith("/emergency/maps/")) {
+        return origin + parsed.pathname + parsed.search;
+      }
+      return parsed.href;
+    } catch (_err) {
+      return origin + "/" + String(rawUrl || "").replace(/^\/+/, "");
+    }
+  }
+
   function buildStyle(archive, themeName) {
     const origin = window.location.origin;
     const bg = themeName === "dark" ? "#0b1120" : "#f8fafc";
@@ -237,7 +252,7 @@
       sources: {
         protomaps: {
           type: "vector",
-          url: "pmtiles://" + origin + archive.tile_url,
+          url: "pmtiles://" + resolveTileUrl(archive.tile_url),
           attribution: "Offline OpenStreetMap &bull; Protomaps"
         }
       },
@@ -307,6 +322,9 @@
         "<strong>Bearing (A &rarr; B):</strong> " + r.brng.toFixed(1) + "&deg; " + r.card + "<br>" +
         "<strong>Est. street route:</strong> ~" + roadMi.toFixed(1) + " mi &bull; " +
         "Walk ~" + walkMin + " min &bull; Bike ~" + bikeMin + " min";
+      document.getElementById("statusbar").textContent =
+        r.miles.toFixed(2) + " mi (" + r.km.toFixed(2) + " km) · " +
+        r.brng.toFixed(0) + "° " + r.card + " · Walk ~" + walkMin + "m";
     }
     map.getSource("ruler-src").setData({ type: "FeatureCollection", features: feats });
   }
@@ -484,8 +502,15 @@
   }
 
   async function init() {
+    if (window.innerWidth <= 760) {
+      document.getElementById("sidebar").classList.add("collapsed");
+    }
     const resp = await fetch("/emergency/maps/catalog.json");
     const data = await resp.json();
+    const aiNav = document.getElementById("nav-ai-chat");
+    if (aiNav && data.show_ai_chat === false) {
+      aiNav.style.display = "none";
+    }
     archives = data.available_pmtiles || [];
     landmarks = data.landmarks || [];
     if (data.categories && typeof data.categories === "object") {
@@ -532,6 +557,9 @@
 
     map.addControl(new maplibregl.NavigationControl(), "top-right");
     map.addControl(new maplibregl.ScaleControl({ maxWidth: 140, unit: "imperial" }), "bottom-right");
+
+    renderMarkersAndList();
+    updateStatus();
 
     map.on("load", () => {
       attachMeasureLayer();
@@ -592,6 +620,12 @@
       ev.currentTarget.classList.toggle("active", measureMode);
       document.getElementById("measure-box").classList.toggle("visible", measureMode);
       map.getCanvas().style.cursor = measureMode ? "crosshair" : "";
+      if (measureMode && measurePts.length < 2) {
+        document.getElementById("statusbar").textContent =
+          "Measure active: tap 2 points on the map";
+      } else if (!measureMode) {
+        updateStatus();
+      }
     });
 
     document.getElementById("btn-clear-measure").addEventListener("click", () => {
