@@ -4518,8 +4518,10 @@ def create_app(
             raise HTTPException(status_code=404, detail=f"Document {doc_id!r} not found")
         total_pages = max(1, int(str(doc_meta["page_count"])))
         target = min(max(1, page), total_pages)
+        # Past the end: open the last page and say so, rather than doing nothing.
+        asked_suffix = f"?asked={page}" if page > total_pages else ""
         return RedirectResponse(
-            url=f"/emergency/reader/{urllib.parse.quote(doc_id)}/{target}",
+            url=f"/emergency/reader/{urllib.parse.quote(doc_id)}/{target}{asked_suffix}",
             status_code=303,
         )
 
@@ -4528,7 +4530,12 @@ def create_app(
         response_class=HTMLResponse,
         include_in_schema=False,
     )
-    def emergency_page_reader(request: Request, doc_id: str, page_num: int) -> HTMLResponse:
+    def emergency_page_reader(
+        request: Request,
+        doc_id: str,
+        page_num: int,
+        asked: int | None = Query(default=None, ge=1, le=10000),
+    ) -> HTMLResponse:
         if not re.fullmatch(r"[A-Za-z0-9._-]{1,128}", doc_id) or page_num < 1 or page_num > 10000:
             raise HTTPException(status_code=400, detail="Invalid document ID or page number")
         pages = searcher.read_pages(doc_id, page_num, page_num)
@@ -4570,11 +4577,19 @@ def create_app(
         jump_form = (
             f'<form class="page-jump" action="/emergency/reader/{q_doc}" method="get">'
             '<label for="jump-page">Go to</label>'
-            f'<input id="jump-page" name="page" type="number" min="1" max="{total_pages}" '
+            # No max attribute: a number past the end reaches the server, which opens the last
+            # page and explains, instead of the browser refusing the form with no visible reason.
+            '<input id="jump-page" name="page" type="number" min="1" '
             f'value="{page_num}" aria-label="Jump to page number">'
             '<button type="submit" class="btn jump-btn">Go</button>'
             "</form>"
             if total_pages > 1
+            else ""
+        )
+        jump_note = (
+            f'<p class="jump-note" id="jump-note" role="status">Page {asked} does not exist. '
+            f"This manual has {total_pages} pages, so this is the last one.</p>"
+            if asked is not None and asked > total_pages and page_num == total_pages
             else ""
         )
         scan_html = (
@@ -4657,6 +4672,15 @@ def create_app(
     border-color: var(--accent);
   }}
   .jump-btn {{ padding: 0.35rem 0.6rem; }}
+  .jump-note {{
+    margin: 0.6rem 0 0;
+    padding: 0.45rem 0.65rem;
+    border-left: 4px solid var(--accent);
+    background: var(--subtle);
+    font-size: 0.88rem;
+    font-weight: 600;
+    color: var(--ink);
+  }}
   .doc-search {{
     display: flex;
     gap: 0.45rem;
@@ -4744,6 +4768,7 @@ def create_app(
         {pdf_btn}
       </div>
     </div>
+    {jump_note}
     <form class="doc-search" action="/emergency/search" method="get">
       <input type="hidden" name="doc" value="{html.escape(doc_id, quote=True)}">
       <input type="search" name="q" placeholder="Search inside this manual..."

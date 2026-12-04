@@ -200,7 +200,18 @@ def test_search_scopes_reader_jump_manuals_filter_and_favicon(sample_clinical_co
 
     clamped = tc.get("/emergency/reader/msf-eonc", params={"page": 999}, follow_redirects=False)
     assert clamped.status_code == 303
-    assert clamped.headers["location"] == "/emergency/reader/msf-eonc/2"
+    assert clamped.headers["location"] == "/emergency/reader/msf-eonc/2?asked=999"
+
+    # Past the end the reader opens the last page and says why; a normal jump shows no note.
+    landed = tc.get("/emergency/reader/msf-eonc", params={"page": 999})
+    assert landed.status_code == 200
+    assert 'id="jump-note"' in landed.text
+    assert "Page 999 does not exist. This manual has 2 pages, so this is the last one." in landed.text
+    assert 'id="jump-note"' not in tc.get("/emergency/reader/msf-eonc", params={"page": 2}).text
+    assert 'id="jump-note"' not in tc.get("/emergency/reader/msf-eonc/1?asked=999").text
+    # The form no longer carries a max, so the browser cannot block the jump silently.
+    assert 'name="page" type="number" min="1" value="2"' in landed.text
+    assert "max=" not in landed.text.split('id="jump-page"', 1)[1].split(">", 1)[0]
 
     reader = tc.get("/emergency/reader/msf-eonc/1")
     assert reader.status_code == 200
