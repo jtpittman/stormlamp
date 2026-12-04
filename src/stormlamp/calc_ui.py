@@ -479,8 +479,18 @@ _CSS = (
     color: var(--muted);
     text-align: center;
   }
+  /* Phones: the jump links stay in view as one row that scrolls sideways. Wrapped onto
+     three rows they would cover too much of the screen, which is why this bar used to be
+     unpinned here, leaving a very long page with no way back to the section list. */
   @media (max-width: 640px) {
-    .jump-bar { position: static; }
+    .jump-bar {
+      top: 0;
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      border-radius: 0 0 var(--radius) var(--radius);
+    }
+    .jump-link { flex: 0 0 auto; white-space: nowrap; }
+    section.calc-card { scroll-margin-top: 3.6rem; }
   }
   @media (max-width: 560px) {
     section.calc-card { padding: 0.8rem 0.85rem; }
@@ -2238,6 +2248,11 @@ _UI_JS = """(function () {
       var target = (links[i].getAttribute("href") || "").replace(/^#/, "");
       if (hash && target === hash) {
         links[i].classList.add("active");
+        // Keep the current section's link visible when the bar is one scrolling row.
+        var bar = links[i].parentNode;
+        if (bar && bar.scrollWidth > bar.clientWidth) {
+          bar.scrollLeft = Math.max(0, links[i].offsetLeft - 12);
+        }
       } else {
         links[i].classList.remove("active");
       }

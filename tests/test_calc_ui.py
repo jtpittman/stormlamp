@@ -64,7 +64,13 @@ def test_render_html_structure_and_zero_cdn() -> None:
     assert "font-size: 16px" in page
     assert "@media print" in page
     assert "@media (max-width: 640px)" in page
-    assert ".jump-bar { position: static; }" in page
+    # The jump bar stays pinned on phones, as one sideways-scrolling row.
+    assert ".jump-bar { position: static; }" not in page
+    phone_css = page.split("no way back to the section list. */")[1]
+    phone_css = phone_css.split("@media (max-width: 560px)")[0]
+    assert phone_css.lstrip().startswith("@media (max-width: 640px) {")
+    assert "flex-wrap: nowrap;" in phone_css and "overflow-x: auto;" in phone_css
+    assert ".jump-link { flex: 0 0 auto; white-space: nowrap; }" in phone_css
     assert "LIFE-SAFETY VERIFICATION REQUIRED" in page
 
     # No-script fallback inside <main>
