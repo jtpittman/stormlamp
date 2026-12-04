@@ -158,3 +158,16 @@ def test_prep_ui_notes_follow_the_unit_switch() -> None:
     assert "above 5,000 ft)" not in page
     assert '"Two 5-gal buckets' not in page
     assert "long, 55-gal food-grade" not in page
+
+
+def test_prep_ui_ai_handoff_reads_as_plain_language() -> None:
+    for page in (render_prep_planner_page(), render_prep_planner_page(static_site=True)):
+        assert '<button type="button" class="btn" id="btn-prompt">Copy for AI Assistant</button>' in page
+        assert "Copy Prompt for Chat" not in page
+        # The hint under the buttons names the button it explains.
+        assert "“Copy for AI Assistant” copies a ready-made request" in page
+        # Copied text: correct article and no internal mode identifiers.
+        assert '" in a " + p.dwelling' not in page
+        assert 'p.dwelling === "apartment" ? "an apartment" : "a house"' in page
+        assert '"mode: " + p.mode' not in page
+        assert " food, mode: " not in page

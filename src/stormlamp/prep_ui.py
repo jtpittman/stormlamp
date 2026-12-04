@@ -1758,12 +1758,16 @@ _SCRIPT = r"""
     const hhLine =
       p.adults + " adult(s), " + p.children + " child(ren), " + p.infants + " infant(s), " +
       p.dogs + " dog(s), " + p.cats + " cat(s)";
+    const home = p.dwelling === "apartment" ? "an apartment" : "a house";
+    const foodPlan = p.mode === "mix" && p.stapleDays > 0
+      ? p.noCookDays + " days no-cook + " + p.stapleDays + " days cooked staples"
+      : "all no-cook";
     return [
       "Help me customize this " + p.d + "-day household supply plan for my family.",
-      "Household: " + hhLine + " in a " + p.dwelling + ".",
+      "Household: " + hhLine + ", living in " + home + ".",
       "Baselines: " + fmtVol(p.totalGal, 0) + " water (~" + fmtWt(p.totalWaterLb, 0) + "), " +
         fmtNum(p.dailyKcal, 0) + " kcal/day (~" + fmtWt(p.totalFoodLb, 0) +
-        " food, mode: " + p.mode + ").",
+        " food, " + foodPlan + ").",
       "Setup: " + document.getElementById("setup-summary-tags").textContent + ".",
       "Please suggest a practical Costco/grocery shopping list matching these totals " +
         "(accounting for our preferences/allergies below) and flag what to prioritize first:"
@@ -1963,7 +1967,7 @@ _SCRIPT = r"""
     copyStr(buildPlainText(), "Checklist copied.");
   });
   document.getElementById("btn-prompt").addEventListener("click", function () {
-    copyStr(buildChatPrompt(), "Chat prompt copied.");
+    copyStr(buildChatPrompt(), "Copied. Paste it into an AI assistant.");
   });
   document.getElementById("btn-reset").addEventListener("click", function () {
     state.checked = {};
@@ -2133,12 +2137,13 @@ def render_prep_planner_page(
         )
     )
     default_prompt_hint = (
-        "Copy a prompt to paste into any AI chat (ChatGPT, Claude, local LLM, etc.) "
-        "to tailor this list for dietary preferences, allergies, budget, or specific stores. "
-        "Stays on your device until pasted."
-        if static_site
-        else "Paste the chat prompt into AI chat to tailor this list for dietary preferences, "
+        "“Copy for AI Assistant” copies a ready-made request you can paste into any AI "
+        "chat (ChatGPT, Claude, a local model) to tailor this list for dietary preferences, "
         "allergies, budget, or specific stores. Stays on your device until pasted."
+        if static_site
+        else "“Copy for AI Assistant” copies a ready-made request you can paste into AI "
+        "Chat to tailor this list for dietary preferences, allergies, budget, or specific "
+        "stores. Stays on your device until pasted."
     )
     resolved_export_hint = export_hint if export_hint is not None else default_prompt_hint
     specs_json = json.dumps(get_prep_buying_specs_payload(), separators=(",", ":")).replace(
@@ -2433,7 +2438,7 @@ def render_prep_planner_page(
       <div class="export-btns">
         <button type="button" class="btn primary" id="btn-print">Print Checklist</button>
         <button type="button" class="btn" id="btn-copy">Copy Plain-Text Checklist</button>
-        <button type="button" class="btn" id="btn-prompt">Copy Prompt for Chat</button>
+        <button type="button" class="btn" id="btn-prompt">Copy for AI Assistant</button>
       </div>
       <p class="export-hint">
         {html.escape(resolved_export_hint)}

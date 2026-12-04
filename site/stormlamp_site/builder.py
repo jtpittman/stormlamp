@@ -182,7 +182,10 @@ def _write_offline_zip_bundle(repo_root: Path, zip_path: Path) -> None:
     prep_raw = render_prep_planner_page(
         nav_html=render_offline_nav_links(active="prep"),
         reference_bars=offline_prep_refs,
-        export_hint="Works 100% offline. Copy or print your checklist anytime.",
+        export_hint=(
+            "Works 100% offline. Copy or print your checklist anytime. “Copy for AI "
+            "Assistant” copies a ready-made request you can paste into an AI chat later."
+        ),
     )
     prep_html, _ = inject_csp_and_security_meta(
         prep_raw,
@@ -338,8 +341,9 @@ def build_public_site(
         extra_css=PUBLIC_PREP_EXTRA_CSS,
         extra_body_end_html=render_public_prep_body_end_html(prep_resolved, base_path=norm_base),
         export_hint=(
-            "Paste the chat prompt into Stormlamp or any AI assistant to tailor this list for "
-            "dietary preferences, allergies, budget, or specific stores. Stays on your device until pasted."
+            "“Copy for AI Assistant” copies a ready-made request you can paste into "
+            "Stormlamp or any AI assistant to tailor this list for dietary preferences, "
+            "allergies, budget, or specific stores. Stays on your device until pasted."
         ),
     )
     prep_html, prep_csp = inject_csp_and_security_meta(
