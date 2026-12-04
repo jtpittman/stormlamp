@@ -1721,13 +1721,36 @@ _UI_JS = """(function () {
       ? "Conservative cold-water margin; EPA baseline is 30 min"
       : "EPA standard minimum contact wait";
 
+    // Lead with the measure a person can actually use: nobody counts 62 drops at 2am.
+    // Up to LEAD_WITH_DROPS_MAX drops the dropper leads; past it the kitchen spoon does.
+    var LEAD_WITH_DROPS_MAX = 20;
+    var dropsText = res.drops + (res.drops === 1 ? " drop" : " drops");
+    var doubledFor = cloudyRaw && coldRaw
+      ? "cloudy, very cold"
+      : (cloudyRaw ? "cloudy" : "very cold");
+    var dropsSub = res.multiplier > 1
+      ? res.clearDrops + " for clear water, doubled because the water is " + doubledFor
+      : "1 drop = 0.05 mL (standard dropper)";
+    var forWater = "For " + volRaw + " " + unitRaw +
+      (unitRaw === "L" ? "" : " (" + fmt(res.liters, 2) + " L)") + " of water";
+    var spoonLeads = res.drops > LEAD_WITH_DROPS_MAX && !!res.tspFraction;
+
+    var leadTile = spoonLeads
+      ? statTile("Add This Much Bleach", res.tspFraction.replace("~", "About "),
+          forWater + ". Rounded up to a kitchen measuring spoon.", "ok")
+      : statTile("Add This Much Bleach", dropsText,
+          forWater + (res.multiplier > 1 ? ". " + dropsSub + "." : "."), "ok");
+    var otherMeasure = spoonLeads
+      ? statTile("Same Dose in Drops", dropsText, dropsSub)
+      : statTile("Same Dose in Teaspoons", tspText, tspSub);
+
     var grid = el("div", { "class": "stat-grid" }, [
-      statTile("Bleach Dose (Drops)", res.drops + (res.drops === 1 ? " drop" : " drops"),
-        "Clear: " + res.clearDrops + " x " + res.multiplier + " (" +
-          fmt(res.liters, 2) + " L)", "ok"),
-      statTile("Bleach Dose (mL)", fmt(res.ml, 2) + " mL",
-        "1 drop = 0.05 mL (standard dropper)"),
-      statTile("Teaspoons", tspText, tspSub),
+      leadTile,
+      statTile("Same Dose in mL", fmt(res.ml, 2) + " mL",
+        spoonLeads
+          ? "Exact amount, if you have a syringe or mL measure"
+          : "1 drop = 0.05 mL (standard dropper)"),
+      otherMeasure,
       statTile("Nominal Applied Cl2 Dose", fmt(res.estPpm, 1) + " ppm",
         "Before water chlorine demand; not a measured residual"),
       statTile("Contact Wait Time", res.waitMinutes + " min", waitSub)

@@ -1069,3 +1069,17 @@ def test_python_and_js_calculator_parity() -> None:
         assert f'id="{frag}"' in page, f"{calc_name} calc_url #{frag} missing in /emergency/calc"
 
 
+
+
+def test_water_result_leads_with_the_usable_measure() -> None:
+    page = render_calculators_page()
+
+    # Past 20 drops the kitchen-spoon measure leads; the drop count becomes a cross-check.
+    assert "var LEAD_WITH_DROPS_MAX = 20;" in page
+    assert "var spoonLeads = res.drops > LEAD_WITH_DROPS_MAX && !!res.tspFraction;" in page
+    assert '"Add This Much Bleach"' in page
+    assert '"Same Dose in Drops"' in page
+    assert '"Same Dose in Teaspoons"' in page
+    # The old subline read "Clear: 31 x 2 (18.93 L)".
+    assert '"Clear: "' not in page
+    assert '" for clear water, doubled because the water is "' in page
