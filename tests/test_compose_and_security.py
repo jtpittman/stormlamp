@@ -393,6 +393,10 @@ def test_edge_proxy_serves_plain_http_only_with_chat_on_its_own_port() -> None:
     ]
     # The tool server is told the published chat port, so :8081 library pages can link to it.
     assert raw["services"]["tool-server"]["environment"]["CHAT_HTTP_PORT"] == "${CHAT_HTTP_PORT:-8084}"
+    # Web microphone features cannot work over plain HTTP; phone keyboards dictate instead.
+    webui_env = raw["services"]["open-webui"]["environment"]
+    assert webui_env["USER_PERMISSIONS_CHAT_STT"] == "false"
+    assert webui_env["USER_PERMISSIONS_CHAT_CALL"] == "false"
     caddy = (root / "caddy" / "Caddyfile").read_text(encoding="utf-8")
     assert "\tauto_https off\n" in caddy
     assert "tls " not in caddy and "https://" not in caddy and "8443" not in caddy
@@ -643,6 +647,8 @@ def test_live_five_service_compose_boot_and_grounded_sse(sample_clinical_corpus:
         inner_py = (
             "import json, os, urllib.error, urllib.request\n"
             "assert os.environ.get('ENABLE_PERSISTENT_CONFIG') == 'false'\n"
+            "assert os.environ.get('USER_PERMISSIONS_CHAT_STT') == 'false'\n"
+            "assert os.environ.get('USER_PERMISSIONS_CHAT_CALL') == 'false'\n"
             "p1_env = open('/proc/1/environ', 'rb').read().decode('utf-8', 'ignore')\n"
             "assert 'RAG_EMBEDDING_MODEL=sentence-transformers/all-MiniLM-L6-v2' in p1_env, p1_env\n"
             "tok = os.environ['OPENAI_API_KEY']\n"

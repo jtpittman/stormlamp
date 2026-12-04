@@ -254,6 +254,11 @@ services:
       RAG_EMBEDDING_MODEL: "${OPEN_WEBUI_RAG_EMBEDDING_MODEL:-}"
       RAG_RERANKING_MODEL: "${OPEN_WEBUI_RAG_RERANKING_MODEL:-}"
       ENABLE_COMMUNITY_SHARING: "false"
+      # Microphone features cannot work over plain HTTP, and phone keyboards already offer
+      # dictation into any text box. Hide voice input and voice calls for household accounts
+      # (the first, admin account still sees them).
+      USER_PERMISSIONS_CHAT_STT: "false"
+      USER_PERMISSIONS_CHAT_CALL: "false"
       ENABLE_VERSION_UPDATE_CHECK: "false"
       ENABLE_EVALUATION_ARENA_MODELS: "false"
       SCARF_NO_ANALYTICS: "true"
