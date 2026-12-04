@@ -1876,9 +1876,13 @@ _UI_JS = """(function () {
 
     var floorSingle = res.singleDoseCapApplied;
     var singleVariant = res.exceedsMaxDaily ? "danger" : "ok";
+    // Echo the weight in the unit it was typed in first, so a wrong unit is easy to spot.
+    var typedInLb = byId("dose-weight-unit").value === "lb";
+    var weightKgText = fmt(res.weightKg, 2) + " kg";
+    var weightLbText = fmt(C.kgToLb(res.weightKg), 1) + " lb";
     var tiles = [
-      statTile("Patient Weight", fmt(res.weightKg, 2) + " kg",
-        fmt(C.kgToLb(res.weightKg), 1) + " lb",
+      statTile("Patient Weight", typedInLb ? weightLbText : weightKgText,
+        "= " + (typedInLb ? weightKgText : weightLbText),
         res.weightOutOfRange ? "danger" : ""),
       statTile("Single Dose (mg)", formatDoseMg(res.singleMg, floorSingle),
         res.singleDoseCapApplied
@@ -2670,10 +2674,12 @@ def render_calculators_page(
         <label for="dose-weight">Patient Weight</label>
         <div class="input-row">
           <input id="dose-weight" type="number" min="0.1" step="any"
-            placeholder="e.g. 15" inputmode="decimal">
+            placeholder="e.g. 31" inputmode="decimal">
+          <!-- Pounds first, like the gallons and feet defaults elsewhere on this page: a
+               bathroom-scale number typed into a kg box more than doubles the dose. -->
           <select id="dose-weight-unit" aria-label="Patient weight unit">
-            <option value="kg" selected>kg</option>
-            <option value="lb">lb</option>
+            <option value="lb" selected>lb</option>
+            <option value="kg">kg</option>
           </select>
         </div>
       </div>

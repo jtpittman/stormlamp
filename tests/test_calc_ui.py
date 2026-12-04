@@ -1109,3 +1109,14 @@ def test_dosing_says_where_the_mg_per_kg_number_comes_from() -> None:
     # The empty state used to say only "from your manual page", which the public site lacks.
     assert "verified mg/kg dose from your manual page" not in page
     assert "ask a pharmacist, clinician or poison control" in page
+
+
+def test_dose_weight_defaults_to_pounds_and_echoes_the_typed_unit() -> None:
+    page = render_calculators_page()
+
+    unit_select = page.split('<select id="dose-weight-unit"')[1].split("</select>")[0]
+    assert '<option value="lb" selected>lb</option>' in unit_select
+    assert '<option value="kg">kg</option>' in unit_select
+    assert "selected" not in unit_select.split('value="kg"')[1]
+    assert 'var typedInLb = byId("dose-weight-unit").value === "lb";' in page
+    assert 'statTile("Patient Weight", typedInLb ? weightLbText : weightKgText,' in page
