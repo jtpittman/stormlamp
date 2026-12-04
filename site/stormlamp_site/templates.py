@@ -270,11 +270,31 @@ _LANDING_CSS = (
     color: var(--muted);
     max-width: 68ch;
   }
-  .hero-actions {
+  .hero-actions, .path-actions {
     display: flex;
     flex-wrap: wrap;
     gap: 0.5rem;
     align-items: center;
+  }
+  /* The two ways to use Stormlamp, side by side at the top of the page. */
+  .path-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.75rem;
+  }
+  .path-box {
+    background: var(--subtle);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 0.8rem 0.9rem;
+  }
+  .path-box h3 { margin: 0 0 0.25rem; font-size: 1rem; color: var(--ink); }
+  .path-box p { margin: 0 0 0.7rem; font-size: 0.87rem; color: var(--muted); }
+  .sec-title {
+    margin: 1.3rem 0.1rem 0.55rem;
+    font-size: 1.08rem;
+    color: var(--ink);
+    scroll-margin-top: 0.75rem;
   }
   .tool-grid {
     display: grid;
@@ -368,7 +388,7 @@ _LANDING_CSS = (
   }
   .site-ftr a:hover { text-decoration: underline; }
   @media (max-width: 720px) {
-    .tool-grid { grid-template-columns: 1fr; }
+    .tool-grid, .path-grid { grid-template-columns: 1fr; }
     .ladder { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .hero-title { font-size: 1.24rem; }
   }
@@ -408,34 +428,50 @@ def render_landing_page(*, base_path: str = "/") -> str:
   {hdr}
 
   <main>
-  <section class="hero-panel" aria-label="Start with printable cards">
+  <section class="hero-panel" aria-label="Two ways to use Stormlamp">
     <p class="hero-kicker">Paper first: it works with no power</p>
     <h2 class="hero-title">Print your emergency cards before the power goes out.</h2>
     <p class="hero-lead">
-      Stormlamp's public tools run in your browser with no accounts and no tracking, and work
-      offline once downloaded.
-      Start with printable cards that need no power, plan household supplies, verify emergency math, or
-      self-host the full medical &amp; maps library.
+      There are two ways to use Stormlamp: free tools that run in this browser right now, or an
+      offline library you set up on a computer at home.
     </p>
-    <div class="hero-actions">
-      <a class="btn primary" href="{html.escape(b + "binder/", quote=True)}">
-        Print Cards &rarr;
-      </a>
-      <a class="btn" href="{html.escape(b + "prep/", quote=True)}">
-        Household Supply Planner
-      </a>
-      <a class="btn" href="{html.escape(b + "calc/", quote=True)}">
-        Emergency Calculators
-      </a>
-      <a class="btn" href="{html.escape(b + "gear/", quote=True)}">
-        Hardware &amp; Gear Guide
-      </a>
-      <a class="btn" href="{html.escape(b + "stormlamp-offline.zip", quote=True)}" download>
-        Download offline copy (.zip)
-      </a>
+    <div class="path-grid">
+      <div class="path-box">
+        <h3>Use it now, in this browser</h3>
+        <p>
+          Nothing to install. These tools are free, have no accounts and no tracking, and work
+          offline once downloaded.
+        </p>
+        <div class="hero-actions">
+          <a class="btn primary" href="{html.escape(b + "binder/", quote=True)}">
+            Print Cards &rarr;
+          </a>
+          <a class="btn" href="{html.escape(b + "prep/", quote=True)}">
+            Supply Planner
+          </a>
+          <a class="btn" href="{html.escape(b + "calc/", quote=True)}">
+            Calculators
+          </a>
+          <a class="btn" href="{html.escape(b + "stormlamp-offline.zip", quote=True)}" download>
+            Download offline copy (.zip)
+          </a>
+        </div>
+      </div>
+      <div class="path-box">
+        <h3>Set up your own offline library</h3>
+        <p>
+          Medical manuals, maps and an encyclopedia on a spare laptop, mini-PC or Raspberry Pi.
+          Any phone on your home Wi-Fi can open it when the internet is down. Takes some setup.
+        </p>
+        <div class="path-actions">
+          <a class="btn" href="#self-host">How to set it up</a>
+          <a class="btn" href="{html.escape(b + "gear/", quote=True)}">What hardware you need</a>
+        </div>
+      </div>
     </div>
   </section>
 
+  <h2 class="sec-title" id="browser-tools">Free tools in your browser</h2>
   <section class="tool-grid" aria-label="Public Stormlamp tools">
     <article class="tool-card featured">
       <div class="tool-card-top">
@@ -487,12 +523,12 @@ def render_landing_page(*, base_path: str = "/") -> str:
     <article class="tool-card">
       <div class="tool-card-top">
         <h2>4. Hardware &amp; Gear Guide</h2>
-        <span class="pill-tag">Watts-First Specs</span>
+        <span class="pill-tag">Buying Guide</span>
       </div>
       <p>
-        Start with hardware you already own. Idle and load watt numbers separating your always-on
-        Library Host from optional local AI servers (Pi 5 / N100 &rarr; Mac Mini &rarr; DGX Spark),
-        LiFePO4 UPS/solar sizing, and durable prep gear.
+        Start with hardware you already own. What to run the offline library on, from a Raspberry
+        Pi to a spare laptop, how much power each option draws, battery and solar sizing, and
+        durable prep gear.
       </p>
       <div class="tool-card-actions">
         <a class="btn" href="{html.escape(b + "gear/", quote=True)}">Read Hardware Guide</a>
@@ -500,43 +536,49 @@ def render_landing_page(*, base_path: str = "/") -> str:
     </article>
   </section>
 
-  <section class="panel" aria-label="Graceful degradation architecture">
-    <h2 style="margin:0 0 0.25rem; font-size:1.05rem;">Built to keep working as infrastructure fails</h2>
+  <h2 class="sec-title" id="self-host">Your own offline library</h2>
+
+  <section class="panel" aria-label="What still works as things fail">
+    <h2 style="margin:0 0 0.25rem; font-size:1.05rem;">It keeps working as things fail</h2>
     <p style="margin:0; font-size:0.86rem; color:var(--muted);">
-      Self-hosted Stormlamp degrades gracefully from cloud or local AI down to a 73 MiB RAM
-      offline library, offline vector maps, Kiwix encyclopedias, and printed cards.
+      A Stormlamp library you run at home steps down from an online AI, to an AI on your own
+      computer, to a plain offline library, to paper.
     </p>
     <div class="ladder">
       <div class="ladder-step">
-        <strong>1. Cloud / Hybrid AI</strong>
-        <span>Grounded answers while internet works; fails over in &le;2.5 s when WAN drops.</span>
+        <strong>1. Internet working</strong>
+        <span>An online AI answers from your manuals and shows its sources. If the internet
+          drops, Stormlamp switches over within a few seconds.</span>
       </div>
       <div class="ladder-step">
-        <strong>2. Local /v1 LLM</strong>
-        <span>Ollama, LM Studio, or llama.cpp with deterministic 200-DPI source-page drawers.</span>
+        <strong>2. Internet down</strong>
+        <span>Optional: an AI running on your own computer (Ollama, LM Studio or llama.cpp)
+          answers with the source page beside it.</span>
       </div>
       <div class="ladder-step">
-        <strong>3. Offline Library</strong>
-        <span>Plain HTTP :8081 PDFs, 200-DPI scans, maps, and Kiwix (~73 MiB RAM, no LLM).</span>
+        <strong>3. No AI at all</strong>
+        <span>The library still works: manuals, page scans, maps and the encyclopedia, on a
+          computer as small as a Raspberry Pi.</span>
       </div>
       <div class="ladder-step">
-        <strong>4. Paper Cards</strong>
-        <span>High-contrast printable cards posted at shutoffs, fridge, and first-aid kits.</span>
+        <strong>4. No power</strong>
+        <span>Printed cards posted at your shutoffs, fridge and first-aid kits.</span>
       </div>
     </div>
   </section>
 
-  <section class="panel" aria-label="Self-host Stormlamp">
+  <section class="panel" aria-label="Set up your own offline library">
     <div class="hdr-top">
       <div style="flex:1; min-width:240px;">
-        <h2 style="margin:0; font-size:1.02rem;">Self-Host the Full Offline Library (Docker)</h2>
+        <h2 style="margin:0; font-size:1.02rem;">Set it up (needs Docker and a terminal)</h2>
         <p style="margin:0.2rem 0 0; font-size:0.85rem; color:var(--muted);">
-          Run 20+ verified medical/survival PDFs, WikiMed &amp; iFixit ZIMs, and offline vector
-          maps on any Pi 5, mini-PC, Mac, or old laptop.
+          More than 20 medical and survival manuals, a medical encyclopedia, repair guides and
+          offline maps, on a Raspberry Pi 5, mini-PC, Mac or old laptop. Phones and laptops on
+          your home network then open it in a browser.
         </p>
       </div>
       <a class="btn" href="{html.escape(GITHUB_REPO_URL, quote=True)}"
-        target="_blank" rel="noopener">View on GitHub</a>
+        target="_blank" rel="noopener">Full instructions on GitHub</a>
     </div>
     <pre class="code-block">git clone https://github.com/jtpittman/stormlamp.git &amp;&amp; cd stormlamp
 ./stormlamp fetch --preset starter --trust-first-use

@@ -681,3 +681,23 @@ def test_public_site_calls_the_cards_one_thing_and_never_zero_watt(tmp_path: Pat
         )
     }
     assert labels == {"Print Cards"}
+
+
+def test_landing_names_both_ways_to_use_stormlamp_up_top_in_plain_words(tmp_path: Path) -> None:
+    landing = _build_site_pages(tmp_path)["index.html"]
+    flat = " ".join(landing.split())
+    hero = flat[flat.index('<section class="hero-panel"') : flat.index("</section>")]
+    # The first thing on the page says there are two ways, then offers each as its own box.
+    assert "There are two ways to use Stormlamp:" in hero
+    assert hero.index("<h3>Use it now, in this browser</h3>") < hero.index(
+        "<h3>Set up your own offline library</h3>"
+    )
+    assert '<a class="btn" href="#self-host">How to set it up</a>' in hero
+    assert 'id="self-host"' in flat and 'id="browser-tools"' in flat
+    # The rest of the page keeps the same two halves, in that order.
+    assert flat.index('id="browser-tools"') < flat.index('class="tool-grid"') < flat.index('id="self-host"')
+    assert flat.index('id="self-host"') < flat.index('class="ladder"') < flat.index('class="code-block"')
+    # No setup jargon in the copy a first-time visitor reads.
+    body = re.sub(r"<pre\b.*?</pre>", "", flat[flat.index("<main>") : flat.index("</main>")])
+    for word in ("/v1", ":8081", "MiB", "ZIM", "WAN", "LLM", "Kiwix", "Library Host", "DGX"):
+        assert word not in body, word
