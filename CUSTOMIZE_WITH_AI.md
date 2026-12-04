@@ -18,7 +18,7 @@ What makes an outage appliance genuinely indispensable in a real emergency is th
 
 You do **not** need an AI agent to customize Stormlamp:
 
-1. **Printable 0-Watt Prep Cards (`/emergency/binder`):** Click one or more household presets to add their cards (`Family w/ Infant & Kids`, `Expecting / Birth`, `Apartment / High-Rise`, `Rural / Off-Grid Power`, `Household w/ Pets`; `Reset to Default Core` starts over), toggle individual modules or cards, pre-fill your address/shutoffs/hospital numbers directly in the browser, choose **Full-Page** or **Half-Sheet (2-up)**, and print.
+1. **Printable 0-Watt Prep Cards (`/emergency/binder`):** Click one or more household presets to add their cards (`Family w/ Infant & Kids`, `Expecting / Birth`, `Apartment / High-Rise`, `Rural / Off-Grid Power`, `Household w/ Pets`; `Reset to Default Core` starts over), toggle individual modules or cards, pre-fill your address/shutoffs/hospital numbers directly in the browser, choose **Full-Page** or **Compact** (2 cards per landscape sheet, smaller text), and print.
 2. **Drag-and-Drop Manual Upload (`/emergency/upload`):** Open `http://127.0.0.1:8083/emergency/upload` (or `https://127.0.0.1:8443/emergency/upload`) and drop any `.pdf`, `.md`, or `.txt` manual from your computer or phone.
 3. **Disk-Budget Presets (`./stormlamp fetch --preset {starter,standard,full}`):** Pick `starter` (`~1 GB`), `standard` (`~35 GB`), or `full` (`~170 GB`) with only Docker installed.
 

@@ -393,6 +393,7 @@ def render_interactive_binder_html(
 
     full_chk = " checked" if clean_layout == "full" else ""
     half_chk = " checked" if clean_layout == "half" else ""
+    compact_media = "print" if clean_layout == "half" else "not all"
     presets_json = json.dumps({k: list(v[1]) for k, v in PRESET_MODULES.items()})
     site_hdr = render_site_header(
         title="Printable Emergency Cards",
@@ -721,7 +722,7 @@ def render_interactive_binder_html(
     color: #222222;
   }}
 
-  /* Half-sheet 2-up kit mode */
+  /* Compact kit mode (on-screen preview; the printed sheet is #compact-print below) */
   body.layout-half .prep-card {{
     padding: 0.58rem 0.72rem;
     margin-bottom: 0.55rem;
@@ -753,6 +754,25 @@ def render_interactive_binder_html(
     .fill-val {{ background: transparent; }}
   }}
 </style>
+<style id="compact-print" media="{compact_media}">
+  /* Compact mode on paper: two cards side by side on a landscape sheet, cut down the
+     middle. This sheet is switched on only while Compact is selected (its media attribute
+     is "print" or "not all"), because @page cannot be scoped to a body class.
+     The text scale is set by the longest built-in card: at 80% with 1.3 line spacing it
+     fills about 91% of a Letter or A4 column. Stacking two cards on a portrait sheet
+     instead would need about 65%. Re-measure before raising the scale. */
+  @page {{ size: landscape; margin: 0.4in; }}
+  html {{ font-size: 80%; }}
+  body {{ line-height: 1.3; }}
+  .binder-sheet-wrap {{
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    column-gap: 0.3in;
+    row-gap: 0;
+  }}
+  /* Taller than half a landscape sheet, so a page never takes a second row of cards. */
+  body.layout-half .prep-card {{ margin: 0; min-height: 4in; }}
+</style>
 </head>
 <body class="layout-{clean_layout}">
   <div class="binder-shell screen-only">
@@ -780,7 +800,7 @@ def render_interactive_binder_html(
         <label><input type="radio" name="layout_mode" value="full"{full_chk}>
           Full-Page Wall / Fridge / Binder (1 card per sheet, largest text)</label>
         <label><input type="radio" name="layout_mode" value="half"{half_chk}>
-          Compact Kit / Go-Bag Mode (2 cards per sheet)</label>
+          Compact Kit / Go-Bag Mode (2 cards per sheet, sideways, smaller text)</label>
       </div>
 
       <details class="adv-panel">
@@ -845,9 +865,12 @@ def render_interactive_binder_html(
   const prefillInputs = Array.from(document.querySelectorAll('input[data-prefill-key]'));
   const urlParams = new URLSearchParams(window.location.search);
 
+  const compactPrint = document.getElementById('compact-print');
+
   function applyLayout(mode) {{
     document.body.classList.toggle('layout-half', mode === 'half');
     document.body.classList.toggle('layout-full', mode !== 'half');
+    if (compactPrint) compactPrint.media = mode === 'half' ? 'print' : 'not all';
   }}
 
   function applyPrefill(inp) {{

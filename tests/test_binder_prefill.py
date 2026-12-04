@@ -130,3 +130,26 @@ def test_presets_add_modules_and_only_the_reset_replaces() -> None:
     assert "checked = true" in add_handler
     assert "mods.has(mb.value);" not in add_handler
     assert "syncPresetButtons();" in page
+
+
+def test_compact_mode_prints_two_cards_side_by_side_on_a_landscape_sheet() -> None:
+    modules, cards = load_binder_modules_and_cards(repo_root() / "binder")
+    full = render_interactive_binder_html(modules, cards)
+    half = render_interactive_binder_html(modules, cards, layout="half")
+
+    # The compact sheet is off until Compact is chosen, so Full-Page stays portrait.
+    assert '<style id="compact-print" media="not all">' in full
+    assert '<style id="compact-print" media="print">' in half
+    assert "compactPrint.media = mode === 'half' ? 'print' : 'not all';" in full
+
+    main_css, compact_css = full.split('<style id="compact-print"')
+    compact_css = compact_css.split("</style>")[0]
+    assert "@page" not in main_css
+    assert "@page { size: landscape; margin: 0.4in; }" in compact_css
+    assert "grid-template-columns: 1fr 1fr;" in compact_css
+    # Text scale and line spacing were measured against the longest built-in card on
+    # Letter and A4; a larger scale spills that card onto a second sheet.
+    assert "html { font-size: 80%; }" in compact_css
+    assert "body { line-height: 1.3; }" in compact_css
+
+    assert "(2 cards per sheet, sideways, smaller text)" in full
