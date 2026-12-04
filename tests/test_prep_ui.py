@@ -171,3 +171,14 @@ def test_prep_ui_ai_handoff_reads_as_plain_language() -> None:
         assert 'p.dwelling === "apartment" ? "an apartment" : "a house"' in page
         assert '"mode: " + p.mode' not in page
         assert " food, mode: " not in page
+
+
+def test_prep_ui_item_notes_read_as_sentences() -> None:
+    page = render_prep_planner_page()
+    # Apartment water note starts with the count like every other container suggestion.
+    assert '"carryable 2.5' not in page
+    assert '"carryable \\u226410 L' not in page
+    assert '\\u00d7 2.5\\u20133 gal carryable jugs for stairs "' in page
+    assert '\\u00d7 10 L carryable jugs for stairs "' in page
+    # The go-bag note adds to its title instead of describing different items.
+    assert "Also pack at least a 72-hour supply of critical prescriptions" in page

@@ -1002,8 +1002,8 @@ _SCRIPT = r"""
       if (isApt) {
         if (gal >= 30) {
           return (
-            "carryable \u226410 L jugs (~" + jugs10 + " jugs for stairs, " +
-            "or store 1\u20132 weeks + bathtub bladder / filter)"
+            "~" + jugs10 + "\u00d7 10 L carryable jugs for stairs " +
+            "(or store 1\u20132 weeks + bathtub bladder / filter)"
           );
         }
         return "~" + jugs10 + "\u00d7 10 L carryable jugs (easier on stairs than 20 L jerrycans)";
@@ -1021,8 +1021,8 @@ _SCRIPT = r"""
       const jugs25 = Math.ceil(gal / 2.5);
       if (gal >= 30) {
         return (
-          "carryable 2.5\u20133 gal jugs (~" + jugs25 + " jugs for stairs, " +
-          "or store 1\u20132 weeks + bathtub bladder / filter)"
+          "~" + jugs25 + "\u00d7 2.5\u20133 gal carryable jugs for stairs " +
+          "(or store 1\u20132 weeks + bathtub bladder / filter)"
         );
       }
       return "~" + jugs25 + "\u00d7 2.5-gal carryable jugs (or " + jugs1 + "\u00d7 1-gal jugs)";
@@ -1692,7 +1692,7 @@ _SCRIPT = r"""
         id: "evac_kit",
         title: "Headlamp, charged power bank/cable, water & quick snacks",
         qty: "Per bag",
-        note: "Pack at least a 72-hour minimum supply of critical prescriptions, spare " +
+        note: "Also pack at least a 72-hour supply of critical prescriptions, spare " +
           "eyeglasses, and a whistle."
       },
       {
