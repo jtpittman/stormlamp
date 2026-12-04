@@ -182,6 +182,21 @@ _CSS = (
     color: var(--muted);
     margin: 0.2rem 0 0.45rem;
   }
+  details.adv-fields {
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 0.35rem 0.7rem;
+    margin-bottom: 0.6rem;
+  }
+  details.adv-fields > summary {
+    cursor: pointer;
+    font-weight: 600;
+    font-size: 0.86rem;
+    color: var(--accent);
+    padding: 0.35rem 0;
+  }
+  details.adv-fields[open] > summary { margin-bottom: 0.5rem; }
+  details.adv-fields .form-grid { margin-bottom: 0.45rem; }
   .check-group {
     display: flex;
     flex-direction: column;
@@ -2049,8 +2064,24 @@ _UI_JS = """(function () {
       tempValue: byId("pwr-temp").value.trim(),
       tempUnit: byId("pwr-temp-unit").value
     });
+    var solarWatts = Number(byId("pwr-solar-w").value);
+    var hasSolar = isFinite(solarWatts) && solarWatts > 0;
+    var tempText = byId("pwr-temp").value.trim();
+    byId("pwr-adv-battery-sum").textContent = "Battery settings: " +
+      byId("pwr-dod").value + "% usable, starts " + byId("pwr-soc").value + "% charged, " +
+      byId("pwr-eff").value + "% inverter efficiency";
+    byId("pwr-adv-solar-sum").textContent = hasSolar
+      ? "Solar: " + byId("pwr-solar-w").value + " W of panels, " +
+        byId("pwr-sun-h").value + " sun hours/day"
+      : (tempText !== ""
+        ? "Battery temperature entered; no solar panels"
+        : "Add solar panels or battery temperature (optional)");
+
     var out = byId("pwr-result");
     if (!res.ok) {
+      // The rejected number may be in a folded group: unfold both so it can be seen.
+      byId("pwr-adv-battery").open = true;
+      byId("pwr-adv-solar").open = true;
       renderError(out, res.error);
       return;
     }
@@ -2099,21 +2130,34 @@ _UI_JS = """(function () {
         " hours (average-day deficit; bridge overnight windows)";
     }
 
-    var grid = el("div", { "class": "stat-grid" }, [
+    // Runtime is the answer, so it leads; under two days it reads in hours ("will it
+    // last the night?"). Without solar panels the two solar tiles would only repeat it.
+    var shortRun = res.runtimeNoSolarHours < 48;
+    var drawText = "drawing " + fmt(res.effectiveDrawWh, 0) + " Wh/day from the battery";
+    var tiles = [
+      statTile(hasSolar ? "Runtime Without Solar" : "Runtime",
+        shortRun
+          ? fmt(res.runtimeNoSolarHours, 1) + " hours"
+          : fmt(res.runtimeNoSolarDays, 2) + " days",
+        (shortRun
+          ? fmt(res.runtimeNoSolarDays, 2) + " days, "
+          : fmt(res.runtimeNoSolarHours, 1) + " hours, ") + drawText,
+        res.usableWh <= 0 ? "danger" : "ok"),
       statTile("Usable Reserve", fmt(res.usableWh, 0) + " Wh",
         fmt(res.availableSocPct, 0) + "% usable of " + fmt(res.totalWh, 0) + " Wh",
-        res.usableWh <= 0 ? "danger" : ""),
-      statTile("No-Solar Runtime", fmt(res.runtimeNoSolarDays, 2) + " days",
-        fmt(res.runtimeNoSolarHours, 1) + " hours (draw " +
-          fmt(res.effectiveDrawWh, 0) + " Wh/day)"),
-      statTile("Avg-Day Net Balance", netSign + fmt(res.netDailyBalanceWh, 0) + " Wh/day",
-        "Effective solar: " + fmt(res.effectiveSolarWh, 0) + " Wh/day" +
-          (res.freezeLockout ? " (LOCKED OUT)" : ""),
-        res.selfSustaining ? "ok" : (res.freezeLockout ? "danger" : "")),
-      statTile("Avg-Day Autonomy With Solar", solarRuntimeVal, solarRuntimeSub,
-        solarRuntimeVariant)
-    ]);
-    out.appendChild(grid);
+        res.usableWh <= 0 ? "danger" : "")
+    ];
+    if (hasSolar) {
+      tiles.push(
+        statTile("Avg-Day Net Balance", netSign + fmt(res.netDailyBalanceWh, 0) + " Wh/day",
+          "Effective solar: " + fmt(res.effectiveSolarWh, 0) + " Wh/day" +
+            (res.freezeLockout ? " (LOCKED OUT)" : ""),
+          res.selfSustaining ? "ok" : (res.freezeLockout ? "danger" : "")),
+        statTile("Avg-Day Autonomy With Solar", solarRuntimeVal, solarRuntimeSub,
+          solarRuntimeVariant)
+      );
+    }
+    out.appendChild(el("div", { "class": "stat-grid" }, tiles));
 
     if (res.warnings.length > 0) {
       out.appendChild(renderCalloutList("callout-warn", "POWER & SAFETY NOTES:", res.warnings));
@@ -2859,27 +2903,6 @@ def render_calculators_page(
         <input id="pwr-ah" type="number" min="1" step="any" value="100"
           inputmode="decimal">
       </div>
-      <div class="field">
-        <label for="pwr-dod">Usable Depth of Discharge (10&ndash;100%)</label>
-        <input id="pwr-dod" type="number" min="10" max="100" step="1" value="80"
-          inputmode="decimal">
-      </div>
-      <div class="field">
-        <label for="pwr-soc">Starting State of Charge (0&ndash;100%)</label>
-        <input id="pwr-soc" type="number" min="0" max="100" step="1" value="100"
-          inputmode="decimal">
-      </div>
-      <div class="field">
-        <label for="pwr-eff">Inverter Efficiency (50&ndash;100%)</label>
-        <input id="pwr-eff" type="number" min="50" max="100" step="1" value="85"
-          inputmode="decimal">
-        <div class="chip-row">
-          <button type="button" class="chip-btn" data-inv-eff="100">100% Direct DC</button>
-          <button type="button" class="chip-btn active" data-inv-eff="85">
-            85% AC Inverter
-          </button>
-        </div>
-      </div>
     </div>
 
     <div class="form-grid">
@@ -2930,33 +2953,64 @@ def render_calculators_page(
       <span id="pwr-load-sum" class="hint" aria-live="polite"></span>
     </div>
 
-    <div class="form-grid">
-      <div class="field">
-        <label for="pwr-solar-w">Solar Panel Array (Watts, optional)</label>
-        <input id="pwr-solar-w" type="number" min="0" step="any" value="0"
-          inputmode="decimal">
-      </div>
-      <div class="field">
-        <label for="pwr-sun-h">Peak Sun Hours / Day (0&ndash;16, optional)</label>
-        <input id="pwr-sun-h" type="number" min="0" max="16" step="any" value="4"
-          inputmode="decimal">
-      </div>
-      <div class="field">
-        <label for="pwr-derate">Solar Derate % (10&ndash;100%, default 75%)</label>
-        <input id="pwr-derate" type="number" min="10" max="100" step="1" value="75"
-          inputmode="decimal">
-      </div>
-      <div class="field">
-        <label for="pwr-temp">Ambient Battery Temp (optional)</label>
-        <div class="input-row">
-          <input id="pwr-temp" type="number" step="any" placeholder="e.g. 20 or -5">
-          <select id="pwr-temp-unit" aria-label="Ambient temperature unit">
-            <option value="C" selected>&deg;C</option>
-            <option value="F">&deg;F</option>
-          </select>
+    <!-- Settings with safe defaults stay folded, so the answer sits close to the two numbers
+         most people enter (capacity and load). Each summary shows the values in use. -->
+    <details class="adv-fields" id="pwr-adv-battery">
+      <summary id="pwr-adv-battery-sum">Battery settings</summary>
+      <div class="form-grid">
+        <div class="field">
+          <label for="pwr-dod">Usable Depth of Discharge (10&ndash;100%)</label>
+          <input id="pwr-dod" type="number" min="10" max="100" step="1" value="80"
+            inputmode="decimal">
+        </div>
+        <div class="field">
+          <label for="pwr-soc">Starting State of Charge (0&ndash;100%)</label>
+          <input id="pwr-soc" type="number" min="0" max="100" step="1" value="100"
+            inputmode="decimal">
+        </div>
+        <div class="field">
+          <label for="pwr-eff">Inverter Efficiency (50&ndash;100%)</label>
+          <input id="pwr-eff" type="number" min="50" max="100" step="1" value="85"
+            inputmode="decimal">
+          <div class="chip-row">
+            <button type="button" class="chip-btn" data-inv-eff="100">100% Direct DC</button>
+            <button type="button" class="chip-btn active" data-inv-eff="85">
+              85% AC Inverter
+            </button>
+          </div>
         </div>
       </div>
-    </div>
+    </details>
+    <details class="adv-fields" id="pwr-adv-solar">
+      <summary id="pwr-adv-solar-sum">Add solar panels or battery temperature (optional)</summary>
+      <div class="form-grid">
+        <div class="field">
+          <label for="pwr-solar-w">Solar Panel Array (Watts, optional)</label>
+          <input id="pwr-solar-w" type="number" min="0" step="any" value="0"
+            inputmode="decimal">
+        </div>
+        <div class="field">
+          <label for="pwr-sun-h">Peak Sun Hours / Day (0&ndash;16, optional)</label>
+          <input id="pwr-sun-h" type="number" min="0" max="16" step="any" value="4"
+            inputmode="decimal">
+        </div>
+        <div class="field">
+          <label for="pwr-derate">Solar Derate % (10&ndash;100%, default 75%)</label>
+          <input id="pwr-derate" type="number" min="10" max="100" step="1" value="75"
+            inputmode="decimal">
+        </div>
+        <div class="field">
+          <label for="pwr-temp">Ambient Battery Temp (optional)</label>
+          <div class="input-row">
+            <input id="pwr-temp" type="number" step="any" placeholder="e.g. 20 or -5">
+            <select id="pwr-temp-unit" aria-label="Ambient temperature unit">
+              <option value="C" selected>&deg;C</option>
+              <option value="F">&deg;F</option>
+            </select>
+          </div>
+        </div>
+      </div>
+    </details>
 
     <div id="pwr-result" class="result-box" aria-live="polite"></div>
 

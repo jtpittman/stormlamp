@@ -1170,3 +1170,36 @@ def test_example_loads_add_up_and_leave_inverter_efficiency_alone() -> None:
     assert "pwr-eff" not in handler
     assert "total += wh;" in handler
     assert 'addEventListener("input", clearLoadPresets);' in handler
+
+
+def test_battery_answer_sits_near_the_inputs_and_solar_tiles_need_solar() -> None:
+    page = render_calculators_page()
+    power = page.split('<section class="calc-card" id="power">')[1].split("</section>")[0]
+
+    # Capacity, load and the example chips come first; settings with safe defaults fold.
+    order = [
+        power.index('id="pwr-total-wh"'),
+        power.index('id="pwr-load-wh"'),
+        power.index('data-pwr-preset="router"'),
+        power.index('<details class="adv-fields" id="pwr-adv-battery">'),
+        power.index('id="pwr-dod"'),
+        power.index('id="pwr-soc"'),
+        power.index('id="pwr-eff"'),
+        power.index('<details class="adv-fields" id="pwr-adv-solar">'),
+        power.index('id="pwr-solar-w"'),
+        power.index('id="pwr-temp"'),
+        power.index('id="pwr-result"'),
+    ]
+    assert order == sorted(order)
+    assert power.count("<details") == power.count("</details>") == 2
+    assert " open" not in power.split('id="pwr-adv-battery"')[0].rsplit("<details", 1)[1]
+
+    ui_js = page.split("function updatePower()")[1].split("function setUnitMsg(")[0]
+    # With no panels entered only Runtime and Usable Reserve are shown.
+    assert 'statTile(hasSolar ? "Runtime Without Solar" : "Runtime",' in ui_js
+    solar_tiles = ui_js.split("if (hasSolar) {")[1]
+    assert '"Avg-Day Net Balance"' in solar_tiles
+    assert '"Avg-Day Autonomy With Solar"' in solar_tiles
+    assert ui_js.index('"Runtime Without Solar"') < ui_js.index('statTile("Usable Reserve"')
+    # A rejected value inside a folded group unfolds it.
+    assert 'byId("pwr-adv-battery").open = true;' in ui_js
