@@ -77,3 +77,17 @@ def test_directory_tap_opens_the_place_label() -> None:
     # Labels are built from text nodes, never innerHTML.
     builder = viewer[viewer.index("function buildPopupNode()") : viewer.index("let marker = null;")]
     assert "innerHTML" not in builder and "strong.textContent = lm.name;" in builder
+
+
+def test_phone_header_keeps_map_tools_and_page_links_apart() -> None:
+    viewer = _viewer()
+    tools = viewer[viewer.index('<div class="map-tools">') : viewer.index('<nav class="site-links"')]
+    links = viewer[viewer.index('<nav class="site-links"') : viewer.index("</nav>")]
+    assert tools.count("<button") == 4 and "<a " not in tools
+    assert links.count("<a ") == 8 and "<button" not in links
+    phone = viewer[viewer.index("@media (max-width: 760px) {") :]
+    phone = phone[: phone.index("</style>")]
+    # Tools stay on one row with thumb-sized buttons; links are one sideways-scrolling row.
+    assert ".btn-ctrl, select.ctrl-select { min-height: 40px; white-space: nowrap; }" in phone
+    assert "flex: 0 0 100%; flex-wrap: nowrap; gap: 0.1rem; overflow-x: auto;" in phone
+    assert "min-height: 36px;" in phone

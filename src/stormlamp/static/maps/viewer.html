@@ -34,6 +34,7 @@
     .brand { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; }
     .brand strong { color: var(--text); letter-spacing: -0.015em; font-size: 0.98rem; font-weight: 700; }
     .nav-pills { display: flex; gap: 0.38rem; flex-wrap: wrap; align-items: center; }
+    .map-tools, .site-links { display: flex; gap: 0.38rem; flex-wrap: wrap; align-items: center; }
     .nav-divider { width: 1px; height: 18px; background: var(--panel-border); margin: 0 0.15rem; }
     .nav-pills a, .btn-ctrl, select.ctrl-select {
       background: #262522; color: #f5f4f0; border: 1px solid #3f3d37;
@@ -125,6 +126,24 @@
     .maplibregl-popup-close-button { color: #e2e8f0 !important; font-size: 1.1rem; }
     @media (max-width: 760px) {
       .nav-divider { display: none; }
+      /* Phone header: one row of map tools you can hit with a thumb, then one row of links
+         to the other pages that scrolls sideways. Tools and links used to wrap together
+         into four rows that took 147px from the map. */
+      header.topbar { gap: 0.4rem; padding: 0.45rem 0.6rem; }
+      .brand, .nav-pills { display: contents; }
+      .brand strong { display: none; }
+      .map-tools { flex: 1 1 0; flex-wrap: wrap; gap: 0.3rem; min-width: 0; }
+      .btn-ctrl, select.ctrl-select { min-height: 40px; white-space: nowrap; }
+      .map-tools .btn-ctrl { flex: 1 1 auto; padding: 0.3rem 0.4rem; }
+      .site-links {
+        flex: 0 0 100%; flex-wrap: nowrap; gap: 0.1rem; overflow-x: auto;
+        -webkit-overflow-scrolling: touch; scrollbar-width: none;
+      }
+      .site-links::-webkit-scrollbar { display: none; }
+      .site-links a {
+        flex: 0 0 auto; display: inline-flex; align-items: center; min-height: 36px;
+        white-space: nowrap;
+      }
       #statusbar { bottom: 2.35rem; font-size: 0.72rem; }
       aside#sidebar {
         position: absolute; top: 0; bottom: 0; left: 0; width: 300px;
@@ -141,11 +160,14 @@
       <select id="archive-select" class="ctrl-select" aria-label="Basemap archive"></select>
     </div>
     <div class="nav-pills">
+      <div class="map-tools">
       <button id="btn-measure" class="btn-ctrl" type="button">Measure</button>
       <button id="btn-pins" class="btn-ctrl active" type="button">Pins</button>
       <button id="btn-theme" class="btn-ctrl" type="button" title="Switch to the light map">Map: Dark</button>
       <button id="btn-gps" class="btn-ctrl" type="button" hidden>My GPS</button>
+      </div>
       <span class="nav-divider" aria-hidden="true"></span>
+      <nav class="site-links" aria-label="Other Stormlamp pages">
       <a href="/emergency">Library</a>
       <a href="/emergency/prep">Supply Planner</a>
       <a href="/emergency/calc">Calculators</a>
@@ -154,6 +176,7 @@
       <a href="/emergency/upload">Add Manuals</a>
       <a href="/kiwix/">Kiwix</a>
       <a id="nav-ai-chat" href="/emergency/chat">AI Chat</a>
+      </nav>
     </div>
   </header>
 
@@ -675,7 +698,7 @@
     });
 
     // The button names the map that is showing ("Map: Dark"), not the one a tap would
-    // switch to: "Dark Map" over a light map read as the current state.
+    // switch to: the old label named the other map and read as the current state.
     function labelThemeButton() {
       const btn = document.getElementById("btn-theme");
       btn.textContent = currentTheme === "dark" ? "Map: Dark" : "Map: Light";
