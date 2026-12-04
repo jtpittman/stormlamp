@@ -545,6 +545,9 @@
   }
   .fill-lbl { font-weight: 700; margin-bottom: 0.1rem; }
   .fill-val {
+    /* Sit at the bottom of the row, so side-by-side write-in lines stay level when one
+       label wraps onto a second line. */
+    margin-top: auto;
     min-height: 8.5mm;
     border-bottom: 1.5px solid #000000;
     background: #fafafa;

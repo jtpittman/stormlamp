@@ -165,3 +165,15 @@ def test_card_header_wraps_on_phone_screens_only() -> None:
     # The printed header keeps its one-line layout: the rule is screen-only.
     print_rule = page.split("@media print {")[1].split("</style>")[0]
     assert ".card-hdr" not in print_rule and ".hdr-right" not in print_rule
+
+
+def test_write_in_lines_are_bottom_aligned_within_a_row() -> None:
+    modules, cards = load_binder_modules_and_cards(repo_root() / "binder")
+    page = render_interactive_binder_html(modules, cards)
+
+    # A two-line label next to a one-line label once left the two write-in lines at
+    # different heights (seen on the printed generator card).
+    fill_val_rule = page.split("  .fill-val {")[1].split("}")[0]
+    assert "margin-top: auto;" in fill_val_rule
+    fill_item_rule = page.split("  .fill-item {")[1].split("}")[0]
+    assert "flex-direction: column;" in fill_item_rule
