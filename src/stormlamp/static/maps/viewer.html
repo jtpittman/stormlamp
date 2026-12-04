@@ -143,7 +143,7 @@
     <div class="nav-pills">
       <button id="btn-measure" class="btn-ctrl" type="button">Measure</button>
       <button id="btn-pins" class="btn-ctrl active" type="button">Pins</button>
-      <button id="btn-theme" class="btn-ctrl" type="button">Light Map</button>
+      <button id="btn-theme" class="btn-ctrl" type="button" title="Switch to the light map">Map: Dark</button>
       <button id="btn-gps" class="btn-ctrl" type="button" hidden>My GPS</button>
       <span class="nav-divider" aria-hidden="true"></span>
       <a href="/emergency">Library</a>
@@ -641,12 +641,19 @@
       setTimeout(() => map.resize(), 60);
     });
 
-    document.getElementById("btn-theme").addEventListener("click", (ev) => {
+    // The button names the map that is showing ("Map: Dark"), not the one a tap would
+    // switch to: "Dark Map" over a light map read as the current state.
+    function labelThemeButton() {
+      const btn = document.getElementById("btn-theme");
+      btn.textContent = currentTheme === "dark" ? "Map: Dark" : "Map: Light";
+      btn.title = currentTheme === "dark" ? "Switch to the light map" : "Switch to the dark map";
+    }
+    document.getElementById("btn-theme").addEventListener("click", () => {
       currentTheme = currentTheme === "dark" ? "light" : "dark";
-      ev.currentTarget.textContent = currentTheme === "dark" ? "Light Map" : "Dark Map";
+      labelThemeButton();
       map.setStyle(buildStyle(activeArchive, currentTheme));
     });
-    document.getElementById("btn-theme").textContent = "Light Map";
+    labelThemeButton();
 
     document.getElementById("btn-pins").addEventListener("click", (ev) => {
       pinsVisible = !pinsVisible;

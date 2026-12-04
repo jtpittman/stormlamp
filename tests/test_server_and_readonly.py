@@ -2125,7 +2125,7 @@ def test_self_hosted_portal_aed_ux_cleanliness(sample_clinical_corpus: Path) -> 
         assert "UPLOAD_API_KEY" not in upload_html
 
         maps_html = tc.get("/emergency/maps").text
-        assert "Light Map" in maps_html
+        assert "Map: Dark" in maps_html
         assert "Daylight Mode" not in maps_html
         assert "HF/VHF azimuth" not in maps_html
         assert 'href="/emergency">Library</a>' in maps_html
