@@ -5,7 +5,7 @@
 
 **Self-hosted emergency medical manuals, zero-CDN offline vector maps, Kiwix encyclopedias, printable 0-watt prep cards, and resilient AI — built to keep working when power, cell towers, and the internet go dark.**
 
-> **Print your 0-watt emergency cards right now (zero install):** Open [`binder/golden-minute-binder.html`](binder/golden-minute-binder.html) locally or via the [live printable card builder](https://jtpittman.github.io/stormlamp/) — pick your household preset, pre-fill local emergency numbers/shutoffs in your browser (nothing leaves your device), and print.
+> **Try Stormlamp right now in your browser (zero install, 100% client-side):** Open the [live offline web suite](https://jtpittman.github.io/stormlamp/) — [**Printable 0-Watt Cards**](https://jtpittman.github.io/stormlamp/binder/) (also standalone at [`binder/golden-minute-binder.html`](binder/golden-minute-binder.html)), [**Household Supply Planner**](https://jtpittman.github.io/stormlamp/prep/), [**Emergency Calculators**](https://jtpittman.github.io/stormlamp/calc/), and [**Hardware & Gear Guide**](https://jtpittman.github.io/stormlamp/gear/). Nothing leaves your device.
 
 Stormlamp scales gracefully across whatever hardware and connectivity you have left:
 
@@ -18,11 +18,13 @@ Stormlamp scales gracefully across whatever hardware and connectivity you have l
 
 ## Screenshots
 
-| Zero-CDN Offline Vector Maps (`/maps`) | 0-Watt Printable Prep Cards (`/emergency/binder`) |
+| Zero-CDN Offline Vector Maps (`/maps`) | Printable Emergency Cards (`/emergency/binder`) |
 | :---: | :---: |
-| ![Stormlamp Offline Vector Maps](docs/screenshots/offline-maps.png) | ![Stormlamp Printable Prep Cards](docs/screenshots/binder-builder.png) |
-| **Plain-HTTP Emergency Search Portal (`:8081/emergency`)** | **Mobile-Safe Exact Page Reader (`/emergency/reader`)** |
-| ![Stormlamp Emergency Search Portal](docs/screenshots/emergency-portal.png) | ![Stormlamp Exact Manual Page Reader](docs/screenshots/page-reader.png) |
+| ![Stormlamp Offline Vector Maps](docs/screenshots/offline-maps.png) | ![Stormlamp Printable Emergency Cards](docs/screenshots/binder-builder.png) |
+| **Plain-HTTP Emergency Library (`:8081/emergency`)** | **Mobile-Safe Exact Page Reader (`/emergency/reader`)** |
+| ![Stormlamp Emergency Library](docs/screenshots/emergency-portal.png) | ![Stormlamp Exact Manual Page Reader](docs/screenshots/page-reader.png) |
+| **Household Supply Planner (`/emergency/prep`)** | **Drag-and-Drop Manual Upload (`/emergency/upload`)** |
+| ![Stormlamp Household Supply Planner](docs/screenshots/supply-planner.png) | ![Stormlamp Drag-and-Drop Manual Upload](docs/screenshots/manual-upload.png) |
 
 ---
 
@@ -31,8 +33,8 @@ Stormlamp scales gracefully across whatever hardware and connectivity you have l
 During multi-day storms, earthquakes, wildfires, or telecom blackouts, cloud apps and CDNs fail right when households need exact answers—severe bleeding, infant choking, unexpected childbirth, pediatric `mg/kg` dosing tables, safe water chlorination, pressure-canning PSI/altitude tables, solar/battery `Voc` wiring limits, radio repeaters, and offline hospital routing.
 
 1. **Zero-Watt Prep Cards $\rightarrow$ Plain HTTP `:8081` $\rightarrow$ Grounded HTTPS AI (`:8443`):**
-   - **Modular Printable Prep Cards ([`binder/`](binder/golden-minute-binder.html) & `/emergency/binder`)**: 23 print-beforehand, zero-watt cards across 10 household modules (`Core Trauma`, `Home Shutoffs`, `Water/CO`, `Infant/Child`, `Unexpected Birth`, `Chronic Meds`, `Apartment/High-Rise`, `Off-Grid Power/Radio`, `Climate/Fallout`, `Pets`) with 1-click household presets, Full-Page vs. Half-Sheet print layouts, pure B&W / red-headlamp-safe borders, `FIRST:` action above `DO NOT:`, and Sharpie/browser pre-fill boxes.
-   - **Plain-HTTP `:8081` (`/emergency`, `/maps`, `/kiwix/`)**: Zero-TLS, zero-CDN portal that opens instantly on **any** household phone or tablet without self-signed certificate warnings—even when no LLM is running.
+   - **Modular Printable Prep Cards ([`binder/`](binder/golden-minute-binder.html) & `/emergency/binder`)**: 24 print-beforehand, zero-watt cards across 11 household modules (`Core Trauma`, `Home Shutoffs`, `Water/CO`, `Infant/Child`, `Unexpected Birth`, `Chronic Meds`, `Apartment/High-Rise`, `Off-Grid Power/Radio`, `Climate/Fallout`, `Pets`, `5-Minute Evacuation`) with 1-click household presets, Full-Page vs. Half-Sheet print layouts, pure B&W / red-headlamp-safe borders, `FIRST:` action above `DO NOT:`, and Sharpie/browser pre-fill boxes.
+   - **Plain-HTTP `:8081` (`/emergency`, `/emergency/prep`, `/emergency/calc`, `/maps`, `/kiwix/`)**: Zero-TLS, zero-CDN portal that opens instantly on **any** household phone or tablet without self-signed certificate warnings—even when no LLM is running—including the interactive Household Supply Planner and 6 offline emergency calculators (EPA water chlorination, WHO ORS, weight-based dosing math, USDA pressure canning, LiFePO4 battery autonomy, and instant unit conversion).
    - **Page-Exact Mobile Reader (`/emergency/reader/<doc_id>/<page_num>`)**: Mobile browsers like iOS Safari often ignore `#page=N` on 400-page PDFs. Stormlamp's page reader opens directly to the exact 200-DPI `.webp` page scan + verbatim Markdown table with `← Prev` / `Next →` controls.
    - **HTTPS `:8443`**: Blackout-safe Open WebUI wired to `tool-server`'s lightweight ~8-line `/v1` agent loop (`search_library`, `read_manual_page`, `read_zim_article`, `lookup_offline_map`, plus `<2.5s` fast-failing opportunistic `web_search`) with automatic deterministic source-page drawers and VLM camera routing.
 2. **Table-Preserving PDFs + Browser Drag-and-Drop Upload (`/emergency/upload`):**
@@ -99,7 +101,8 @@ Edit `.env` to point `LLM_BASE_URL` at any OpenAI-compatible `/v1` endpoint:
 
 #### Open Your Appliance
 
-- **Zero-cert plain-HTTP emergency portal (any phone/tablet):** `http://127.0.0.1:8081/emergency` (or `http://<lan-ip>:8081/emergency`)
+- **Zero-cert plain-HTTP emergency library (any phone/tablet):** `http://127.0.0.1:8081/emergency` (or `http://<lan-ip>:8081/emergency`)
+- **Household supply planner & offline calculators:** `http://127.0.0.1:8081/emergency/prep` & `http://127.0.0.1:8081/emergency/calc`
 - **Customize & print 0-watt prep cards:** `http://127.0.0.1:8081/emergency/binder`
 - **Offline vector maps & distance/azimuth ruler:** `http://127.0.0.1:8081/maps`
 - **Kiwix illustrated ZIM encyclopedias:** `http://127.0.0.1:8081/kiwix/`
@@ -148,6 +151,16 @@ When home routers and cell towers are down, any Linux host with a Wi-Fi adapter 
 ./stormlamp hotspot status
 ./stormlamp hotspot down
 ```
+
+---
+
+## How Stormlamp Compares
+
+| Project | Best At | How Stormlamp Differs |
+| :--- | :--- | :--- |
+| **[Kiwix](https://kiwix.org/)** | Lightweight offline ZIM reader (Wikipedia, WikiMed, iFixit, StackExchange) | Stormlamp **includes Kiwix** and adds table-preserving PDF manuals with 200-DPI exact page scans, zero-CDN vector maps, 0-watt printable cards, supply planner/calculators, and optional grounded AI. |
+| **[Internet-in-a-Box (IIAB)](https://internet-in-a-box.org/)** | Broad community & school offline servers (Kolibri, Moodle, Nextcloud, Kiwix, OSM) | Focused narrowly on **household acute-emergency triage**: printable 0-watt cards, instant plain-HTTP `:8081` clinical manuals + exact page scans, drag-and-drop personal gear manuals, and a `~73 MiB` Lite footprint. |
+| **Local-LLM survival stacks** *(e.g. Project NOMAD)* | All-in-one bundled local AI + offline knowledge appliances | Completely decouples inference (**zero LLM required** in `none` mode, verbatim-only `navigator` mode, or any local/cloud `/v1` server with `<=2.5s` blackout failover) and anchors answers to verbatim 200-DPI manual page scans so you never have to trust AI prose alone. |
 
 ---
 
