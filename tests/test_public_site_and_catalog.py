@@ -550,3 +550,47 @@ def test_catalog_toml_has_no_duplicate_or_unknown_prep_ids() -> None:
         if "prep" in item.get("surfaces", [])
     }
     assert catalog_prep_ids == set(PREP_BUYING_SPECS.keys())
+
+
+def test_public_site_builds_standalone_offline_zip_bundle(tmp_path: Path) -> None:
+    """build_public_site packages a deterministic, zero-external-link stormlamp-offline.zip."""
+    import zipfile
+
+    from stormlamp_site.builder import build_public_site
+
+    out = tmp_path / "offline-zip-site"
+    build_public_site(
+        repo_root=repo_root(),
+        output_dir=out,
+        base_path="/stormlamp/",
+        env={"STORMLAMP_AMAZON_TAG_PREP": "prep-tag-20"},
+        today=dt.date(2026, 12, 3),
+    )
+
+    landing_html = (out / "index.html").read_text("utf-8")
+    assert 'href="/stormlamp/stormlamp-offline.zip"' in landing_html
+
+    zip_path = out / "stormlamp-offline.zip"
+    assert zip_path.is_file()
+    with zipfile.ZipFile(zip_path, "r") as zf:
+        names = set(zf.namelist())
+        assert names == {
+            "stormlamp-offline/README.txt",
+            "stormlamp-offline/cards.html",
+            "stormlamp-offline/supply-planner.html",
+            "stormlamp-offline/calculators.html",
+        }
+        for html_name in (
+            "stormlamp-offline/cards.html",
+            "stormlamp-offline/supply-planner.html",
+            "stormlamp-offline/calculators.html",
+        ):
+            content = zf.read(html_name).decode("utf-8")
+            assert not re.search(r'href\s*=\s*["\'](?:https?:|/emergency)', content, re.I)
+            assert "amazon.com" not in content.lower()
+            assert "prep-tag-20" not in content
+            assert "data:image/svg+xml;base64," in content
+            assert 'href="cards.html"' in content
+            assert 'href="supply-planner.html"' in content
+            assert 'href="calculators.html"' in content
+

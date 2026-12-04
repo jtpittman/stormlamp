@@ -930,7 +930,7 @@ def _render_emergency_portal_html(
                 scan_inner = (
                     f'<div class="diagram"><a href="{html.escape(reader_href)}">'
                     f'<img src="{html.escape(h.diagram_url)}" '
-                    f'alt="{html.escape(h.citation)} page diagram" loading="lazy">'
+                    f'alt="{html.escape(h.title)}, page {h.page_start}" loading="lazy">'
                     f"</a></div>"
                 )
                 if idx < 2:
@@ -950,28 +950,25 @@ def _render_emergency_portal_html(
                 if h.pdf_url
                 else ""
             )
-            diag_link = (
-                f'<a class="btn" href="{html.escape(h.diagram_url)}">Page Scan</a>'
-                if h.diagram_url
-                else ""
-            )
             sec_txt = html.escape(h.section_heading)
-            trust_label = html.escape(_format_trust_label(h.trust_level))
-            trust_cls = "pill-tag accent" if h.trust_level == "user_local" else "pill-tag"
-            meta_sec = f"<span>{sec_txt}</span>" if h.section_heading else ""
+            meta_parts: list[str] = []
+            if h.trust_level == "user_local":
+                trust_lbl = html.escape(_format_trust_label(h.trust_level))
+                meta_parts.append(f'<span class="pill-tag accent">{trust_lbl}</span>')
+            if h.section_heading:
+                meta_parts.append(f"<span>{sec_txt}</span>")
+            meta_html = f'<div class="meta">{" ".join(meta_parts)}</div>' if meta_parts else ""
+            page_badge = f"Page {h.page_start}"
             hit_blocks.append(
                 f"""
                 <article class="hit">
                   <div class="hit-head">
                     <h3>{html.escape(h.title)}</h3>
-                    <span class="cite">{html.escape(h.citation)}</span>
+                    <span class="cite">{page_badge}</span>
                   </div>
-                  <div class="meta">
-                    <span class="{trust_cls}">{trust_label}</span>
-                    {meta_sec}
-                  </div>
+                  {meta_html}
                   <div class="md-body">{_markdown_snippet_to_safe_html(h.content_markdown)}</div>
-                  <div class="actions">{reader_link} {pdf_link} {diag_link}</div>
+                  <div class="actions">{reader_link} {pdf_link}</div>
                   {img_tag}
                 </article>
                 """
@@ -983,7 +980,7 @@ def _render_emergency_portal_html(
                 <article class="hit zim">
                   <div class="hit-head">
                     <h3>{html.escape(zh.title)}</h3>
-                    <span class="pill-tag">Kiwix &middot; {html.escape(zh.zim_id)}</span>
+                    <span class="pill-tag">Kiwix</span>
                   </div>
                   <p class="zim-snippet">{html.escape(zh.snippet)}</p>
                   <div class="actions">
@@ -3767,7 +3764,6 @@ def create_app(
             title_str = str(d["title"])
             title_esc = html.escape(title_str)
             did_str = str(d["doc_id"])
-            did_esc = html.escape(did_str)
             cat_key = "household" if is_custom else str(d["category"])
             cat_label = "Household" if is_custom else _format_category_label(cat_key)
             cat_esc = html.escape(cat_label)
@@ -3798,7 +3794,6 @@ def create_app(
                 f'data-search="{search_blob}">\n'
                 '  <div class="doc-main">\n'
                 f'    <a class="doc-title" href="{reader1_esc}">{title_esc}</a>\n'
-                f'    <div class="doc-id">{did_esc}</div>\n'
                 "  </div>\n"
                 '  <div class="doc-meta">\n'
                 f'    <span class="pill-tag{" accent" if is_custom else ""}">{cat_esc}</span>\n'
@@ -3860,7 +3855,7 @@ def create_app(
                 '<section class="panel filter-panel" aria-label="Filter manuals">\n'
                 '  <div class="filter-top">\n'
                 f'    <input id="manual-filter" type="search" '
-                f'placeholder="Filter {len(docs)} manuals by title, topic, or ID..." '
+                f'placeholder="Filter {len(docs)} manuals by title or topic..." '
                 'aria-label="Filter manuals">\n'
                 '    <span id="filter-count" class="filter-count">'
                 f"Showing {len(docs)} of {len(docs)}</span>\n"
@@ -4458,7 +4453,7 @@ def create_app(
         scan_html = (
             f'<div class="scan-frame">'
             f'<a href="{html.escape(diagram_href)}" target="_blank" rel="noopener">'
-            f'<img src="{html.escape(diagram_href)}" alt="{html.escape(rec.citation)} 200-DPI scan">'
+            f'<img src="{html.escape(diagram_href)}" alt="{html.escape(rec.title)}, page {page_num}">'
             f"</a></div>"
             if diagram_href
             else ""
@@ -4467,7 +4462,7 @@ def create_app(
         extracted_html = _markdown_snippet_to_safe_html(rec.markdown_text)
         site_hdr = render_site_header(
             title=rec.title,
-            subtitle=f"Original manual reader ({rec.citation})",
+            subtitle=f"Page {page_num} of {total_pages}",
             active="manuals",
             show_ai_chat=_has_ai_chat_route(request),
         )
@@ -4478,7 +4473,7 @@ def create_app(
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="icon" type="image/svg+xml" href="/emergency/favicon.svg">
-  <title>{html.escape(rec.title)} — Page {page_num} ({html.escape(rec.citation)})</title>
+  <title>{html.escape(rec.title)} — Page {page_num}</title>
   <style>
 {BASE_THEME_CSS}
   .reader-panel {{
@@ -4606,9 +4601,8 @@ def create_app(
 <div class="wrap">
   {site_hdr}
   <div class="callout-warn">
-    <strong>Verify on the original page ({html.escape(rec.citation)}):</strong>
-    Always confirm exact dosages, units, and warnings directly on this manual page rather than
-    relying on AI summaries.
+    <strong>Check the original page:</strong>
+    Confirm exact dosages, units, and warnings directly on this page.
   </div>
   <div class="reader-panel">
     <div class="reader-bar">
@@ -4850,8 +4844,7 @@ def create_app(
   {ro_hdr}
   <div class="callout-warn">
     <strong>Browser uploads are disabled in Read-Only Mode.</strong><br>
-    Your custom manuals folder (<code>$CORPUS_ROOT/pdfs/local_custom_pdfs/</code>) is mounted
-    read-only for extra protection.
+    This library is mounted read-only for extra protection.
   </div>
   <section class="panel">
     <strong>Add manuals from the host command line instead:</strong>
@@ -4868,7 +4861,7 @@ def create_app(
         needs_key = bool(cfg.upload_api_key)
         key_input_html = (
             '<div class="key-field">'
-            '<label for="api-key">Upload Passcode (<code>UPLOAD_API_KEY</code>)</label>'
+            '<label for="api-key">Upload Passcode</label>'
             '<input id="api-key" type="password" placeholder="Enter your upload passcode">'
             "</div>"
             if needs_key
@@ -4885,14 +4878,12 @@ def create_app(
             )
         )
         intro_text = (
-            "Drop or choose <code>.pdf</code>, <code>.md</code>, or <code>.txt</code> files "
-            "(up to 150 MiB). Each file stays private on this device and is indexed automatically "
-            "in the background for offline search and the page reader."
+            "Drop or choose PDF, Markdown, or text files (up to 150 MB). "
+            "Files stay on this device and become searchable offline automatically."
             if can_index
             else (
-                "Accepted formats: <code>.pdf</code>, <code>.md</code>, or <code>.txt</code> "
-                "(up to 150 MiB). Files stay private on this device in "
-                "<code>$CORPUS_ROOT/pdfs/local_custom_pdfs/</code>."
+                "Accepted formats: PDF, Markdown, or text files (up to 150 MB). "
+                "Files stay private on this device."
             )
         )
         up_hdr = render_site_header(
@@ -5169,7 +5160,7 @@ def create_app(
     <div class="custom-panel-hdr">
       <h2>Your Uploaded Manuals (<span id="custom-count">0</span>)</h2>
       <span class="dz-sub">
-        Curated reference manuals stay protected on <a href="/emergency/manuals">Manuals</a>
+        Built-in manuals stay protected on <a href="/emergency/manuals">Manuals</a>
       </span>
     </div>
     <div id="custom-list"><p class="custom-empty">Loading uploaded manuals...</p></div>
@@ -5341,7 +5332,7 @@ def create_app(
         const unit = m.parser_backend === 'markdown'
           ? (m.page_count === 1 ? 'section' : 'sections')
           : (m.page_count === 1 ? 'page' : 'pages');
-        meta.textContent = m.doc_id + ' · ' + m.page_count + ' ' + unit;
+        meta.textContent = m.page_count + ' ' + unit;
         main.appendChild(link);
         main.appendChild(meta);
 

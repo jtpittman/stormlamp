@@ -68,15 +68,17 @@ def build_security_head_tags(
     base_path: str,
     csp_policy: str,
     description: str = "",
+    favicon_href: str | None = None,
 ) -> str:
     """Render `<meta>` CSP, Referrer-Policy, favicon, and optional description tags."""
     base = normalize_base_path(base_path)
+    icon_href = favicon_href if favicon_href is not None else (base + "favicon.svg")
     # Escape double quotes/angle brackets while keeping single-quoted CSP tokens ('sha256-...') legible.
     safe_csp = csp_policy.replace("&", "&amp;").replace('"', "&quot;").replace("<", "&lt;")
     lines = [
         f'<meta http-equiv="Content-Security-Policy" content="{safe_csp}">',
         '<meta name="referrer" content="strict-origin-when-cross-origin">',
-        f'<link rel="icon" type="image/svg+xml" href="{html.escape(base + "favicon.svg", quote=True)}">',
+        f'<link rel="icon" type="image/svg+xml" href="{html.escape(icon_href, quote=True)}">',
     ]
     if description:
         lines.append(
@@ -90,6 +92,7 @@ def inject_csp_and_security_meta(
     *,
     base_path: str,
     description: str = "",
+    favicon_href: str | None = None,
 ) -> tuple[str, str]:
     """Compute exact inline script hashes for `html_doc` and inject security `<meta>` tags."""
     hashes = compute_script_csp_hashes(html_doc)
@@ -99,6 +102,7 @@ def inject_csp_and_security_meta(
         base_path=base_path,
         csp_policy=meta_csp,
         description=description,
+        favicon_href=favicon_href,
     )
     marker = '<meta name="viewport" content="width=device-width, initial-scale=1">'
     if marker in html_doc:
@@ -134,6 +138,52 @@ def render_public_nav_links(*, active: str, base_path: str = "/") -> str:
         'target="_blank" rel="noopener">Self-Host (GitHub)</a>'
     )
     return "\n      ".join(items)
+
+
+def render_offline_nav_links(*, active: str) -> str:
+    """Render purely local relative navigation links for the downloadable offline zip bundle."""
+    entries: tuple[tuple[str, str, str], ...] = (
+        ("binder", "cards.html", "0-Watt Print Cards"),
+        ("prep", "supply-planner.html", "Supply Planner"),
+        ("calc", "calculators.html", "Calculators"),
+    )
+    items: list[str] = []
+    for key, href, label in entries:
+        if key == active:
+            items.append(
+                f'<a href="{html.escape(href, quote=True)}" class="active" '
+                f'aria-current="page">{html.escape(label)}</a>'
+            )
+        else:
+            items.append(
+                f'<a href="{html.escape(href, quote=True)}">{html.escape(label)}</a>'
+            )
+    return "\n      ".join(items)
+
+
+def render_offline_header(
+    *,
+    title: str,
+    subtitle: str,
+    active: str,
+    right_html: str = "",
+    extra_class: str = "",
+) -> str:
+    """Render the warm-stone Stormlamp header card for standalone offline bundle HTML files."""
+    cls = f"site-hdr {extra_class}".strip()
+    right_block = f"\n      {right_html}" if right_html else ""
+    nav_html = render_offline_nav_links(active=active)
+    return (
+        f'<header class="{html.escape(cls, quote=True)}">\n'
+        f'    <div class="hdr-top">\n'
+        f"      <h1>{html.escape(title)}</h1>{right_block}\n"
+        f"    </div>\n"
+        f'    <p class="subtitle">{html.escape(subtitle)}</p>\n'
+        f'    <nav class="navlinks" aria-label="Stormlamp offline navigation">\n'
+        f"      {nav_html}\n"
+        f"    </nav>\n"
+        f"  </header>"
+    )
 
 
 def render_public_header(
@@ -474,7 +524,9 @@ def render_landing_page(*, base_path: str = "/") -> str:
     <a href="{html.escape(b + "binder/", quote=True)}">0-Watt Cards</a> &middot;
     <a href="{html.escape(b + "prep/", quote=True)}">Supply Planner</a> &middot;
     <a href="{html.escape(b + "calc/", quote=True)}">Calculators</a> &middot;
-    <a href="{html.escape(b + "gear/", quote=True)}">Hardware &amp; Gear</a>
+    <a href="{html.escape(b + "gear/", quote=True)}">Hardware &amp; Gear</a> &middot;
+    <a href="{html.escape(b + "stormlamp-offline.zip", quote=True)}"
+      download>Download offline copy (.zip)</a>
   </footer>
 </div>
 </body>

@@ -125,14 +125,15 @@
     <div class="nav-pills">
       <button id="btn-measure" class="btn-ctrl" type="button">Measure</button>
       <button id="btn-pins" class="btn-ctrl active" type="button">Pins</button>
-      <button id="btn-theme" class="btn-ctrl" type="button">Daylight Mode</button>
+      <button id="btn-theme" class="btn-ctrl" type="button">Light Map</button>
       <button id="btn-gps" class="btn-ctrl" type="button">My GPS</button>
       <span class="nav-divider" aria-hidden="true"></span>
-      <a href="/emergency">Search</a>
-      <a href="/emergency/prep">Planner</a>
+      <a href="/emergency">Library</a>
+      <a href="/emergency/prep">Supply Planner</a>
       <a href="/emergency/calc">Calculators</a>
-      <a href="/emergency/binder">Cards</a>
+      <a href="/emergency/binder">Print Cards</a>
       <a href="/emergency/manuals">Manuals</a>
+      <a href="/emergency/upload">Add Manuals</a>
       <a href="/kiwix/">Kiwix</a>
       <a id="nav-ai-chat" href="/">AI Chat</a>
     </div>
@@ -141,15 +142,15 @@
   <div id="workspace">
     <aside id="sidebar">
       <div class="side-sec">
-        <label for="poi-search">Search Landmarks or Enter Lat, Lon (e.g. 39.7392, -104.9903)</label>
-        <input id="poi-search" type="search" placeholder="Trauma, OB/NICU, 24/7 vet, refuge, repeater, or lat, lon...">
+        <label for="poi-search">Search landmarks or enter lat, lon</label>
+        <input id="poi-search" type="search" placeholder="Search places or enter lat, lon...">
         <div class="jump-row" id="jump-row"></div>
         <div class="cat-row" id="cat-filters"></div>
       </div>
 
       <div id="measure-box" class="side-sec">
-        <strong>Two-Click Distance &amp; Antenna Bearing Ruler</strong>
-        <div id="measure-readout">Click any 2 points on the map to measure distance, HF/VHF azimuth, walk time, and cargo-bike/wagon ETA.</div>
+        <strong>Distance &amp; Bearing Ruler</strong>
+        <div id="measure-readout">Click any 2 points on the map to measure distance, bearing, and walk/bike time.</div>
         <button id="btn-clear-measure" class="chip" type="button" style="margin-top:0.35rem;">Clear Ruler</button>
       </div>
 
@@ -304,8 +305,8 @@
       document.getElementById("measure-readout").innerHTML =
         "<strong>Straight-line:</strong> " + r.miles.toFixed(2) + " mi (" + r.km.toFixed(2) + " km)<br>" +
         "<strong>Bearing (A &rarr; B):</strong> " + r.brng.toFixed(1) + "&deg; " + r.card + "<br>" +
-        "<strong>Est. ~1.3x street route:</strong> ~" + roadMi.toFixed(1) + " mi &bull; " +
-        "Walk ~" + walkMin + " min &bull; Bike+Wagon ~" + bikeMin + " min";
+        "<strong>Est. street route:</strong> ~" + roadMi.toFixed(1) + " mi &bull; " +
+        "Walk ~" + walkMin + " min &bull; Bike ~" + bikeMin + " min";
     }
     map.getSource("ruler-src").setData({ type: "FeatureCollection", features: feats });
   }
@@ -461,14 +462,25 @@
     });
   }
 
+  function formatArchiveLabel(archive) {
+    const raw = String(archive.filename || archive.id || "Map").replace(/\.pmtiles$/i, "");
+    const nice = raw
+      .split(/[-_]+/)
+      .filter(Boolean)
+      .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+      .join(" ");
+    const sizeTxt = archive.size_mb >= 1024
+      ? (archive.size_mb / 1024).toFixed(1) + " GB"
+      : archive.size_mb + " MB";
+    return nice + " (" + sizeTxt + ")";
+  }
+
   function updateStatus() {
     if (!map) return;
     const c = map.getCenter();
     const z = map.getZoom();
     document.getElementById("statusbar").textContent =
-      "Center: " + c.lat.toFixed(5) + ", " + c.lng.toFixed(5) +
-      " | Zoom: " + z.toFixed(1) +
-      (activeArchive ? " | Archive: " + activeArchive.filename : " | Landmarks-only (no .pmtiles yet)");
+      c.lat.toFixed(5) + ", " + c.lng.toFixed(5) + " · Zoom " + z.toFixed(1);
   }
 
   async function init() {
@@ -483,23 +495,22 @@
 
     const sel = document.getElementById("archive-select");
     if (archives.length === 0) {
-      const opt = document.createElement("option");
-      opt.value = "";
-      opt.textContent = "No .pmtiles basemap installed yet";
-      sel.appendChild(opt);
+      sel.style.display = "none";
       const banner = document.getElementById("empty-banner");
       banner.style.display = "block";
       banner.textContent =
-        "No .pmtiles vector archive found in CORPUS_ROOT/maps yet — emergency pins & distance/azimuth ruler remain active.";
+        "No offline basemap installed yet — emergency pins & distance ruler remain active.";
     } else {
       archives.forEach((a, idx) => {
         const opt = document.createElement("option");
         opt.value = String(idx);
-        const gbTxt = a.size_mb >= 1024 ? (a.size_mb / 1024).toFixed(1) + " GB" : a.size_mb + " MB";
-        opt.textContent = a.filename + " (" + gbTxt + ")";
+        opt.textContent = formatArchiveLabel(a);
         sel.appendChild(opt);
       });
       activeArchive = archives[0];
+      if (archives.length === 1) {
+        sel.style.display = "none";
+      }
     }
 
     const dv = data.default_view || { lat: 39.5, lon: -98.35, zoom: 3.8 };
@@ -534,9 +545,7 @@
     map.on("mousemove", (e) => {
       const z = map.getZoom();
       document.getElementById("statusbar").textContent =
-        "Cursor: " + e.lngLat.lat.toFixed(5) + ", " + e.lngLat.lng.toFixed(5) +
-        " | Zoom: " + z.toFixed(1) +
-        (activeArchive ? " | " + activeArchive.filename : "");
+        e.lngLat.lat.toFixed(5) + ", " + e.lngLat.lng.toFixed(5) + " · Zoom " + z.toFixed(1);
     });
 
     map.on("click", (e) => {
@@ -567,10 +576,10 @@
 
     document.getElementById("btn-theme").addEventListener("click", (ev) => {
       currentTheme = currentTheme === "dark" ? "light" : "dark";
-      ev.currentTarget.textContent = currentTheme === "dark" ? "Daylight Mode" : "OLED Night Mode";
+      ev.currentTarget.textContent = currentTheme === "dark" ? "Light Map" : "Dark Map";
       map.setStyle(buildStyle(activeArchive, currentTheme));
     });
-    document.getElementById("btn-theme").textContent = "Daylight Mode";
+    document.getElementById("btn-theme").textContent = "Light Map";
 
     document.getElementById("btn-pins").addEventListener("click", (ev) => {
       pinsVisible = !pinsVisible;
@@ -588,7 +597,7 @@
     document.getElementById("btn-clear-measure").addEventListener("click", () => {
       measurePts = [];
       document.getElementById("measure-readout").textContent =
-        "Click any 2 points on the map to measure distance, HF/VHF azimuth, walk time, and cargo-bike/wagon ETA.";
+        "Click any 2 points on the map to measure distance, bearing, and walk/bike time.";
       refreshMeasureGeometry();
     });
 

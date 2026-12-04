@@ -5,17 +5,20 @@ Outputs:
   _site/binder/index.html — Built strictly from tracked binder/cards.toml (never custom_cards.toml)
   _site/prep/index.html   — Public Supply Planner with collapsed inline gear drawers
   _site/calc/index.html   — Public Emergency Calculators with upstream manifest.toml source links
-  _site/gear/index.html   — Hardware & Gear Guide driven by site/gear_catalog.toml
-  _site/favicon.svg       — Inline Stormlamp SVG favicon
-  _site/.nojekyll         — GitHub Pages marker
-  _site/_headers          — Cloudflare Pages / Netlify security headers with matching CSP hashes
+  _site/gear/index.html        — Hardware & Gear Guide driven by site/gear_catalog.toml
+  _site/stormlamp-offline.zip  — Standalone offline bundle (cards, planner, calculators)
+  _site/favicon.svg            — Inline Stormlamp SVG favicon
+  _site/.nojekyll              — GitHub Pages marker
+  _site/_headers               — Cloudflare Pages / Netlify security headers with matching CSP hashes
 """
 
 from __future__ import annotations
 
+import base64
 import datetime as dt
 import html
 import re
+import zipfile
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -42,6 +45,8 @@ from stormlamp_site.templates import (
     inject_csp_and_security_meta,
     render_gear_guide_page,
     render_landing_page,
+    render_offline_header,
+    render_offline_nav_links,
     render_public_header,
     render_public_nav_links,
     render_public_prep_body_end_html,
@@ -65,8 +70,8 @@ class BuildReport:
     stale_degraded_gear: tuple[str, ...]
 
 
-def _render_public_binder_html(repo_root: Path, *, base_path: str) -> str:
-    """Render public `/binder/` strictly from tracked `binder/cards.toml` with CSP-clean print."""
+def _render_binder_with_header(repo_root: Path, *, header_html: str) -> str:
+    """Render tracked `binder/cards.toml` with a custom header and CSP-clean print button."""
     binder_dir = repo_root / "binder"
     # Explicitly pass custom_binder_dir=None so private $CORPUS_ROOT/binder/custom_cards.toml
     # can NEVER leak into the public static build.
@@ -77,21 +82,7 @@ def _render_public_binder_html(repo_root: Path, *, base_path: str) -> str:
 
     raw_html = render_interactive_binder_html(modules, cards)
 
-    public_hdr = render_public_header(
-        title="Printable Emergency Cards",
-        subtitle=(
-            "Pick the modules that fit your household, optionally pre-fill local numbers "
-            "and shutoffs, and print on any monochrome printer."
-        ),
-        active="binder",
-        base_path=base_path,
-        right_html=(
-            '<button type="button" id="btn-print-binder" class="btn primary print-btn">'
-            "Print / Save PDF</button>"
-        ),
-        extra_class="screen-only",
-    )
-    replaced, count = _SITE_HEADER_RE.subn(public_hdr, raw_html, count=1)
+    replaced, count = _SITE_HEADER_RE.subn(header_html, raw_html, count=1)
     if count != 1:
         raise RuntimeError("Failed to replace binder site header for public static build")
 
@@ -110,6 +101,171 @@ def _render_public_binder_html(repo_root: Path, *, base_path: str) -> str:
     if 'onclick="' in replaced:
         raise RuntimeError("Public binder HTML still contains an inline onclick attribute")
     return replaced
+
+
+def _render_public_binder_html(repo_root: Path, *, base_path: str) -> str:
+    """Render public `/binder/` strictly from tracked `binder/cards.toml` with CSP-clean print."""
+    public_hdr = render_public_header(
+        title="Printable Emergency Cards",
+        subtitle=(
+            "Pick the modules that fit your household, optionally pre-fill local numbers "
+            "and shutoffs, and print on any monochrome printer."
+        ),
+        active="binder",
+        base_path=base_path,
+        right_html=(
+            '<button type="button" id="btn-print-binder" class="btn primary print-btn">'
+            "Print / Save PDF</button>"
+        ),
+        extra_class="screen-only",
+    )
+    return _render_binder_with_header(repo_root, header_html=public_hdr)
+
+
+_OFFLINE_README_TXT = """Stormlamp Offline Bundle
+========================
+
+Open any of these files directly in your browser (no internet required):
+
+  - cards.html           24 printable 0-watt emergency cards (print before an outage)
+  - supply-planner.html  Household water, food, medical, outage & evacuation checklist
+  - calculators.html     EPA bleach, WHO ORS, mg/kg dosing, USDA canning, battery & units
+
+Everything runs locally in your browser with zero external requests.
+"""
+
+
+def _write_offline_zip_bundle(repo_root: Path, zip_path: Path) -> None:
+    """Build deterministic `stormlamp-offline.zip` with 3 standalone zero-CDN HTML tools."""
+    icon_b64 = base64.b64encode(STORMLAMP_FAVICON_SVG.encode("utf-8")).decode("ascii")
+    inline_icon = f"data:image/svg+xml;base64,{icon_b64}"
+
+    # 1. cards.html
+    cards_hdr = render_offline_header(
+        title="Printable Emergency Cards",
+        subtitle=(
+            "Pick the modules that fit your household, optionally pre-fill local numbers "
+            "and shutoffs, and print on any monochrome printer."
+        ),
+        active="binder",
+        right_html=(
+            '<button type="button" id="btn-print-binder" class="btn primary print-btn">'
+            "Print / Save PDF</button>"
+        ),
+        extra_class="screen-only",
+    )
+    cards_raw = _render_binder_with_header(repo_root, header_html=cards_hdr)
+    cards_html, _ = inject_csp_and_security_meta(
+        cards_raw,
+        base_path="/",
+        description="Stormlamp 0-watt printable emergency cards (offline bundle).",
+        favicon_href=inline_icon,
+    )
+
+    # 2. supply-planner.html (strictly link-free buying specs, zero merchant URLs)
+    offline_prep_refs = {
+        "water": (
+            '<a href="calculators.html#water">Water Chlorination Calculator</a> &middot; '
+            '<a href="cards.html">Printable Emergency Cards</a>'
+        ),
+        "food": '<a href="calculators.html#canning">USDA Pressure Canning Calculator</a>',
+        "health": (
+            '<a href="calculators.html#ors">ORS Rehydration Calculator</a> &middot; '
+            '<a href="calculators.html#dosing">mg/kg Dosing Calculator</a> &middot; '
+            '<a href="cards.html">Printable Emergency Cards</a>'
+        ),
+        "power": (
+            '<a href="calculators.html#power">Battery &amp; Solar Calculator</a> &middot; '
+            '<a href="cards.html">Printable Prep Cards</a>'
+        ),
+    }
+    prep_raw = render_prep_planner_page(
+        nav_html=render_offline_nav_links(active="prep"),
+        reference_bars=offline_prep_refs,
+        export_hint="Works 100% offline. Copy or print your checklist anytime.",
+    )
+    prep_html, _ = inject_csp_and_security_meta(
+        prep_raw,
+        base_path="/",
+        description="Stormlamp offline household supply planner.",
+        favicon_href=inline_icon,
+    )
+
+    # 3. calculators.html
+    calc_hdr = render_offline_header(
+        title="Emergency Calculators",
+        subtitle=(
+            "Offline water disinfection, oral rehydration, weight-based dosing, "
+            "pressure canning, battery runtime, and unit conversion."
+        ),
+        active="calc",
+    )
+    offline_calc_refs = {
+        "water": (
+            '<a class="ref-link" href="cards.html">Printable Prep Cards (Card B1)</a> &middot; '
+            '<span class="ref-note">EPA Emergency Disinfection of Drinking Water table.</span>'
+        ),
+        "ors": (
+            '<a class="ref-link" href="cards.html">Printable Prep Cards (Card B1)</a> &middot; '
+            '<span class="ref-note">WHO reduced-osmolarity homemade ORS formula.</span>'
+        ),
+        "dosing": (
+            '<span class="ref-note">'
+            "Weight-based mg/kg arithmetic helper &mdash; verify dose range against your "
+            "drug label or medical reference."
+            "</span>"
+        ),
+        "canning": (
+            '<span class="ref-note">'
+            "USDA Complete Guide to Home Canning altitude PSI adjustments &amp; botulism safety boil."
+            "</span>"
+        ),
+        "power": (
+            '<a class="ref-link" href="cards.html">Printable Prep Cards (Card O1)</a> &middot; '
+            '<span class="ref-note">'
+            "Based on standard battery math &mdash; verify against your battery and inverter manuals."
+            "</span>"
+        ),
+    }
+    calc_raw = render_calculators_page(
+        header_html=calc_hdr,
+        reference_bars=offline_calc_refs,
+        noscript_html=(
+            'Static reference tables remain available in <a href="cards.html">0-Watt Printable Cards</a> '
+            'and <a href="supply-planner.html">Household Supply Planner</a>.'
+        ),
+        footer_html=(
+            'Stormlamp Offline Calculators &middot; <a href="cards.html" '
+            'style="color:var(--accent);text-decoration:none;font-weight:600;">0-Watt Cards</a>'
+        ),
+    )
+    calc_html, _ = inject_csp_and_security_meta(
+        calc_raw,
+        base_path="/",
+        description="Stormlamp offline emergency calculators.",
+        favicon_href=inline_icon,
+    )
+
+    # Guard: offline bundle HTML files must have zero dead /emergency/ or external http(s) hrefs
+    external_or_dead_href_re = re.compile(r'href\s*=\s*["\'](?:https?:|/emergency)', re.IGNORECASE)
+    offline_pages = {
+        "stormlamp-offline/cards.html": cards_html,
+        "stormlamp-offline/supply-planner.html": prep_html,
+        "stormlamp-offline/calculators.html": calc_html,
+    }
+    for name, content in offline_pages.items():
+        if external_or_dead_href_re.search(content):
+            raise RuntimeError(f"Offline bundle {name} contains an external or /emergency href")
+
+    with zipfile.ZipFile(zip_path, mode="w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
+        for arcname, text in [
+            ("stormlamp-offline/README.txt", _OFFLINE_README_TXT),
+            *offline_pages.items(),
+        ]:
+            info = zipfile.ZipInfo(arcname, date_time=(2026, 1, 1, 0, 0, 0))
+            info.compress_type = zipfile.ZIP_DEFLATED
+            info.external_attr = 0o644 << 16
+            zf.writestr(info, text.encode("utf-8"))
 
 
 def _render_cloudflare_headers(route_csps: dict[str, str]) -> str:
@@ -264,6 +420,7 @@ def build_public_site(
 
     (output_dir / "favicon.svg").write_text(STORMLAMP_FAVICON_SVG, encoding="utf-8")
     (output_dir / ".nojekyll").write_text("", encoding="utf-8")
+    _write_offline_zip_bundle(repo_root, output_dir / "stormlamp-offline.zip")
 
     route_csps = {
         "/": landing_csp,

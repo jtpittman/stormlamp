@@ -2075,3 +2075,45 @@ def test_emergency_prep_planner_portal_rest_mcp_and_agent_tool(
             assert degraded.status_code == 200
             assert "StormlampPrep" in degraded.text
 
+
+def test_self_hosted_portal_aed_ux_cleanliness(sample_clinical_corpus: Path) -> None:
+    """Self-hosted portal omits internal doc_id slugs, raw citation brackets, and noisy jargon."""
+    embedder = HashedClinicalEmbedder(dim=128)
+    manifest = load_manifest(repo_root() / "manifest.toml")
+    ingest_corpus(manifest, sample_clinical_corpus, embedder=embedder, parser_backend="poppler-xml")
+    cfg = load_settings(
+        overrides={
+            "CORPUS_ROOT": str(sample_clinical_corpus),
+            "UPLOAD_API_KEY": "secret-upload-passcode",
+        }
+    )
+    app = create_app(cfg, embedder=embedder)
+    with TestClient(app) as tc:
+        search_html = tc.get("/emergency/search", params={"q": "amoxicillin"}).text
+        assert "Page 1</span>" in search_html
+        assert "[msf-essential-drugs, p. 1]" not in search_html
+        assert "Reference manual" not in search_html
+        assert ">Page Scan<" not in search_html
+
+        manuals_html = tc.get("/emergency/manuals").text
+        assert '<div class="doc-id">' not in manuals_html
+
+        reader_html = tc.get("/emergency/reader/msf-eonc/1").text
+        assert "Original manual reader" not in reader_html
+        assert "[msf-eonc, p. 1]" not in reader_html
+        assert "rather than relying on AI summaries" not in reader_html
+        assert "Confirm exact dosages, units, and warnings directly on this page." in reader_html
+
+        upload_html = tc.get("/emergency/upload").text
+        assert "150 MB" in upload_html
+        assert "150 MiB" not in upload_html
+        assert "UPLOAD_API_KEY" not in upload_html
+
+        maps_html = tc.get("/emergency/maps").text
+        assert "Light Map" in maps_html
+        assert "Daylight Mode" not in maps_html
+        assert "HF/VHF azimuth" not in maps_html
+        assert 'href="/emergency">Library</a>' in maps_html
+        assert 'href="/emergency/upload">Add Manuals</a>' in maps_html
+
+
