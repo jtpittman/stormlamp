@@ -1032,6 +1032,7 @@ def _render_emergency_portal_html(
     corrected_query: str = "",
     misspelled_words: list[str] | None = None,
     cards_outside_filter: list[GoldenMinuteCard] | None = None,
+    kiwix_installed: bool = True,
 ) -> str:
     """Render the library home / search results page.
 
@@ -1261,15 +1262,26 @@ def _render_emergency_portal_html(
                 if scoped
                 else ""
             )
-            hit_blocks.append(
-                '<div class="panel empty-msg" id="no-results" role="status">'
-                f"<strong>No page in {where} contains &ldquo;{escaped_q}&rdquo;.</strong> "
-                f"{widen_html}"
-                "Check the spelling or try different words. "
-                "The quick cards are below, or browse "
-                '<a href="/emergency/manuals">all manuals</a> and '
-                '<a href="/kiwix/">Kiwix</a>.</div>'
-            )
+            kiwix_link = ' and <a href="/kiwix/">Kiwix</a>' if kiwix_installed else ""
+            if clean_scope == "kiwix" and not doc_filter and not kiwix_installed:
+                # Nothing was searched, so do not word it as a failed search.
+                hit_blocks.append(
+                    '<div class="panel empty-msg" id="no-results" role="status">'
+                    "<strong>Kiwix, the offline encyclopedia, is not set up on this Stormlamp, "
+                    "so this filter has nothing to search.</strong> "
+                    f"{widen_html}"
+                    "The quick cards are below, or browse "
+                    '<a href="/emergency/manuals">all manuals</a>.</div>'
+                )
+            else:
+                hit_blocks.append(
+                    '<div class="panel empty-msg" id="no-results" role="status">'
+                    f"<strong>No page in {where} contains &ldquo;{escaped_q}&rdquo;.</strong> "
+                    f"{widen_html}"
+                    "Check the spelling or try different words. "
+                    "The quick cards are below, or browse "
+                    f'<a href="/emergency/manuals">all manuals</a>{kiwix_link}.</div>'
+                )
         if closest_hits:
             hit_blocks.append(
                 '<h3 class="closest-hdr" id="closest-pages">Closest pages by meaning</h3>'
@@ -4101,6 +4113,7 @@ def create_app(
             corrected_query=effective if effective != cleaned else "",
             misspelled_words=misspelled,
             cards_outside_filter=outside_cards,
+            kiwix_installed=bool(zim_mgr.archive_ids),
         )
         return HTMLResponse(content=html_doc)
 

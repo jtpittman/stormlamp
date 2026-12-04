@@ -631,3 +631,23 @@ def test_a_filter_never_hides_a_matching_quick_card_silently(sample_clinical_cor
 
     # The pill says what the filter really covers.
     assert ">Water, Food &amp; Power</a>" in household
+
+
+def test_kiwix_filter_says_when_kiwix_is_not_set_up(sample_clinical_corpus: Path) -> None:
+    manifest = load_manifest(Path("manifest.toml"))
+    embedder = HashedClinicalEmbedder()
+    ingest_corpus(manifest, sample_clinical_corpus, embedder=embedder, parser_backend="poppler-xml")
+    cfg = load_settings(overrides={"CORPUS_ROOT": str(sample_clinical_corpus)})
+    tc = TestClient(create_app(cfg, embedder=embedder))
+
+    # The sample library has no ZIM files.
+    page = tc.get("/emergency/search", params={"q": "cpr", "scope": "kiwix"}).text
+    empty = page.split('id="no-results"')[1].split("</div>")[0]
+    assert "Kiwix, the offline encyclopedia, is not set up on this Stormlamp" in empty
+    assert "Search everything for &ldquo;cpr&rdquo;</a>" in empty
+    assert "No page in" not in empty
+    assert 'href="/kiwix/"' not in empty
+
+    # An unfiltered miss no longer offers a Kiwix link that leads nowhere.
+    miss = tc.get("/emergency/search", params={"q": "xqzv flurbo"}).text
+    assert 'href="/kiwix/"' not in miss.split('id="no-results"')[1].split("</div>")[0]
