@@ -1293,7 +1293,8 @@ _SCRIPT = r"""
         type: "info",
         lead: "Space & weight note:",
         text: fmtVolShort(p.totalGal, 0) + " weighs ~" + fmtWt(p.totalWaterLb, 0) +
-          ". For stretches this long, 55-gal food-grade drums or a gravity/pump filter + " +
+          ". For stretches this long, " + (state.unit === "metric" ? "200 L" : "55-gal") +
+          " food-grade drums or a gravity/pump filter + " +
           "disinfection backup take much less space than individual jugs."
       });
     }
@@ -1319,7 +1320,9 @@ _SCRIPT = r"""
         id: "water_treatment",
         title: "Water treatment backup (filter + plain unscented bleach + dropper)",
         qty: "1 kit",
-        note: "Rolling boil (1 min; 3 min above 5,000 ft) or plain unscented household bleach " +
+        note: "Rolling boil (1 min; 3 min above " +
+          (state.unit === "metric" ? "1,500 m" : "5,000 ft") +
+          ") or plain unscented household bleach " +
           "(5.25\u20138.25%). For parasites like Cryptosporidium, boil or pair bleach with a " +
           "\u22641 micron / cyst-rated filter."
       }
@@ -1452,7 +1455,8 @@ _SCRIPT = r"""
         id: "backup_toilet",
         title: "Backup waterless toilet kit (if municipal water stops)",
         qty: "2 buckets + bags",
-        note: "Two 5-gal buckets with tight lids + snap-on seat, heavy contractor bags " +
+        note: "Two " + (state.unit === "metric" ? "20 L" : "5-gal") +
+          " buckets with tight lids + snap-on seat, heavy contractor bags " +
           "(3+ mil), and kitty litter or sawdust. Separating liquids cuts odor sharply."
       });
     }

@@ -147,3 +147,14 @@ def test_prep_ui_remembers_whether_grab_and_go_is_open() -> None:
     assert "evacOpen: !!(evacDetails && evacDetails.open)" in page
     assert 'typeof saved.evacOpen === "boolean") evacDetails.open = saved.evacOpen' in page
     assert 'addEventListener("toggle", function () { render(); saveState(); })' in page
+
+
+def test_prep_ui_notes_follow_the_unit_switch() -> None:
+    page = render_prep_planner_page()
+    assert '(state.unit === "metric" ? "1,500 m" : "5,000 ft")' in page
+    assert '(state.unit === "metric" ? "20 L" : "5-gal")' in page
+    assert '(state.unit === "metric" ? "200 L" : "55-gal")' in page
+    # No checklist note hard-codes the imperial figure any more.
+    assert "above 5,000 ft)" not in page
+    assert '"Two 5-gal buckets' not in page
+    assert "long, 55-gal food-grade" not in page
