@@ -705,3 +705,20 @@ def test_result_excerpts_are_short_and_highlight_the_search_words() -> None:
     )
     assert _highlight_terms('<a href="/burns">x</a>', ["burns"]) == '<a href="/burns">x</a>'
 
+
+def test_phone_results_page_drops_starter_chips_and_tagline(sample_clinical_corpus: Path) -> None:
+    manifest = load_manifest(Path("manifest.toml"))
+    embedder = HashedClinicalEmbedder()
+    ingest_corpus(manifest, sample_clinical_corpus, embedder=embedder, parser_backend="poppler-xml")
+    cfg = load_settings(overrides={"CORPUS_ROOT": str(sample_clinical_corpus)})
+    tc = TestClient(create_app(cfg, embedder=embedder))
+
+    results = tc.get("/emergency/search", params={"q": "baby choking"}).text
+    home = tc.get("/emergency").text
+    assert '<body class="has-query">' in results
+    assert '<body class="no-query">' in home
+    # The chips stay in the markup (desktop still shows them); phones hide them on results.
+    assert 'class="topic-row"' in results
+    phone_css = results.split("@media (max-width: 640px) {")[-1].split("</style>")[0]
+    assert "body.has-query .topic-row," in phone_css
+    assert "body.has-query header.site-hdr .subtitle { display: none; }" in phone_css

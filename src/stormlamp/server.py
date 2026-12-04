@@ -1436,6 +1436,10 @@ def _render_emergency_portal_html(
         show_ai_chat=show_ai_chat,
     )
 
+    # Results pages drop the starter chips and the tagline on phones, so the matched card's
+    # first action and its steps are on screen without scrolling.
+    body_class = "has-query" if has_query else "no-query"
+
     cards_section = ""
     if not has_query or not matched_cards:
         cards_heading = (
@@ -1819,6 +1823,8 @@ def _render_emergency_portal_html(
       object-position: top;
     }}
     .diagram a {{ display: block; text-decoration: none; }}
+    body.has-query .topic-row,
+    body.has-query header.site-hdr .subtitle {{ display: none; }}
     .scan-cap {{
       display: block;
       margin-top: 0.3rem;
@@ -1829,7 +1835,7 @@ def _render_emergency_portal_html(
   }}
   </style>
 </head>
-<body>
+<body class="{body_class}">
 <div class="wrap">
   {site_hdr}
   <section class="search-panel" aria-label="Search offline library">
