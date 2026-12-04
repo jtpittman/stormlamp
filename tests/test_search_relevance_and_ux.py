@@ -224,6 +224,13 @@ def test_search_scopes_reader_jump_manuals_filter_and_favicon(sample_clinical_co
     assert manuals.status_code == 200
     assert "Content-Security-Policy" in manuals.headers
     assert 'id="manual-filter"' in manuals.text
+    # The filter is by title only and says so; a topic is handed to the library search.
+    assert 'manuals by title..." aria-label="Filter manuals by title">' in manuals.text
+    assert "by title or topic" not in manuals.text
+    assert 'id="filter-search-inside" class="filter-inside" hidden>' in manuals.text
+    assert "No manual title matches that." in manuals.text
+    assert "insideLink.href = '/emergency/search?q=' + encodeURIComponent(typed);" in manuals.text
+    assert "insideLink.textContent = 'Search inside all manuals for " in manuals.text
     assert 'data-cat-filter="household"' in manuals.text
 
     # 5. /emergency/favicon.svg works under the /emergency* proxy prefix

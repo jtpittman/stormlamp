@@ -4457,16 +4457,21 @@ def create_app(
                 '<section class="panel filter-panel" aria-label="Filter manuals">\n'
                 '  <div class="filter-top">\n'
                 f'    <input id="manual-filter" type="search" '
-                f'placeholder="Filter {len(docs)} manuals by title or topic..." '
-                'aria-label="Filter manuals">\n'
+                f'placeholder="Filter {len(docs)} manuals by title..." '
+                'aria-label="Filter manuals by title">\n'
                 '    <span id="filter-count" class="filter-count">'
                 f"Showing {len(docs)} of {len(docs)}</span>\n"
                 "  </div>\n"
                 f'  <div class="cat-pills" role="group" aria-label="Category filter">'
                 f"{''.join(cat_pills)}</div>\n"
                 "</section>\n"
+                # This box filters by title only. A topic such as "bleach" is inside the
+                # manuals, so point to the library search instead of stopping at "no match".
+                '<p id="filter-search-inside" class="filter-inside" hidden>'
+                'Looking for a topic, not a title? <a id="filter-search-link" href="/emergency">'
+                "Search inside all manuals</a></p>\n"
                 '<div id="filter-empty" class="panel empty-filter" hidden>'
-                'No manuals match that filter. '
+                'No manual title matches that. '
                 '<button type="button" id="filter-reset" class="link-btn">Clear filter</button>'
                 "</div>"
             )
@@ -4549,7 +4554,14 @@ def create_app(
     font-size: 0.88rem;
     color: var(--muted);
   }}
-  .empty-filter[hidden] {{ display: none; }}
+  .empty-filter[hidden], .filter-inside[hidden] {{ display: none; }}
+  .filter-inside {{ margin: 0 0 0.7rem; font-size: 0.9rem; color: var(--muted); }}
+  .filter-inside a {{
+    display: inline-block;
+    padding: 0.35rem 0;
+    color: var(--accent);
+    font-weight: 700;
+  }}
   .link-btn {{
     background: none;
     border: 0;
@@ -4744,6 +4756,9 @@ def create_app(
   const banner = document.getElementById('del-banner');
   const inp = document.getElementById('manual-filter');
   const countEl = document.getElementById('filter-count');
+  const insideEl = document.getElementById('filter-search-inside');
+  const insideLink = document.getElementById('filter-search-link');
+  let lastShown = -1;
   const emptyEl = document.getElementById('filter-empty');
   const resetBtn = document.getElementById('filter-reset');
   const pills = Array.from(document.querySelectorAll('[data-cat-filter]'));
@@ -4802,10 +4817,24 @@ def create_app(
     }}
     if (countEl) countEl.textContent = 'Showing ' + shown + ' of ' + total;
     if (emptyEl) emptyEl.hidden = shown > 0 || total === 0;
+    // Offer the search inside the manuals for whatever is typed.
+    const typed = inp ? inp.value.trim() : '';
+    if (insideEl && insideLink) {{
+      insideEl.hidden = !typed;
+      insideLink.href = '/emergency/search?q=' + encodeURIComponent(typed);
+      insideLink.textContent = 'Search inside all manuals for \u201c' + typed + '\u201d';
+    }}
+    lastShown = shown;
   }}
 
   if (inp) {{
     inp.addEventListener('input', applyFilter);
+    // Enter on a title filter that matches nothing means "search for it".
+    inp.addEventListener('keydown', (ev) => {{
+      if (ev.key === 'Enter' && inp.value.trim() && lastShown === 0 && insideLink) {{
+        window.location.href = insideLink.href;
+      }}
+    }});
     for (const pill of pills) {{
       pill.addEventListener('click', () => {{
         activeCat = pill.getAttribute('data-cat-filter') || 'all';
