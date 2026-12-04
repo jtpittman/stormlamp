@@ -79,3 +79,19 @@ def test_rendered_binder_tags_only_mapped_write_in_lines() -> None:
         assert page.count(f'<input type="text" data-prefill-key="{field.key}"') == 1
     assert "data-fill-label" not in page
     assert "indexOf" not in page
+
+
+def test_builder_saves_and_restores_selection_layout_and_prefill() -> None:
+    modules, cards = load_binder_modules_and_cards(repo_root() / "binder")
+    page = render_interactive_binder_html(modules, cards)
+
+    assert "const STORAGE_KEY = 'stormlamp_binder_v1';" in page
+    assert "localStorage.setItem(STORAGE_KEY" in page
+    assert "localStorage.getItem(STORAGE_KEY" in page
+    # Every control that changes the printout saves: modules, cards, presets, size, pre-fill.
+    assert page.count("saveState();") == 5
+    # Restore runs before the first paint of the selection; the public site build appends
+    # its print wiring before this exact tail, so the tail must stay last.
+    assert page.count("  restoreState();\n  showLinkedCard();\n  syncCardsFromUI();\n})();") == 1
+    assert "(saved on this device only)" in page
+    assert "stays in browser" not in page

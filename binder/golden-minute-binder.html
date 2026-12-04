@@ -620,7 +620,8 @@
       </div>
 
       <details class="adv-panel">
-        <summary>Pre-fill household numbers &amp; shutoffs before printing (stays in browser)</summary>
+        <summary>Pre-fill household numbers &amp; shutoffs before printing
+          (saved on this device only)</summary>
         <div class="prefill-grid">
           <label>Home Address &amp; Cross-Street
             <input type="text" data-prefill-key="address" placeholder="e.g. 742 Evergreen Ter (at Oak St)">
@@ -772,17 +773,95 @@
     if (countEl) countEl.textContent = String(visible);
   }
 
+  // Remember the builder on this device so a reload or a return visit keeps the household's
+  // card selection, print size and pre-filled lines. Nothing is sent anywhere.
+  const STORAGE_KEY = 'stormlamp_binder_v1';
+  const layoutRadios = Array.from(document.querySelectorAll('input[name="layout_mode"]'));
+  const prefillInputs = Array.from(document.querySelectorAll('input[data-prefill-key]'));
+  const urlParams = new URLSearchParams(window.location.search);
+
+  function applyLayout(mode) {
+    document.body.classList.toggle('layout-half', mode === 'half');
+    document.body.classList.toggle('layout-full', mode !== 'half');
+  }
+
+  function applyPrefill(inp) {
+    const key = inp.dataset.prefillKey;
+    for (const span of document.querySelectorAll('.fill-val[data-prefill-key]')) {
+      if (span.dataset.prefillKey === key) span.textContent = inp.value;
+    }
+  }
+
+  function saveState() {
+    const saved = { mods: {}, cards: {}, layout: 'full', prefill: {} };
+    for (const mb of modBoxes) saved.mods[mb.value] = mb.checked;
+    for (const cb of cardBoxes) saved.cards[cb.value] = cb.checked;
+    for (const rb of layoutRadios) if (rb.checked) saved.layout = rb.value;
+    for (const inp of prefillInputs) saved.prefill[inp.dataset.prefillKey] = inp.value;
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(saved));
+    } catch (_) {}
+  }
+
+  function restoreState() {
+    let saved = null;
+    try {
+      saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
+    } catch (_) {}
+    if (!saved || typeof saved !== 'object') return;
+    // A link that names a preset or print size wins over what was saved.
+    if (!urlParams.has('preset')) {
+      const mods = saved.mods && typeof saved.mods === 'object' ? saved.mods : {};
+      const cards = saved.cards && typeof saved.cards === 'object' ? saved.cards : {};
+      for (const mb of modBoxes) {
+        if (typeof mods[mb.value] === 'boolean') mb.checked = mods[mb.value];
+      }
+      for (const cb of cardBoxes) {
+        if (typeof cards[cb.value] === 'boolean') cb.checked = cards[cb.value];
+      }
+    }
+    if (!urlParams.has('layout') && (saved.layout === 'half' || saved.layout === 'full')) {
+      for (const rb of layoutRadios) rb.checked = rb.value === saved.layout;
+      applyLayout(saved.layout);
+    }
+    const prefill = saved.prefill && typeof saved.prefill === 'object' ? saved.prefill : {};
+    for (const inp of prefillInputs) {
+      const val = prefill[inp.dataset.prefillKey];
+      if (typeof val === 'string') {
+        inp.value = val;
+        applyPrefill(inp);
+      }
+    }
+  }
+
+  // A link to one card (#card-...) must show that card even if it was unticked earlier.
+  function showLinkedCard() {
+    const hash = window.location.hash || '';
+    if (!hash.startsWith('#card-')) return;
+    const cardId = decodeURIComponent(hash.slice('#card-'.length));
+    for (const cb of cardBoxes) {
+      if (cb.value === cardId) cb.checked = true;
+    }
+    syncCardsFromUI();
+    const el = document.getElementById('card-' + cardId);
+    if (el) el.scrollIntoView();
+  }
+
   for (const mb of modBoxes) {
     mb.addEventListener('change', function() {
       for (const cb of cardBoxes) {
         if (cb.dataset.mod === mb.value) cb.checked = mb.checked;
       }
       syncCardsFromUI();
+      saveState();
     });
   }
 
   for (const cb of cardBoxes) {
-    cb.addEventListener('change', syncCardsFromUI);
+    cb.addEventListener('change', function() {
+      syncCardsFromUI();
+      saveState();
+    });
   }
 
   for (const btn of document.querySelectorAll('.preset-btn')) {
@@ -791,25 +870,26 @@
       for (const mb of modBoxes) mb.checked = mods.has(mb.value);
       for (const cb of cardBoxes) cb.checked = mods.has(cb.dataset.mod);
       syncCardsFromUI();
+      saveState();
     });
   }
 
-  for (const rb of document.querySelectorAll('input[name="layout_mode"]')) {
+  for (const rb of layoutRadios) {
     rb.addEventListener('change', function() {
-      document.body.classList.toggle('layout-half', rb.value === 'half');
-      document.body.classList.toggle('layout-full', rb.value !== 'half');
+      applyLayout(rb.value);
+      saveState();
     });
   }
 
-  for (const inp of document.querySelectorAll('input[data-prefill-key]')) {
+  for (const inp of prefillInputs) {
     inp.addEventListener('input', function() {
-      const key = inp.dataset.prefillKey;
-      for (const span of document.querySelectorAll('.fill-val[data-prefill-key]')) {
-        if (span.dataset.prefillKey === key) span.textContent = inp.value;
-      }
+      applyPrefill(inp);
+      saveState();
     });
   }
 
+  restoreState();
+  showLinkedCard();
   syncCardsFromUI();
 })();
 </script>
