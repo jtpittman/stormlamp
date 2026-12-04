@@ -2321,26 +2321,52 @@ _UI_JS = """(function () {
       });
     }
 
+    // Example loads add up: each tap switches one device on or off, and the daily load
+    // becomes the sum of the devices that are on ("CPAP + router" is two taps). They never
+    // touch inverter efficiency; a preset once flipped it to 100% without saying so.
     var loadPresets = document.querySelectorAll("[data-pwr-preset]");
+    function clearLoadPresets() {
+      for (var m = 0; m < loadPresets.length; m++) {
+        loadPresets[m].classList.remove("active");
+        loadPresets[m].setAttribute("aria-pressed", "false");
+      }
+      byId("pwr-load-sum").textContent = "";
+    }
+    function applyLoadPresets() {
+      var total = 0;
+      var parts = [];
+      for (var m = 0; m < loadPresets.length; m++) {
+        if (loadPresets[m].getAttribute("aria-pressed") !== "true") {
+          continue;
+        }
+        var wh = Number(loadPresets[m].getAttribute("data-wh-day"));
+        total += wh;
+        parts.push(loadPresets[m].getAttribute("data-name") + " " + wh);
+      }
+      if (parts.length === 0) {
+        byId("pwr-load-sum").textContent = "";
+        return;
+      }
+      byId("pwr-load-mode").value = "wh_day";
+      byId("pwr-load-wh").value = String(total);
+      byId("pwr-load-sum").textContent = "Daily load set to " + parts.join(" + ") +
+        (parts.length > 1 ? " = " + total : "") + " Wh/day.";
+    }
     for (var lp = 0; lp < loadPresets.length; lp++) {
       loadPresets[lp].addEventListener("click", function (ev) {
         var btn = ev.currentTarget;
-        var mode = btn.getAttribute("data-load-mode") || "watts_hours";
-        var eff = btn.getAttribute("data-eff") || "85";
-        byId("pwr-load-mode").value = mode;
-        byId("pwr-eff").value = eff;
-        if (mode === "wh_day") {
-          byId("pwr-load-wh").value = btn.getAttribute("data-wh") || "1200";
-        } else {
-          byId("pwr-load-w").value = btn.getAttribute("data-w") || "50";
-          byId("pwr-load-h").value = btn.getAttribute("data-h") || "8";
-        }
-        for (var m = 0; m < loadPresets.length; m++) {
-          loadPresets[m].classList.remove("active");
-        }
-        btn.classList.add("active");
+        var on = btn.getAttribute("aria-pressed") !== "true";
+        btn.setAttribute("aria-pressed", on ? "true" : "false");
+        btn.classList.toggle("active", on);
+        applyLoadPresets();
         updatePower();
       });
+    }
+    // Typing a load by hand takes over from the example chips.
+    var loadFieldIds = ["pwr-load-mode", "pwr-load-wh", "pwr-load-w", "pwr-load-h"];
+    for (var lf = 0; lf < loadFieldIds.length; lf++) {
+      byId(loadFieldIds[lf]).addEventListener("input", clearLoadPresets);
+      byId(loadFieldIds[lf]).addEventListener("change", clearLoadPresets);
     }
 
     bindUnitConverters();
@@ -2882,25 +2908,26 @@ def render_calculators_page(
     </div>
 
     <div class="field" style="margin-bottom:0.85rem;">
-      <label>Example Loads</label>
-      <div class="chip-row" aria-label="Example battery load presets">
+      <label>Example Loads (tap each device you run; tap again to remove)</label>
+      <div class="chip-row" aria-label="Example battery loads; each one adds to the daily load">
         <button type="button" class="chip-btn" data-pwr-preset="router"
-          data-load-mode="watts_hours" data-w="10" data-h="24" data-eff="100">
-          Router / Fiber (~10W DC, 24h)
+          data-name="Router" data-wh-day="240" aria-pressed="false">
+          Router / Fiber (~10W, 24h)
         </button>
         <button type="button" class="chip-btn" data-pwr-preset="blanket"
-          data-load-mode="watts_hours" data-w="50" data-h="8" data-eff="85">
+          data-name="Blanket" data-wh-day="400" aria-pressed="false">
           Electric Blanket (~50W, 8h)
         </button>
         <button type="button" class="chip-btn" data-pwr-preset="cpap"
-          data-load-mode="watts_hours" data-w="35" data-h="8" data-eff="85">
+          data-name="CPAP" data-wh-day="280" aria-pressed="false">
           CPAP (~35W, 8h)
         </button>
         <button type="button" class="chip-btn" data-pwr-preset="fridge"
-          data-load-mode="wh_day" data-wh="1200" data-eff="85">
+          data-name="Fridge" data-wh-day="1200" aria-pressed="false">
           Fridge (~1,200 Wh/day)
         </button>
       </div>
+      <span id="pwr-load-sum" class="hint" aria-live="polite"></span>
     </div>
 
     <div class="form-grid">

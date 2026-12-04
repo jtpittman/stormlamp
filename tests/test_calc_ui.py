@@ -1146,3 +1146,27 @@ def test_dosing_form_order_and_single_strength_row() -> None:
     assert '<span class="unit-word">mg per</span>' in row
     assert "Per Volume: mL" not in dosing
     assert dosing.count("<label ") == 6
+
+
+def test_example_loads_add_up_and_leave_inverter_efficiency_alone() -> None:
+    page = render_calculators_page()
+    power = page.split('<section class="calc-card" id="power">')[1].split("</section>")[0]
+
+    chips = re.findall(
+        r'data-pwr-preset="(\w+)"\s+data-name="(\w+)" data-wh-day="(\d+)" aria-pressed="false"',
+        power,
+    )
+    assert chips == [
+        ("router", "Router", "240"),
+        ("blanket", "Blanket", "400"),
+        ("cpap", "CPAP", "280"),
+        ("fridge", "Fridge", "1200"),
+    ]
+    assert "tap each device you run; tap again to remove" in power
+    assert 'id="pwr-load-sum"' in power
+    # A preset no longer carries, or sets, an inverter efficiency.
+    assert "data-eff" not in page
+    handler = page.split("function applyLoadPresets()")[1].split("bindUnitConverters();")[0]
+    assert "pwr-eff" not in handler
+    assert "total += wh;" in handler
+    assert 'addEventListener("input", clearLoadPresets);' in handler
