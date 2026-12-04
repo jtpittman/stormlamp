@@ -427,6 +427,23 @@
       return qLower.split(/\s+/).every((t) => hay.includes(t));
     });
 
+    if (filtered.length === 0 && !coordMatch) {
+      // Say so instead of leaving a blank panel: this search only covers saved places.
+      const noneEl = document.createElement("div");
+      noneEl.className = "poi-empty";
+      const lead = document.createElement("strong");
+      lead.textContent = rawQ
+        ? "No saved places match \u201c" + rawQ + "\u201d."
+        : "No saved places in this category.";
+      noneEl.appendChild(lead);
+      noneEl.appendChild(document.createElement("br"));
+      noneEl.appendChild(document.createTextNode(
+        "This list only searches the places saved on this map, not every address. " +
+        (rawQ ? "Clear the search" : "Choose All") + " to see them all."
+      ));
+      listEl.appendChild(noneEl);
+    }
+
     filtered.forEach((lm) => {
       const card = document.createElement("div");
       card.className = "poi-item";
