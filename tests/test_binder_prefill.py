@@ -6,6 +6,7 @@ import re
 
 from stormlamp.binder import (
     PREFILL_FIELDS,
+    PRESET_MODULES,
     prefill_key_for_label,
     render_interactive_binder_html,
 )
@@ -101,10 +102,31 @@ def test_builder_saves_and_restores_selection_layout_and_prefill() -> None:
     assert "const STORAGE_KEY = 'stormlamp_binder_v1';" in page
     assert "localStorage.setItem(STORAGE_KEY" in page
     assert "localStorage.getItem(STORAGE_KEY" in page
-    # Every control that changes the printout saves: modules, cards, presets, size, pre-fill.
-    assert page.count("saveState();") == 5
+    # Every control that changes the printout saves: modules, cards, presets, reset, size,
+    # pre-fill.
+    assert page.count("saveState();") == 6
     # Restore runs before the first paint of the selection; the public site build appends
     # its print wiring before this exact tail, so the tail must stay last.
     assert page.count("  restoreState();\n  showLinkedCard();\n  syncCardsFromUI();\n})();") == 1
     assert "(saved on this device only)" in page
     assert "stays in browser" not in page
+
+
+def test_presets_add_modules_and_only_the_reset_replaces() -> None:
+    modules, cards = load_binder_modules_and_cards(repo_root() / "binder")
+    page = render_interactive_binder_html(modules, cards)
+
+    assert '<span class="preset-lbl">Add cards for:</span>' in page
+    # The starter preset is the reset, not one of the additive buttons.
+    assert page.count('class="preset-btn"') == len(PRESET_MODULES) - 1
+    assert 'class="preset-btn" data-preset="starter"' not in page
+    assert page.count('class="preset-reset" data-preset="starter"') == 1
+    assert "Reset to Default Core (9 cards)</button>" in page
+
+    add_handler = page.split("document.querySelectorAll('.preset-btn')) {\n    btn.addEventListener")[1]
+    add_handler = add_handler.split("saveState();")[0]
+    # Adding never unticks: the handler only ever sets checked = true.
+    assert "if (!mods.has(mb.value) || (mb.checked && !everything)) continue;" in add_handler
+    assert "checked = true" in add_handler
+    assert "mods.has(mb.value);" not in add_handler
+    assert "syncPresetButtons();" in page

@@ -62,6 +62,10 @@ PRESET_MODULES: dict[str, tuple[str, tuple[str, ...]]] = {
     ),
 }
 
+# The preset the "Reset to ..." button returns to: the cards a fresh page starts with.
+RESET_PRESET = "starter"
+
+
 @dataclass(frozen=True)
 class PrefillField:
     """One builder pre-fill input and the exact card write-in labels it may fill."""
@@ -265,10 +269,18 @@ def render_interactive_binder_html(
     clean_layout = "half" if layout.strip().lower() == "half" else "full"
     mod_by_id = {m.id: m for m in modules}
 
+    # Preset buttons add their modules to whatever is already ticked, so a household with a
+    # baby and a dog clicks both. The starter preset is the one way back, shown as a reset.
     preset_buttons_html = "\n".join(
         f'<button type="button" class="preset-btn" data-preset="{html.escape(pid)}" '
-        f'data-mods="{html.escape(",".join(mids))}">{html.escape(plabel)}</button>'
+        f'data-mods="{html.escape(",".join(mids))}" aria-pressed="false">'
+        f"{html.escape(plabel)}</button>"
         for pid, (plabel, mids) in PRESET_MODULES.items()
+        if pid != RESET_PRESET
+    )
+    preset_reset_html = (
+        f'<button type="button" class="preset-reset" data-preset="{RESET_PRESET}">'
+        f"Reset to {html.escape(PRESET_MODULES[RESET_PRESET][0])}</button>"
     )
 
     module_checks_html: list[str] = []
@@ -455,6 +467,29 @@ def render_interactive_binder_html(
     border-color: var(--accent);
     color: var(--accent);
     background: var(--accent-soft);
+  }}
+  .preset-lbl {{
+    align-self: center;
+    font-size: 0.85rem;
+    font-weight: 700;
+    color: var(--ink);
+  }}
+  .preset-btn[aria-pressed="true"] {{
+    border-color: var(--accent);
+    color: var(--accent);
+    background: var(--accent-soft);
+  }}
+  .preset-btn[aria-pressed="true"]::before {{ content: "\\2713\\00a0"; }}
+  .preset-reset {{
+    background: none;
+    border: none;
+    color: var(--accent);
+    font-size: 0.83rem;
+    font-weight: 600;
+    text-decoration: underline;
+    cursor: pointer;
+    min-height: 34px;
+    padding: 0.32rem 0.4rem;
   }}
   .mod-grid {{
     display: grid;
@@ -731,7 +766,9 @@ def render_interactive_binder_html(
       </div>
 
       <div class="preset-row">
+        <span class="preset-lbl">Add cards for:</span>
         {preset_buttons_html}
+        {preset_reset_html}
       </div>
 
       <div class="mod-grid">
@@ -787,6 +824,18 @@ def render_interactive_binder_html(
       }}
     }}
     if (countEl) countEl.textContent = String(visible);
+    syncPresetButtons();
+  }}
+
+  // A preset button shows a tick while every module it adds is switched on.
+  function syncPresetButtons() {{
+    const have = new Set(modBoxes.map(mb => mb.value));
+    const on = new Set(modBoxes.filter(mb => mb.checked).map(mb => mb.value));
+    for (const btn of document.querySelectorAll('.preset-btn')) {{
+      const mods = (PRESETS[btn.dataset.preset] || []).filter(m => have.has(m));
+      const all = mods.length > 0 && mods.every(m => on.has(m));
+      btn.setAttribute('aria-pressed', all ? 'true' : 'false');
+    }}
   }}
 
   // Remember the builder on this device so a reload or a return visit keeps the household's
@@ -880,7 +929,26 @@ def render_interactive_binder_html(
     }});
   }}
 
+  // Presets add. A module that is already on keeps any cards unticked one by one, except
+  // under the preset that names every module: "All Modules" must mean every card.
   for (const btn of document.querySelectorAll('.preset-btn')) {{
+    btn.addEventListener('click', function() {{
+      const mods = new Set(PRESETS[btn.dataset.preset] || []);
+      const everything = modBoxes.every(mb => mods.has(mb.value));
+      for (const mb of modBoxes) {{
+        if (!mods.has(mb.value) || (mb.checked && !everything)) continue;
+        mb.checked = true;
+        for (const cb of cardBoxes) {{
+          if (cb.dataset.mod === mb.value) cb.checked = true;
+        }}
+      }}
+      syncCardsFromUI();
+      saveState();
+    }});
+  }}
+
+  // The reset is the only control that switches modules off in bulk.
+  for (const btn of document.querySelectorAll('.preset-reset')) {{
     btn.addEventListener('click', function() {{
       const mods = new Set(PRESETS[btn.dataset.preset] || []);
       for (const mb of modBoxes) mb.checked = mods.has(mb.value);
