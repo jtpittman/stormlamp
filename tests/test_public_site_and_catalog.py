@@ -594,3 +594,40 @@ def test_public_site_builds_standalone_offline_zip_bundle(tmp_path: Path) -> Non
             assert 'href="supply-planner.html"' in content
             assert 'href="calculators.html"' in content
 
+
+
+_PUBLIC_PAGES = (
+    "index.html",
+    "binder/index.html",
+    "prep/index.html",
+    "calc/index.html",
+    "gear/index.html",
+)
+
+
+def _build_site_pages(tmp_path: Path) -> dict[str, str]:
+    from stormlamp_site.builder import build_public_site
+
+    out = tmp_path / "usability-site"
+    build_public_site(
+        repo_root=repo_root(),
+        output_dir=out,
+        base_path="/stormlamp/",
+        env={},
+        today=dt.date(2026, 12, 3),
+    )
+    return {rel: (out / rel).read_text("utf-8") for rel in _PUBLIC_PAGES}
+
+
+def test_public_pages_do_not_promise_offline_use_without_the_download(tmp_path: Path) -> None:
+    """The hosted pages have no service worker, so a reload with no network fails."""
+    pages = _build_site_pages(tmp_path)
+    landing = " ".join(pages["index.html"].split())
+    assert "and work offline once downloaded." in landing
+    for rel, page in pages.items():
+        flat = " ".join(page.split())
+        assert "100% offline in your browser" not in flat, rel
+        assert "Runs offline in your browser" not in flat, rel
+        assert "in your browser offline" not in flat, rel
+        assert "disruption. Works offline. " not in flat, rel
+    assert "Works offline once this page is open." in " ".join(pages["prep/index.html"].split())

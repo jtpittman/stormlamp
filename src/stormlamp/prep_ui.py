@@ -2177,7 +2177,8 @@ def render_prep_planner_page(
       </div>
     </div>
     <p class="subtitle">
-      Practical water, food, and home supply checklist for any disruption. Works offline.
+      Practical water, food, and home supply checklist for any disruption. Works offline once
+      this page is open.
     </p>
     <nav class="navlinks" aria-label="Stormlamp sections">
       {resolved_nav}

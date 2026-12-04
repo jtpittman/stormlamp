@@ -390,7 +390,8 @@ def render_landing_page(*, base_path: str = "/") -> str:
     <p class="hero-kicker">Zero-Watt Preparedness First</p>
     <h2 class="hero-title">Print your emergency cards before the power goes out.</h2>
     <p class="hero-lead">
-      Stormlamp's public tools run 100% offline in your browser with no accounts and no tracking.
+      Stormlamp's public tools run in your browser with no accounts and no tracking, and work
+      offline once downloaded.
       Start with printable 0-watt cards, plan household supplies, verify emergency math, or
       self-host the full medical &amp; maps library.
     </p>
@@ -520,7 +521,7 @@ def render_landing_page(*, base_path: str = "/") -> str:
   </main>
 
   <footer class="site-ftr">
-    Stormlamp &middot; Runs offline in your browser &middot; No accounts, no tracking &middot;
+    Stormlamp &middot; Runs in your browser &middot; No accounts, no tracking &middot;
     <a href="{html.escape(b + "binder/", quote=True)}">0-Watt Cards</a> &middot;
     <a href="{html.escape(b + "prep/", quote=True)}">Supply Planner</a> &middot;
     <a href="{html.escape(b + "calc/", quote=True)}">Calculators</a> &middot;

@@ -371,7 +371,7 @@ def build_public_site(
         f'and <a href="{html.escape(norm_base + "prep/", quote=True)}">Household Supply Planner</a>.'
     )
     calc_footer = (
-        "Stormlamp Emergency Calculators &middot; Runs locally in your browser offline &middot; "
+        "Stormlamp Emergency Calculators &middot; Runs locally in your browser &middot; "
         f'<a href="{html.escape(norm_base + "binder/", quote=True)}" '
         'style="color:var(--accent);text-decoration:none;font-weight:600;">0-Watt Cards</a>'
     )
