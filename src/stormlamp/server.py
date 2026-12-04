@@ -1144,6 +1144,7 @@ def _render_emergency_portal_html(
     misspelled_words: list[str] | None = None,
     cards_outside_filter: list[GoldenMinuteCard] | None = None,
     kiwix_installed: bool = True,
+    doc_return_page: int | None = None,
 ) -> str:
     """Render the library home / search results page.
 
@@ -1223,16 +1224,21 @@ def _render_emergency_portal_html(
             if has_query
             else "/emergency"
         )
-        reader_href = f"/emergency/reader/{urllib.parse.quote(doc_filter)}/1"
+        # Go back to the page the person was reading, not always to page 1.
+        return_page = doc_return_page or 1
+        reader_href = f"/emergency/reader/{urllib.parse.quote(doc_filter)}/{return_page}"
+        reader_lbl = f"Back to page {return_page}" if doc_return_page else "Open Page 1"
         doc_banner_html = (
             '<div class="doc-scope-bar">'
             f'<span>Searching inside: <strong>{doc_lbl}</strong></span>'
             '<span class="doc-scope-links">'
-            f'<a href="{html.escape(reader_href)}">Open Page 1</a> &middot; '
+            f'<a href="{html.escape(reader_href)}">{reader_lbl}</a> &middot; '
             f'<a href="{html.escape(all_href)}">Search all manuals</a>'
             "</span></div>"
         )
         doc_hidden_input = f'<input type="hidden" name="doc" value="{html.escape(doc_filter, quote=True)}">'
+        if doc_return_page:
+            doc_hidden_input += f'<input type="hidden" name="p" value="{doc_return_page}">'
 
     scope_hidden_input = (
         f'<input type="hidden" name="scope" value="{html.escape(clean_scope, quote=True)}">'
@@ -4236,6 +4242,7 @@ def create_app(
         scope: str = Query(default="all", max_length=24),
         doc: str = Query(default="", max_length=128),
         exact: bool = Query(default=False),
+        p: int | None = Query(default=None, ge=1, le=10000),
     ) -> HTMLResponse:
         cleaned = q.strip()
         clean_scope = scope.strip().lower()
@@ -4341,6 +4348,7 @@ def create_app(
             misspelled_words=misspelled,
             cards_outside_filter=outside_cards,
             kiwix_installed=bool(zim_mgr.archive_ids),
+            doc_return_page=p if clean_doc else None,
         )
         return HTMLResponse(content=html_doc)
 
@@ -5224,12 +5232,13 @@ def create_app(
     color: var(--muted);
   }}
   .reader-meta strong {{ color: var(--ink); }}
-  .reader-meta a {{
-    color: var(--accent);
-    font-weight: 600;
-    text-decoration: none;
+  .reader-meta {{
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.45rem;
   }}
-  .reader-meta a:hover {{ text-decoration: underline; }}
+  .reader-meta .back-btn[hidden] {{ display: none; }}
   .pager {{
     display: flex;
     flex-wrap: wrap;
@@ -5342,8 +5351,9 @@ def create_app(
   <div class="reader-panel">
     <div class="reader-bar">
       <div class="reader-meta">
-        Page <strong>{page_num}</strong> of <strong>{total_pages}</strong>
-        &middot; <a href="/emergency/manuals">All Manuals</a>
+        <a class="btn back-btn" id="back-to-results" href="/emergency" hidden>&larr; Search results</a>
+        <a class="btn back-btn" href="/emergency/manuals">&larr; All Manuals</a>
+        <span class="reader-pos">Page <strong>{page_num}</strong> of <strong>{total_pages}</strong></span>
       </div>
       <div class="pager">
         {jump_form}
@@ -5355,6 +5365,7 @@ def create_app(
     {jump_note}
     <form class="doc-search" action="/emergency/search" method="get">
       <input type="hidden" name="doc" value="{html.escape(doc_id, quote=True)}">
+      <input type="hidden" name="p" value="{page_num}">
       <input type="search" name="q" placeholder="Search inside this manual..."
         aria-label="Search inside this manual">
       <button type="submit" class="btn">Search Manual</button>
@@ -5368,6 +5379,25 @@ def create_app(
 </div>
 <script>
 (function() {{
+  // A page opened from search results gets a way back to them, and keeps it while paging
+  // through this manual. Kept for this tab only; without it the button stays hidden.
+  try {{
+    const KEY = 'stormlamp.readerBack';
+    const docId = {json.dumps(doc_id)};
+    const ref = document.referrer ? new URL(document.referrer) : null;
+    if (ref && ref.origin === window.location.origin && ref.pathname === '/emergency/search'
+        && ref.searchParams.get('q')) {{
+      window.sessionStorage.setItem(KEY, JSON.stringify({{ doc: docId, url: ref.pathname + ref.search }}));
+    }}
+    const saved = JSON.parse(window.sessionStorage.getItem(KEY) || 'null');
+    const back = document.getElementById('back-to-results');
+    if (back && saved && saved.doc === docId && typeof saved.url === 'string'
+        && saved.url.indexOf('/emergency/search?') === 0) {{
+      back.href = saved.url;
+      back.hidden = false;
+    }}
+  }} catch (err) {{ /* private mode or blocked storage: no back button */ }}
+
   document.addEventListener('keydown', function(e) {{
     if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
     const tag = (e.target && e.target.tagName || '').toLowerCase();

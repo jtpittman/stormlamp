@@ -232,6 +232,25 @@ def test_search_scopes_reader_jump_manuals_filter_and_favicon(sample_clinical_co
     assert "insideLink.href = '/emergency/search?q=' + encodeURIComponent(typed);" in manuals.text
     assert "insideLink.textContent = 'Search inside all manuals for " in manuals.text
 
+    # Ways back: real buttons in the reader, a hidden "Search results" button the page fills
+    # in when it was opened from a search, and "Back to page N" after searching inside.
+    assert '<a class="btn back-btn" href="/emergency/manuals">&larr; All Manuals</a>' in (
+        tc.get("/emergency/reader/msf-eonc/2").text
+    )
+    page2 = tc.get("/emergency/reader/msf-eonc/2").text
+    assert 'id="back-to-results" href="/emergency" hidden>&larr; Search results</a>' in page2
+    assert "ref.pathname === '/emergency/search'" in page2
+    assert "saved.url.indexOf('/emergency/search?') === 0" in page2
+    assert '<input type="hidden" name="p" value="2">' in page2
+    inside = tc.get("/emergency/search", params={"q": "newborn", "doc": "msf-eonc", "p": 2}).text
+    assert '<a href="/emergency/reader/msf-eonc/2">Back to page 2</a>' in inside
+    assert '<input type="hidden" name="p" value="2">' in inside
+    no_page = tc.get("/emergency/search", params={"q": "newborn", "doc": "msf-eonc"}).text
+    assert '<a href="/emergency/reader/msf-eonc/1">Open Page 1</a>' in no_page
+    # The page number means nothing outside an in-manual search, and junk is rejected.
+    assert 'name="p"' not in tc.get("/emergency/search", params={"q": "newborn", "p": 2}).text
+    assert tc.get("/emergency/search", params={"q": "x", "doc": "msf-eonc", "p": "abc"}).status_code == 422
+
     # A Markdown note is its own original: no "check the scan" warning, no "Open PDF" button.
     note_reader = tc.get("/emergency/reader/custom-portable-power-station-2000/1")
     assert note_reader.status_code == 200
