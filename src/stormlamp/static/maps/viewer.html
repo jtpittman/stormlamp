@@ -104,9 +104,8 @@
     /* Text on the left, a small dismiss button pinned top right, so the button never sits
        inside a line of text and stretches it. */
     #gps-note { display: flex; align-items: flex-start; gap: 0.6rem; }
-    #gps-note[hidden], #gps-note a[hidden] { display: none; }
+    #gps-note[hidden], .btn-ctrl[hidden] { display: none; }
     #gps-note-body { flex: 1 1 auto; min-width: 0; }
-    #gps-note a { display: block; margin-top: 0.35rem; color: #fbbf24; font-weight: 700; }
     #gps-note button {
       flex: 0 0 auto; width: 1.9rem; height: 1.9rem; padding: 0; border-radius: 5px;
       border: 1px solid #64748b; background: transparent; color: #e2e8f0; cursor: pointer;
@@ -145,7 +144,7 @@
       <button id="btn-measure" class="btn-ctrl" type="button">Measure</button>
       <button id="btn-pins" class="btn-ctrl active" type="button">Pins</button>
       <button id="btn-theme" class="btn-ctrl" type="button">Light Map</button>
-      <button id="btn-gps" class="btn-ctrl" type="button">My GPS</button>
+      <button id="btn-gps" class="btn-ctrl" type="button" hidden>My GPS</button>
       <span class="nav-divider" aria-hidden="true"></span>
       <a href="/emergency">Library</a>
       <a href="/emergency/prep">Supply Planner</a>
@@ -181,7 +180,6 @@
       <div id="gps-note" role="status" hidden>
         <div id="gps-note-body">
           <span id="gps-note-text"></span>
-          <a id="gps-note-link" hidden></a>
         </div>
         <button id="gps-note-close" type="button" aria-label="Dismiss this message">&times;</button>
       </div>
@@ -676,50 +674,23 @@
       refreshMeasureGeometry();
     });
 
-    // GPS problems are explained on the page. A browser alert used to block the map and, on
-    // the plain-http address phones are told to use, said only "Only secure origins are
-    // allowed".
-    function showGpsNote(text, linkHref, linkText) {
+    // GPS problems are explained on the page, not in a browser alert that blocks the map.
+    function showGpsNote(text) {
       document.getElementById("gps-note-text").textContent = text;
-      const link = document.getElementById("gps-note-link");
-      link.hidden = !linkHref;
-      if (linkHref) {
-        link.href = linkHref;
-        link.textContent = linkText;
-      }
       document.getElementById("gps-note").hidden = false;
     }
     function hideGpsNote() {
       document.getElementById("gps-note").hidden = true;
     }
-    // Stormlamp's secure address for this map, when the port in use tells us which it is.
-    // It is this same host on its https port, never an outside site.
-    function secureMapsUrl() {
-      const port = window.location.port;
-      const httpsPort = port === "8081" ? "8443" : (port === "" || port === "80" ? "" : null);
-      if (httpsPort === null) return null;
-      const secure = new URL("/maps", window.location.href);
-      secure.protocol = "https:";
-      secure.port = httpsPort;
-      return secure.href;
-    }
     document.getElementById("gps-note-close").addEventListener("click", hideGpsNote);
 
-    document.getElementById("btn-gps").addEventListener("click", () => {
-      if (!window.isSecureContext || !navigator.geolocation) {
-        const secureUrl = secureMapsUrl();
-        showGpsNote(
-          "Your browser only shares your location with a secure (https) address, and this " +
-            "is the plain http one. " +
-            (secureUrl
-              ? "Open the secure map, accept its certificate warning once, then tap My GPS there."
-              : "Open this map at your Stormlamp's https address, then tap My GPS there.") +
-            " You can also type a lat, lon into the Directory search.",
-          secureUrl,
-          "Open the secure map"
-        );
-        return;
-      }
+    // Browsers share location only with a secure address (https, or this machine itself).
+    // Stormlamp serves plain http on the household network, where the button could never
+    // work, so it is shown only where it can.
+    const gpsBtn = document.getElementById("btn-gps");
+    gpsBtn.hidden = !(window.isSecureContext && navigator.geolocation);
+
+    gpsBtn.addEventListener("click", () => {
       navigator.geolocation.getCurrentPosition(
         (pos) => {
           hideGpsNote();
