@@ -415,8 +415,8 @@ def build_public_site(
         gear_raw,
         base_path=norm_base,
         description=(
-            "Watts-first Stormlamp self-hosting hardware guide (Pi 5/N100 to Mac Mini & DGX Spark), "
-            "LiFePO4 UPS/solar sizing, and durable emergency prep gear specs."
+            "Stormlamp hardware and gear guide: prep gear in buying order, backup power, and "
+            "what to run the offline library on, starting with what you already own."
         ),
     )
 

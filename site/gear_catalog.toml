@@ -532,12 +532,12 @@ buy_locally_note = "Test-fit your water curb valve and gas meter valve first, th
 id = "hw_library_host"
 surfaces = ["gear"]
 gear_section = "library_host"
-title = "Always-On Library Host (LLM_MODE=none / Lite)"
+title = "Computer for the Offline Library (old laptop, mini-PC or Raspberry Pi)"
 risk_class = "standard"
 stormlamp_mode = "none"
 idle_watts = "3-8 W idle"
 load_watts = "10-25 W peak"
-summary = "Use an old laptop or used corporate mini-PC first. If buying dedicated hardware, an Intel N100 mini-PC or Raspberry Pi 5 serves manuals, maps, Kiwix, and calculators at ~73 MiB RAM (Lite mode) for days on a small battery."
+summary = "Use an old laptop or a used office mini-PC first. If you buy something for the job, a small Intel N100 mini-PC or a Raspberry Pi 5 serves the manuals, maps, encyclopedia and calculators for days on a small battery."
 specs = [
   "x86_64 or arm64 Linux host with Docker; >=4 GB RAM (16 GB comfortable for full BGE-M3 CPU embeddings).",
   "Idle draw under 10 W; 12V/19V DC barrel or USB-C PD input lets you run off battery DC ports without AC inverter tare.",
@@ -591,12 +591,12 @@ rationale = "Lowest idle draw (~3-4 W) with native linux/arm64 Stormlamp contain
 id = "hw_corpus_storage"
 surfaces = ["gear"]
 gear_section = "storage"
-title = "Corpus Storage & Offline Backup Media"
+title = "Storage Drive for the Library, Plus a Backup Copy"
 risk_class = "standard"
 stormlamp_mode = "none"
 idle_watts = "0.5-2 W idle"
 load_watts = "3-6 W active"
-summary = "Keep your corpus cleanly separated from OS churn: ~1 GB (Starter), ~35 GB (Standard: WikiMed + iFixit + StackExchange ZIMs), or ~170-250 GB (Full: Wikipedia + regional maps)."
+summary = "Keep the library on its own drive: about 1 GB for the starter set, 35 GB for the standard set (medical encyclopedia, repair guides and Q&A archives), or 170-250 GB with full Wikipedia and regional maps."
 specs = [
   "256 GB-1 TB NVMe or rugged USB-C SSD for active $CORPUS_ROOT (avoid bargain non-endurance microSD cards).",
   "Second cold offline backup drive holding your ./stormlamp bundle export household archive.",
@@ -638,12 +638,12 @@ rationale = "Authorized storage dealer alternative for the same 1 TB rugged USB-
 id = "hw_local_ai_compact"
 surfaces = ["gear"]
 gear_section = "inference_server"
-title = "Compact Local /v1 Inference Node (Mac Mini / Apple Silicon)"
+title = "Small AI Computer (Mac Mini / Apple Silicon)"
 risk_class = "standard"
 stormlamp_mode = "local"
 idle_watts = "5-10 W idle"
 load_watts = "35-65 W inference"
-summary = "Separate or combined local AI box with strong tokens-per-watt efficiency. Runs Ollama or LM Studio quietly and can be slept between queries during multi-day power outages."
+summary = "A quiet, power-efficient computer for running AI at home with Ollama or LM Studio. It can sleep between questions during a multi-day outage."
 specs = [
   "24-32 GB+ unified memory recommended for comfortable 14B-27B quantized models + context (16 GB suits 4B-8B navigator/chat).",
   "~5-10 W idle and ~35-65 W under inference — viable in bursts on a 1 kWh LiFePO4 battery station.",
@@ -686,12 +686,12 @@ rationale = "Authorized Apple dealer stocking upgraded unified-memory configurat
 id = "hw_local_ai_workstation"
 surfaces = ["gear"]
 gear_section = "inference_server"
-title = "Heavy Local /v1 Inference Workstation (DGX Spark / High-RAM Desktop)"
+title = "Large AI Workstation (DGX Spark / high-memory desktop)"
 risk_class = "standard"
 stormlamp_mode = "local"
 idle_watts = "15-45 W idle"
 load_watts = "140-240 W inference"
-summary = "High-memory desktop inference box for 30B-70B+ dense or MoE checkpoints and heavy vision workloads. Keep it decoupled from your always-on Library Host and suspend it during blackouts."
+summary = "A high-memory desktop for the largest AI models and image work. Keep it separate from the library computer and put it to sleep during blackouts."
 specs = [
   "96-128 GB unified memory (or 24-48 GB+ discrete VRAM) for large local reasoning and vision models.",
   "Enable systemd/stormlamp-idle-suspend.timer during outages so a 170-240 W load does not drain your battery pack overnight.",
@@ -729,12 +729,12 @@ buy_locally_note = "If you already own a desktop with a dedicated GPU, point Sto
 id = "hw_dc_ups"
 surfaces = ["gear"]
 gear_section = "power_ups"
-title = "Compact LiFePO4 UPS for Library Host & Router"
+title = "Small Battery Backup (UPS) for the Library Computer & Router"
 risk_class = "life_safety"
 stormlamp_mode = "power"
 idle_watts = "1-3 W DC loss"
 load_watts = "15-60 W host + router"
-summary = "Keeping a low-watt Library Host, Wi-Fi router, and fiber ONT on a sub-10 ms LiFePO4 UPS with direct DC/USB-C outputs avoids AC inverter tare and keeps passive fiber (GPON) internet up during blackouts."
+summary = "A small LiFePO4 battery backup keeps the library computer, Wi-Fi router and fiber modem running through an outage. Powering them over DC or USB-C wastes less than an AC inverter, and fiber internet often stays up."
 chain_of_custody_note = "Always-on lithium UPS hardware stays connected to wall power 24/7. Source UL-listed LiFePO4 units directly from the manufacturer or authorized distributors with verified BMS thermal protection and serial-number warranty tracking."
 specs = [
   "LiFePO4 cells with <10 ms UPS switchover so Docker/SQLite hosts and routers do not hard-reset on grid loss.",

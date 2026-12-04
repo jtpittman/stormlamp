@@ -465,7 +465,9 @@ def render_landing_page(*, base_path: str = "/") -> str:
         </p>
         <div class="path-actions">
           <a class="btn" href="#self-host">How to set it up</a>
-          <a class="btn" href="{html.escape(b + "gear/", quote=True)}">What hardware you need</a>
+          <a class="btn" href="{html.escape(b + "gear/#library-host", quote=True)}">
+            What hardware you need
+          </a>
         </div>
       </div>
     </div>
@@ -1110,36 +1112,68 @@ _GEAR_CSS = (
     font-size: 0.86rem;
     color: var(--muted);
   }
-  article.gear-item {
+  details.gear-item, details.fold-sec {
     background: var(--card);
     border: 1px solid var(--line);
     border-radius: var(--radius);
-    padding: 0.95rem 1.1rem;
-    margin-bottom: 0.85rem;
+    margin-bottom: 0.5rem;
     scroll-margin-top: 1rem;
   }
-  article.gear-item:target {
+  details.fold-sec { margin: 1.1rem 0 0.85rem; }
+  details.gear-item:target, details.gear-item[open] {
     border-color: var(--accent);
-    box-shadow: 0 0 0 2px rgba(29, 53, 87, 0.14);
   }
+  details.gear-item:target { box-shadow: 0 0 0 2px rgba(29, 53, 87, 0.14); }
+  /* A folded row: name, one-line summary, and a plus sign that says it opens. */
+  details.gear-item > summary, details.fold-sec > summary {
+    display: block;
+    position: relative;
+    list-style: none;
+    cursor: pointer;
+    padding: 0.7rem 2.6rem 0.7rem 1rem;
+    min-height: 44px;
+  }
+  details.gear-item > summary::-webkit-details-marker,
+  details.fold-sec > summary::-webkit-details-marker { display: none; }
+  details.gear-item > summary::after, details.fold-sec > summary::after {
+    content: "+";
+    position: absolute;
+    right: 0.95rem;
+    top: 0.55rem;
+    font-size: 1.35rem;
+    line-height: 1;
+    font-weight: 600;
+    color: var(--accent);
+  }
+  details.gear-item[open] > summary::after, details.fold-sec[open] > summary::after {
+    content: "\\2212";
+  }
+  details.gear-item > summary:hover h3, details.fold-sec > summary:hover h2 { color: var(--accent); }
   .gear-item-top {
     display: flex;
-    justify-content: space-between;
-    align-items: flex-start;
+    align-items: center;
     gap: 0.5rem;
     flex-wrap: wrap;
-    margin-bottom: 0.35rem;
   }
   .gear-item h3 {
     margin: 0;
     font-size: 1.02rem;
     color: var(--ink);
   }
+  .gear-no { color: var(--muted); font-weight: 700; }
   .gear-summary {
-    margin: 0 0 0.55rem;
+    display: block;
+    margin: 0.2rem 0 0;
     font-size: 0.87rem;
     color: var(--muted);
   }
+  .gear-body {
+    padding: 0.75rem 1rem 0.9rem;
+    border-top: 1px solid var(--line);
+  }
+  details.fold-sec > summary h2 { margin: 0; font-size: 1.12rem; color: var(--ink); }
+  details.fold-sec > summary p { margin: 0.2rem 0 0; font-size: 0.87rem; color: var(--muted); }
+  .fold-body { padding: 0.85rem 0.85rem 0.4rem; border-top: 1px solid var(--line); }
   .gear-subhead {
     font-size: 0.74rem;
     font-weight: 700;
@@ -1255,7 +1289,8 @@ _GEAR_CSS = (
   .site-ftr a:hover { text-decoration: underline; }
   @media (max-width: 720px) {
     .roles-grid { grid-template-columns: 1fr; }
-    article.gear-item { padding: 0.8rem 0.85rem; }
+    .gear-body { padding: 0.7rem 0.85rem 0.8rem; }
+    .fold-body { padding: 0.7rem 0.5rem 0.3rem; }
   }
   @media print {
     body { background: #ffffff; padding: 0; font-size: 10pt; color: #000000; }
@@ -1270,11 +1305,12 @@ _GEAR_CSS = (
     footer.site-ftr {
       display: none !important;
     }
-    article.gear-item, .panel, .lead-own {
+    details.gear-item, .panel, .lead-own {
       border: 1px solid #888888;
       break-inside: avoid;
       background: #ffffff;
     }
+    details.gear-item > summary::after, details.fold-sec > summary::after { display: none; }
     .comp-card, .pick-row {
       background: #ffffff;
       border: 1px solid #bbbbbb;
@@ -1282,6 +1318,30 @@ _GEAR_CSS = (
   }
 """
 )
+
+
+# Opens a folded item or section when a link points at it (the Supply Planner links to
+# `gear/#item-...`), and unfolds everything before printing.
+_GEAR_JS = r"""(function () {
+  function openFor(id) {
+    var el = id && document.getElementById(id);
+    if (!el) return;
+    for (var n = el; n; n = n.parentElement) {
+      if (n.tagName === "DETAILS") n.open = true;
+    }
+    el.scrollIntoView();
+  }
+  function fromHash() {
+    var id = "";
+    try { id = decodeURIComponent(window.location.hash.slice(1)); } catch (err) { id = ""; }
+    openFor(id);
+  }
+  window.addEventListener("hashchange", fromHash);
+  fromHash();
+  window.addEventListener("beforeprint", function () {
+    document.querySelectorAll("details").forEach(function (d) { d.open = true; });
+  });
+})();"""
 
 
 def _render_gear_pick_html(pick: ResolvedPick) -> str:
@@ -1323,19 +1383,17 @@ def _render_gear_component_html(comp: ResolvedComponent) -> str:
     return '<div class="comp-card">\n' + "\n".join(body_parts) + "\n</div>"
 
 
-def _render_gear_item_card(item: ResolvedItem) -> str:
-    badges: list[str] = []
-    if item.risk_class == "life_safety":
-        badges.append('<span class="pill-tag danger">Life-Safety</span>')
-    if item.stormlamp_mode and item.gear_section in ("library_host", "storage", "inference_server"):
-        badges.append(
-            f'<span class="pill-tag accent">Mode: {html.escape(item.stormlamp_mode)}</span>'
-        )
-    badges_html = (
-        f'    <div style="display:flex;gap:0.3rem;flex-wrap:wrap;">{"".join(badges)}</div>\n'
-        if badges
+def _render_gear_item_card(item: ResolvedItem, *, order_no: int = 0) -> str:
+    """Render one gear item as a folded row: its name and one-line summary, details on tap.
+
+    The page used to show every item fully expanded and ran to 26 phone screens.
+    """
+    badge_html = (
+        '      <span class="pill-tag danger">Life-Safety</span>\n'
+        if item.risk_class == "life_safety"
         else ""
     )
+    number_html = f'<span class="gear-no">{order_no}.</span> ' if order_no else ""
 
     watts_html = ""
     if item.idle_watts or item.load_watts:
@@ -1383,13 +1441,16 @@ def _render_gear_item_card(item: ResolvedItem) -> str:
         item_disc = ""
 
     return (
-        f'<article class="gear-item" id="item-{html.escape(item.id, quote=True)}">\n'
-        '  <div class="gear-item-top">\n'
-        f"    <h3>{html.escape(item.title)}</h3>\n"
-        f"{badges_html}"
-        "  </div>\n"
+        f'<details class="gear-item" id="item-{html.escape(item.id, quote=True)}">\n'
+        "  <summary>\n"
+        '    <span class="gear-item-top">\n'
+        f"      <h3>{number_html}{html.escape(item.title)}</h3>\n"
+        f"{badge_html}"
+        "    </span>\n"
+        f'    <span class="gear-summary">{html.escape(item.summary)}</span>\n'
+        "  </summary>\n"
+        '  <div class="gear-body">\n'
         f"  {watts_html}\n"
-        f'  <p class="gear-summary">{html.escape(item.summary)}</p>\n'
         f"  {coc_html}\n"
         '  <div class="gear-subhead">What to look for</div>\n'
         f'  <ul class="gear-ul">{specs_li}</ul>\n'
@@ -1397,7 +1458,8 @@ def _render_gear_item_card(item: ResolvedItem) -> str:
         '  <div class="gear-subhead">Options</div>\n'
         f"  {comps_html}\n"
         f"  {item_disc}\n"
-        "</article>"
+        "  </div>\n"
+        "</details>"
     )
 
 
@@ -1411,8 +1473,8 @@ def render_gear_guide_page(
     hdr = render_public_header(
         title="Hardware & Gear Guide",
         subtitle=(
-            "Watts-first self-hosting hardware specs, LiFePO4 backup power, and durable "
-            "emergency prep gear — always starting with what you already own."
+            "What to buy first, what to run the offline library on, and how to keep it "
+            "powered, starting with what you already own."
         ),
         active="gear",
         base_path=b,
@@ -1436,48 +1498,66 @@ def render_gear_guide_page(
             f'  <div class="disclosure-box" role="note">\n    {" ".join(disc_parts)}\n  </div>\n'
         )
 
+    # Prep gear comes first and in buying order: the page's own advice is to spend on water,
+    # alarms and light before any computer. Items missing from this list follow in catalog order.
+    prep_buying_order: tuple[str, ...] = (
+        "stored_water",
+        "water_treatment",
+        "co_smoke",
+        "lighting",
+        "radio",
+        "power_banks",
+        "wound_care",
+        "n95_masks",
+        "cold_gear",
+        "air_filter",
+        "optional_offgrid_comms",
+    )
     sections_order: tuple[tuple[str, str, str, str], ...] = (
         (
-            "library_host",
-            "library-host",
-            "1. Library Host (Always-On / Blackout Node)",
+            "durable_prep",
+            "durable-prep",
+            "1. Prep gear, in the order to buy it",
             (
-                "Runs Stormlamp manuals, 200-DPI scans, maps, and Kiwix at ~73 MiB RAM "
-                "(Lite mode) with zero GPU required."
-            ),
-        ),
-        (
-            "storage",
-            "storage",
-            "2. Corpus Storage & Offline Backup",
-            (
-                "Read-only (:ro) corpus media sized for Starter (~1 GB), Standard (~35 GB), "
-                "or Full (~170+ GB) packs."
-            ),
-        ),
-        (
-            "inference_server",
-            "inference-server",
-            "3. Optional /v1 Local Inference Server (Mac Mini to DGX Spark)",
-            (
-                "Decoupled from the Library Host so you can sleep or power it down during "
-                "blackouts to conserve battery."
+                "Durable gear the Supply Planner refers to. Tap an item for what to look for "
+                "and where to buy it."
             ),
         ),
         (
             "power_ups",
             "power-ups",
-            "4. LiFePO4 UPS, Portable Power Stations & Solar",
+            "2. Backup power",
             (
-                "Match continuous idle/tare watts and low-temperature (0 C) charging cutoffs "
-                "before trusting runtime claims."
+                "Batteries that keep phones, medical devices and the library computer running. "
+                "Check how many watts a device draws before trusting a runtime claim."
             ),
         ),
         (
-            "durable_prep",
-            "durable-prep",
-            "5. Durable Emergency Prep Gear",
-            "Key durable gear referenced in the Household Supply Planner.",
+            "library_host",
+            "library-host",
+            "3. A computer to run the offline library",
+            (
+                "An old laptop is enough. It serves the manuals, maps and encyclopedia to "
+                "phones on your Wi-Fi, and needs no AI."
+            ),
+        ),
+        (
+            "storage",
+            "storage",
+            "4. Storage for the library",
+            (
+                "About 1 GB for the starter set, 35 GB for the standard set, and 170 GB or "
+                "more with full Wikipedia and maps."
+            ),
+        ),
+        (
+            "inference_server",
+            "inference-server",
+            "5. Optional: a computer for AI at home",
+            (
+                "Most households can skip this. Keep it separate from the library computer, "
+                "so you can switch it off in an outage to save battery."
+            ),
         ),
     )
 
@@ -1486,7 +1566,26 @@ def render_gear_guide_page(
         sec_items = [it for it in resolved.items if it.gear_section == sec_key]
         if not sec_items:
             continue
-        cards = "\n".join(_render_gear_item_card(it) for it in sec_items)
+        if sec_key == "durable_prep":
+            rank = {item_id: n for n, item_id in enumerate(prep_buying_order)}
+            sec_items.sort(key=lambda it: rank.get(it.id, len(rank)))
+            cards = "\n".join(
+                _render_gear_item_card(it, order_no=n) for n, it in enumerate(sec_items, start=1)
+            )
+        else:
+            cards = "\n".join(_render_gear_item_card(it) for it in sec_items)
+        if sec_key == "inference_server":
+            # Folded as a whole: the largest machines cost thousands and most readers skip them.
+            rendered_sections.append(
+                f'<details class="fold-sec" id="{html.escape(anchor_id, quote=True)}">\n'
+                "  <summary>\n"
+                f"    <h2>{html.escape(heading)}</h2>\n"
+                f"    <p>{html.escape(desc)}</p>\n"
+                "  </summary>\n"
+                f'  <div class="fold-body">\n  {cards}\n  </div>\n'
+                "</details>"
+            )
+            continue
         rendered_sections.append(
             f'<section id="{html.escape(anchor_id, quote=True)}">\n'
             '  <div class="section-hdr">\n'
@@ -1516,22 +1615,30 @@ def render_gear_guide_page(
       Do not buy new hardware before checking your closet. An old laptop (with a built-in battery
       and screen), a spare Raspberry Pi, an existing NAS, or a used $80&ndash;$150 corporate 1L
       mini-PC (Lenovo Tiny / Dell OptiPlex Micro / HP EliteDesk) runs Stormlamp's full offline
-      library, vector maps, and Kiwix encyclopedias effortlessly. Spend your budget on water,
-      N95s, CO alarms, and LiFePO4 backup power before buying a dedicated AI box.
+      library, maps and encyclopedia effortlessly. Spend your budget on water, N95s, CO alarms
+      and backup power before buying a computer for AI.
     </p>
   </section>
 
 {disclosure_block}
   <nav class="jump-bar" aria-label="Gear guide sections">
-    <a class="jump-link" href="#roles">3-Role Split</a>
-    <a class="jump-link" href="#tier-ladder">Tier Ladder</a>
-    <a class="jump-link" href="#library-host">Library Host</a>
+    <a class="jump-link" href="#durable-prep">Prep gear</a>
+    <a class="jump-link" href="#power-ups">Backup power</a>
+    <a class="jump-link" href="#library-host">Library computer</a>
     <a class="jump-link" href="#storage">Storage</a>
-    <a class="jump-link" href="#inference-server">Local AI (/v1)</a>
-    <a class="jump-link" href="#power-ups">LiFePO4 &amp; Solar</a>
-    <a class="jump-link" href="#durable-prep">Durable Prep Gear</a>
+    <a class="jump-link" href="#inference-server">AI computer (optional)</a>
+    <a class="jump-link" href="#setup-details">Setup details</a>
   </nav>
 
+  {"".join(rendered_sections)}
+
+  <details class="fold-sec" id="setup-details">
+    <summary>
+      <h2>Setup details for the person installing it</h2>
+      <p>How the library, its storage and the optional AI computer fit together, with power
+        figures for each kind of hardware.</p>
+    </summary>
+    <div class="fold-body">
   <section class="panel" id="roles">
     <h2 style="margin:0 0 0.25rem; font-size:1.08rem;">
       Separate Library Host, Corpus Storage &amp; Optional /v1 Inference
@@ -1671,7 +1778,8 @@ def render_gear_guide_page(
     </div>
   </section>
 
-  {"".join(rendered_sections)}
+    </div>
+  </details>
   </main>
 
   <footer class="site-ftr">
@@ -1683,6 +1791,7 @@ def render_gear_guide_page(
     {render_offline_download_link(base_path=b)}
   </footer>
 </div>
+<script>{_GEAR_JS}</script>
 </body>
 </html>
 """

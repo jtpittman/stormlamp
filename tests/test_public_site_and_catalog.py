@@ -701,3 +701,41 @@ def test_landing_names_both_ways_to_use_stormlamp_up_top_in_plain_words(tmp_path
     body = re.sub(r"<pre\b.*?</pre>", "", flat[flat.index("<main>") : flat.index("</main>")])
     for word in ("/v1", ":8081", "MiB", "ZIM", "WAN", "LLM", "Kiwix", "Library Host", "DGX"):
         assert word not in body, word
+
+
+def test_gear_page_puts_prep_gear_first_and_folds_the_rest(tmp_path: Path) -> None:
+    gear = _build_site_pages(tmp_path)["gear/index.html"]
+    flat = " ".join(gear.split())
+    main = flat[flat.index("<main>") : flat.index("</main>")]
+    # Order follows the page's own advice: prep gear, then power, then computers, AI last.
+    order = [
+        'id="durable-prep"',
+        'id="power-ups"',
+        'id="library-host"',
+        'id="storage"',
+        'id="inference-server"',
+        'id="setup-details"',
+    ]
+    positions = [main.index(marker) for marker in order]
+    assert positions == sorted(positions)
+    assert main.index('class="lead-own"') < positions[0]
+    # Prep gear is numbered in buying order, water first.
+    prep = main[positions[0] : positions[1]]
+    titles = re.findall(r'<h3><span class="gear-no">(\d+)\.</span> (.*?)</h3>', prep)
+    assert [n for n, _ in titles] == [str(i) for i in range(1, len(titles) + 1)]
+    assert titles[0][1].startswith("Food-Grade Water Storage") and len(titles) >= 10
+    # Every item is a folded row, and the AI section and the setup tables are folded whole.
+    assert main.count('<details class="gear-item"') == main.count('class="gear-item-top"') >= 15
+    assert '<article class="gear-item"' not in main
+    assert not re.search(r"<details[^>]*\sopen", main)
+    assert '<details class="fold-sec" id="inference-server">' in main
+    setup = main[main.index('<details class="fold-sec" id="setup-details">') :]
+    assert 'id="roles"' in setup and 'id="tier-ladder"' in setup
+    # Nothing a first-time reader sees before opening a fold is setup jargon.
+    folded = re.sub(r'<div class="(?:gear-body|fold-body)">.*?</details>', "</details>", main)
+    jargon = ("/v1", "LLM_BASE_URL", ":8081", ":ro", "MiB", "Library Host", "Corpus", "Inference")
+    for word in jargon:
+        assert word not in folded, word
+    # Links from the Supply Planner and the calculators still land, and open what they point at.
+    assert 'id="item-co_smoke"' in main
+    assert 'n.tagName === "DETAILS"' in gear and '"beforeprint"' in gear
