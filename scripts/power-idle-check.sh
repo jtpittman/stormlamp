@@ -12,16 +12,16 @@ flag_file="${STORMLAMP_BATTERY_FLAG_FILE:-/run/stormlamp-battery-saver}"
 
 now_epoch="$(date +%s)"
 active_ssh="$({ who || true; } | wc -l | tr -d ' ')"
-host_http="$({ ss -Htan state established '( sport = :443 or sport = :8443 or sport = :8081 or sport = :11434 or sport = :8888 or sport = :8889 or sport = :8080 or sport = :8000 or sport = :8001 )' 2>/dev/null || true; } | wc -l | tr -d ' ')"
+host_http="$({ ss -Htan state established '( sport = :80 or sport = :8084 or sport = :8081 or sport = :11434 or sport = :8888 or sport = :8889 or sport = :8080 or sport = :8000 or sport = :8001 )' 2>/dev/null || true; } | wc -l | tr -d ' ')"
 
 # Inspect DNAT'd container network namespaces via /proc/[0-9]*/net/tcp* (deduplicated by socket inode)
-# for established external client sockets on :443 (01BB), :8443 (20FB), or :8081 (1F91), plus conntrack if available.
+# for established external client sockets on :80 (0050), :8084 (1F94), or :8081 (1F91), plus conntrack if available.
 netns_http="$({
   awk '
     $4 == "01" && $10 != "0" {
       split($2, lp, ":")
       p = toupper(lp[2])
-      if ((p == "01BB" || p == "20FB" || p == "1F91") && !seen[$10]++) {
+      if ((p == "0050" || p == "1F94" || p == "1F91") && !seen[$10]++) {
         count++
       }
     }
@@ -32,7 +32,7 @@ netns_http="$({
 
 ct_http=0
 if command -v conntrack >/dev/null 2>&1; then
-  ct_http="$({ conntrack -L -p tcp --state ESTABLISHED 2>/dev/null | grep -Ec 'dport=(443|8443|8081)\b' || true; } | tr -d ' ')"
+  ct_http="$({ conntrack -L -p tcp --state ESTABLISHED 2>/dev/null | grep -Ec 'dport=(80|8084|8081)\b' || true; } | tr -d ' ')"
   [[ "${ct_http:-}" =~ ^[0-9]+$ ]] || ct_http=0
 fi
 

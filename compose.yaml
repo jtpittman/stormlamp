@@ -265,8 +265,8 @@ services:
       - stormlamp_internal
 
   # Publishes ONLY explicit BIND_IP ports:
-  #   - HTTPS (:8443 / :443) for grounded chat + mobile camera VLM uploads
-  #   - Plain HTTP (:8081) zero-TLS emergency static library, offline maps & Kiwix
+  #   - Plain HTTP (:8084) grounded chat + phone photo uploads, plus the full portal
+  #   - Plain HTTP (:8081) emergency static library, offline maps & Kiwix (no chat)
   edge-proxy:
     image: caddy:2.11.2-alpine
     container_name: stormlamp-edge-proxy
@@ -287,7 +287,7 @@ services:
       WEBUI_UPSTREAM: "${WEBUI_UPSTREAM:-open-webui:8080}"
       LITE_STATIC_ONLY: "${LITE_STATIC_ONLY:-false}"
     ports:
-      - "${BIND_IP:-127.0.0.1}:${HTTPS_PORT:-8443}:8443"
+      - "${BIND_IP:-127.0.0.1}:${CHAT_HTTP_PORT:-8084}:8084"
       - "${BIND_IP:-127.0.0.1}:${EMERGENCY_HTTP_PORT:-8081}:8081"
       - "127.0.0.1:${LOOPBACK_HTTP_PORT:-8083}:8083"
     volumes:

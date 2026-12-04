@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Enforce zero outbound WAN/LAN connections initiated from stormlamp-ingress (br-stormlamp-in)
-# while permitting stateful replies to inbound LAN HTTP (:8081) and HTTPS (:8443) requests,
+# while permitting stateful replies to inbound LAN HTTP library (:8081) and chat (:8084) requests,
 # AND block RFC1918 / loopback / link-local / CGNAT lateral movement on stormlamp-wan (br-stormlamp-wan)
 # when the optional compose.wan.yaml overlay is active.
 set -euo pipefail

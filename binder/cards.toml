@@ -600,7 +600,7 @@ steps = [
     "GENERATOR RULES: Run >=20 ft (6 m) outdoors away from windows; use heavy-duty outdoor extension cords OR an installed transfer switch/interlock. Let engine cool >=5 min before refueling.",
     "SUB-ZERO LiFePO4 RULE: Discharging works below freezing, but NEVER bulk-charge bare LiFePO4 cells (wall AC, generator, or solar) below 0°C / 32°F (causes metallic lithium plating & internal short fire) — warm battery above 5°C / 41°F first.",
     "SOLAR INPUT `Voc` LIMIT: Never wire solar panels in series above your inverter/power-station max open-circuit voltage (`Voc` rises ~15% in freezing morning sun!).",
-    "OPEN STORMLAMP ON ANY PHONE/LAPTOP: Connect to local Wi-Fi -> open plain HTTP `:8081` (zero cert warnings: `/emergency`, `/maps`, `/kiwix/`) or HTTPS `:8443` (AI chat). Suspend server when done to save battery.",
+    "OPEN STORMLAMP ON ANY PHONE/LAPTOP: Connect to local Wi-Fi -> open plain HTTP `:8081` (`/emergency`, `/maps`, `/kiwix/`) or `:8084` (AI chat); no certificate warnings. Suspend server when done to save battery.",
 ]
 never_do = [
     "DO NOT plug a generator into a wall outlet ('suicide cord' backfeeds lethal high voltage to utility crews).",

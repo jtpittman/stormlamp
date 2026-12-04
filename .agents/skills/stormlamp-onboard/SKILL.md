@@ -99,4 +99,4 @@ Copy `.env.example` to `.env` (or run `./stormlamp up` once) and set `CORPUS_ROO
    - `curl -fsS http://127.0.0.1:8083/emergency/maps/catalog.json`
    - `./stormlamp binder lint`
    - `./stormlamp eval --mode retrieval`
-3. Give the user their URLs (`http://<lan-ip>:8081/emergency`, `http://<lan-ip>:8081/emergency/binder?preset=<matching-preset>`, `http://<lan-ip>:8081/maps`, and `https://<lan-ip>:8443`), show them `./stormlamp bundle export ./household-backup.tar.gz`, and remind them to **print their selected `/emergency/binder` cards** (0 watts) right away.
+3. Give the user their URLs (`http://<lan-ip>:8081/emergency`, `http://<lan-ip>:8081/emergency/binder?preset=<matching-preset>`, `http://<lan-ip>:8081/maps`, and `http://<lan-ip>:8084` for AI chat), show them `./stormlamp bundle export ./household-backup.tar.gz`, and remind them to **print their selected `/emergency/binder` cards** (0 watts) right away.

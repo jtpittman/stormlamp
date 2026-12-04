@@ -32,11 +32,11 @@ Stormlamp scales gracefully across whatever hardware and connectivity you have l
 
 During multi-day storms, earthquakes, wildfires, or telecom blackouts, cloud apps and CDNs fail right when households need exact answers—severe bleeding, infant choking, unexpected childbirth, pediatric `mg/kg` dosing tables, safe water chlorination, pressure-canning PSI/altitude tables, solar/battery `Voc` wiring limits, radio repeaters, and offline hospital routing.
 
-1. **Zero-Watt Prep Cards $\rightarrow$ Plain HTTP `:8081` $\rightarrow$ Grounded HTTPS AI (`:8443`):**
+1. **Zero-Watt Prep Cards $\rightarrow$ Plain HTTP `:8081` $\rightarrow$ Grounded AI Chat (`:8084`):**
    - **Modular Printable Prep Cards ([`binder/`](binder/golden-minute-binder.html) & `/emergency/binder`)**: 24 print-beforehand, zero-watt cards across 11 household modules (`Core Trauma`, `Home Shutoffs`, `Water/CO`, `Infant/Child`, `Unexpected Birth`, `Chronic Meds`, `Apartment/High-Rise`, `Off-Grid Power/Radio`, `Climate/Fallout`, `Pets`, `5-Minute Evacuation`) with 1-click household presets, Full-Page vs. Half-Sheet print layouts, pure B&W / red-headlamp-safe borders, `FIRST:` action above `DO NOT:`, and Sharpie/browser pre-fill boxes.
-   - **Plain-HTTP `:8081` (`/emergency`, `/emergency/prep`, `/emergency/calc`, `/maps`, `/kiwix/`)**: Zero-TLS, zero-CDN portal that opens instantly on **any** household phone or tablet without self-signed certificate warnings—even when no LLM is running—including the interactive Household Supply Planner and 6 offline emergency calculators (EPA water chlorination, WHO ORS, weight-based dosing math, USDA pressure canning, LiFePO4 battery autonomy, and instant unit conversion).
+   - **Plain-HTTP `:8081` (`/emergency`, `/emergency/prep`, `/emergency/calc`, `/maps`, `/kiwix/`)**: Zero-CDN portal that opens instantly on **any** household phone or tablet with no certificate warnings—even when no LLM is running—including the interactive Household Supply Planner and 6 offline emergency calculators (EPA water chlorination, WHO ORS, weight-based dosing math, USDA pressure canning, LiFePO4 battery autonomy, and instant unit conversion).
    - **Page-Exact Mobile Reader (`/emergency/reader/<doc_id>/<page_num>`)**: Mobile browsers like iOS Safari often ignore `#page=N` on 400-page PDFs. Stormlamp's page reader opens directly to the exact 200-DPI `.webp` page scan + verbatim Markdown table with `← Prev` / `Next →` controls.
-   - **HTTPS `:8443`**: Blackout-safe Open WebUI wired to `tool-server`'s lightweight ~8-line `/v1` agent loop (`search_library`, `read_manual_page`, `read_zim_article`, `lookup_offline_map`, plus `<2.5s` fast-failing opportunistic `web_search`) with automatic deterministic source-page drawers and VLM camera routing.
+   - **Plain-HTTP `:8084` (AI chat)**: Blackout-safe Open WebUI wired to `tool-server`'s lightweight ~8-line `/v1` agent loop (`search_library`, `read_manual_page`, `read_zim_article`, `lookup_offline_map`, plus `<2.5s` fast-failing opportunistic `web_search`) with automatic deterministic source-page drawers and VLM camera routing.
 2. **Table-Preserving PDFs + Browser Drag-and-Drop Upload (`/emergency/upload`):**
    - `stormlamp ingest` verifies SHA-256 digests, extracts verbatim Markdown pipe tables (`Docling` or coordinate-clustered `pdftohtml -xml`), and renders every page to a 200-DPI `.webp` scan.
    - Add your own generator, solar inverter, radio, or household PDFs/notes anytime via drag-and-drop at `/emergency/upload` — files automatically index in the background with live progress and can be removed anytime from `/emergency/upload` or `/emergency/manuals` (while curated reference manuals stay protected).
@@ -51,7 +51,7 @@ Stormlamp has **no NVIDIA/CUDA container dependency** (`linux/amd64` + `linux/ar
 
 | Mode (`LLM_MODE`) | Hardware Needed | How It Works |
 | :--- | :--- | :--- |
-| **`none`** *(Offline Library Only)* | Any Raspberry Pi 5, `$150` N100 mini-PC, NAS, Mac, or old laptop (`~73 MiB` measured RSS across 3 containers with `compose.lite.yaml`) | Read-only 3-container stack serving `:8081`/`:8443` manuals, SQLite FTS5 BM25 + clinical-synonym + vector search, 200-DPI page scans, `/maps`, and `/kiwix/` with zero LLM. |
+| **`none`** *(Offline Library Only)* | Any Raspberry Pi 5, `$150` N100 mini-PC, NAS, Mac, or old laptop (`~73 MiB` measured RSS across 3 containers with `compose.lite.yaml`) | Read-only 3-container stack serving `:8081`/`:8084` manuals, SQLite FTS5 BM25 + clinical-synonym + vector search, 200-DPI page scans, `/maps`, and `/kiwix/` with zero LLM. |
 | **`navigator`** *(LLM Search Rewriter Only)* | Any 3B–8B local model or cloud API | Uses the LLM strictly to translate lay phrasing into manual index terms, then returns **only** verbatim manual excerpts, exact page scans, and checklists—zero AI-generated prose. |
 | **`local`** *(100% Self-Hosted AI)* | Any Mac (`Ollama` / `LM Studio`) or Linux/Windows box (`Ollama`, `llama.cpp`, `vLLM`) | Unhandicapped multi-step `/v1` agent with live `<think>` reasoning, VLM image routing, and deterministic `Sources & Original Manual Pages` drawers. Stopping the LLM to save battery automatically falls back to offline search. |
 | **`hybrid` / `cloud`** *(Online AI $\rightarrow$ Blackout Failover)* | Any tiny PC/Pi/Mac + OpenRouter or OpenAI API key (+ optional local `Ollama` fallback) | Uses cloud models grounded in curated public manuals & ZIMs while internet works (`ALLOW_PRIVATE_CORPUS_CLOUD_EGRESS=false` keeps private household notes & landmarks off cloud servers by default). Fails over in `<=2.5s` to your local LLM (`hybrid`) or offline search (`cloud`) when internet drops. |
@@ -101,14 +101,16 @@ Edit `.env` to point `LLM_BASE_URL` at any OpenAI-compatible `/v1` endpoint:
 
 #### Open Your Appliance
 
-- **Zero-cert plain-HTTP emergency library (any phone/tablet):** `http://127.0.0.1:8081/emergency` (or `http://<lan-ip>:8081/emergency`)
+- **Plain-HTTP emergency library (any phone/tablet):** `http://127.0.0.1:8081/emergency` (or `http://<lan-ip>:8081/emergency`)
 - **Household supply planner & offline calculators:** `http://127.0.0.1:8081/emergency/prep` & `http://127.0.0.1:8081/emergency/calc`
 - **Customize & print 0-watt prep cards:** `http://127.0.0.1:8081/emergency/binder`
 - **Offline vector maps & distance/azimuth ruler:** `http://127.0.0.1:8081/maps`
 - **Kiwix illustrated ZIM encyclopedias:** `http://127.0.0.1:8081/kiwix/`
 - **Drag-and-drop manual uploader (auto-indexes in background):** `http://127.0.0.1:8081/emergency/upload` (or `http://<lan-ip>:8081/emergency/upload`)
-- **Grounded HTTPS AI chat + mobile camera VLM:** `https://127.0.0.1:8443`
+- **Grounded AI chat + phone photo upload:** `http://127.0.0.1:8084` (or `http://<lan-ip>:8084`)
 - **Loopback health check:** `http://127.0.0.1:8083/healthz`
+
+> **Keep Stormlamp on your own network.** It is built for a household LAN or its own Wi-Fi hotspot and serves plain HTTP only: no certificate a browser trusts can be issued for a box with no public name and no internet. The library, maps, and manual upload have **no login**, so never publish these ports on a public IP or forward them from your router. To reach it from outside, put your own authenticated reverse proxy or VPN (e.g. Tailscale) in front of the loopback port `:8083`.
 
 #### Add Custom Manuals & Export Household Backups
 

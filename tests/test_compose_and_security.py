@@ -380,6 +380,35 @@ def test_open_webui_entrypoint_requires_both_config_and_weights_for_bge_m3(tmp_p
     assert "does not exist" in r_missing_br.stderr
 
 
+def test_edge_proxy_serves_plain_http_only_with_chat_on_its_own_port() -> None:
+    root = repo_root()
+    raw = yaml.safe_load((root / "compose.yaml").read_text(encoding="utf-8"))
+    # Library on :8081, chat (plus the full portal) on :8084, both on BIND_IP; the reverse-proxy
+    # hook stays on loopback. No HTTPS port: a self-signed certificate on a household network
+    # only puts a browser warning in front of people.
+    assert raw["services"]["edge-proxy"]["ports"] == [
+        "${BIND_IP:-127.0.0.1}:${CHAT_HTTP_PORT:-8084}:8084",
+        "${BIND_IP:-127.0.0.1}:${EMERGENCY_HTTP_PORT:-8081}:8081",
+        "127.0.0.1:${LOOPBACK_HTTP_PORT:-8083}:8083",
+    ]
+    caddy = (root / "caddy" / "Caddyfile").read_text(encoding="utf-8")
+    assert "\tauto_https off\n" in caddy
+    assert "tls " not in caddy and "https://" not in caddy and "8443" not in caddy
+    assert "http://:8081 {" in caddy
+    assert "http://:8083, http://:8084 {" in caddy
+    # The chat port keeps the tool and docs endpoints closed, as the HTTPS port did.
+    chat_block = caddy[caddy.index("http://:8083, http://:8084 {") :]
+    assert "path /tools /tools/* /mcp /mcp/* /docs /docs/* /redoc /openapi.json" in chat_block
+    assert 'respond "Not Found" 404' in chat_block
+
+    for rel in (".env.example", "README.md", "binder/cards.toml", "systemd/avahi-stormlamp.service"):
+        text = (root / rel).read_text(encoding="utf-8")
+        assert "8443" not in text and "HTTPS_PORT" not in text, rel
+    readme = (root / "README.md").read_text(encoding="utf-8")
+    assert "**Keep Stormlamp on your own network.**" in readme
+    assert "have **no login**, so never publish these ports on a public IP" in readme
+
+
 @pytest.mark.skipif(
     os.environ.get("STORMLAMP_E2E_COMPOSE") != "1",
     reason="Set STORMLAMP_E2E_COMPOSE=1 to run full 5-service Docker Compose boot verification",
@@ -387,7 +416,6 @@ def test_open_webui_entrypoint_requires_both_config_and_weights_for_bge_m3(tmp_p
 def test_live_five_service_compose_boot_and_grounded_sse(sample_clinical_corpus: Path) -> None:
     import http.server
     import json
-    import ssl
     import threading
     import time
     import urllib.error
@@ -500,7 +528,7 @@ def test_live_five_service_compose_boot_and_grounded_sse(sample_clinical_corpus:
     compose_env = {
         **os.environ,
         "BIND_IP": "127.0.0.1",
-        "HTTPS_PORT": "28443",
+        "CHAT_HTTP_PORT": "28084",
         "EMERGENCY_HTTP_PORT": "28081",
         "INTERNAL_LLM_GATEWAY_PORT": "28091",
         "UPSTREAM_LLM_HOST": "127.0.0.1",
@@ -510,10 +538,6 @@ def test_live_five_service_compose_boot_and_grounded_sse(sample_clinical_corpus:
         "PUBLIC_BASE_URL": "",
         "WEBUI_SECRET_KEY": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
     }
-    ssl_ctx = ssl.create_default_context()
-    ssl_ctx.check_hostname = False
-    ssl_ctx.verify_mode = ssl.CERT_NONE
-
     compose_files = [
         "-f",
         str(root / "compose.yaml"),
@@ -529,24 +553,21 @@ def test_live_five_service_compose_boot_and_grounded_sse(sample_clinical_corpus:
         healthy = False
         for _ in range(45):
             try:
-                with urllib.request.urlopen(
-                    "https://127.0.0.1:28443/health", context=ssl_ctx, timeout=3
-                ) as resp:
+                with urllib.request.urlopen("http://127.0.0.1:28084/health", timeout=3) as resp:
                     if resp.status == 200 and json.loads(resp.read().decode()).get("status") is True:
                         healthy = True
                         break
             except Exception:
                 pass
             time.sleep(2)
-        assert healthy, "open-webui did not reach healthy state over HTTPS edge-proxy"
+        assert healthy, "open-webui did not reach healthy state over the plain-HTTP chat port"
         assert not (sample_clinical_corpus / "zims").exists()
 
         for url in (
             "http://127.0.0.1:28081/emergency/pages/msf-eonc/page-0001.webp",
-            "https://127.0.0.1:28443/emergency/pages/msf-eonc/page-0001.webp",
+            "http://127.0.0.1:28084/emergency/pages/msf-eonc/page-0001.webp",
         ):
-            ctx = ssl_ctx if url.startswith("https://") else None
-            with urllib.request.urlopen(url, context=ctx, timeout=5) as img_r:
+            with urllib.request.urlopen(url, timeout=5) as img_r:
                 assert img_r.status == 200 and img_r.headers["Content-Type"] == "image/webp"
 
         req_8081_v1 = urllib.request.Request(
@@ -559,14 +580,14 @@ def test_live_five_service_compose_boot_and_grounded_sse(sample_clinical_corpus:
             urllib.request.urlopen(req_8081_v1, timeout=5)
         assert exc_info.value.code == 404
 
-        req_8443_tools = urllib.request.Request(
-            "https://127.0.0.1:28443/tools/save_to_offgrid_library",
+        req_chat_tools = urllib.request.Request(
+            "http://127.0.0.1:28084/tools/save_to_offgrid_library",
             data=b'{"filename":"pwn.md","markdown_content":"# no"}',
             headers={"Content-Type": "application/json"},
             method="POST",
         )
         with pytest.raises(urllib.error.HTTPError) as exc_tools:
-            urllib.request.urlopen(req_8443_tools, context=ssl_ctx, timeout=5)
+            urllib.request.urlopen(req_chat_tools, timeout=5)
         assert exc_tools.value.code == 404
 
         zim_sub = sample_clinical_corpus / "zims" / "tier2_zim_survival_collections"
@@ -583,8 +604,7 @@ def test_live_five_service_compose_boot_and_grounded_sse(sample_clinical_corpus:
         for _ in range(15):
             try:
                 with urllib.request.urlopen(
-                    "https://127.0.0.1:28443/kiwix/content/zimgit-water_en/Water_Disinfection",
-                    context=ssl_ctx,
+                    "http://127.0.0.1:28084/kiwix/content/zimgit-water_en/Water_Disinfection",
                     timeout=3,
                 ) as kr:
                     if kr.status == 200 and "sodium hypochlorite" in kr.read().decode():
