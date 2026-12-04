@@ -408,6 +408,9 @@ def render_landing_page(*, base_path: str = "/") -> str:
       <a class="btn" href="{html.escape(b + "gear/", quote=True)}">
         Hardware &amp; Gear Guide
       </a>
+      <a class="btn" href="{html.escape(b + "stormlamp-offline.zip", quote=True)}" download>
+        Download offline copy (.zip)
+      </a>
     </div>
   </section>
 

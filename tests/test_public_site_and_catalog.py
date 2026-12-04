@@ -631,3 +631,13 @@ def test_public_pages_do_not_promise_offline_use_without_the_download(tmp_path: 
         assert "in your browser offline" not in flat, rel
         assert "disruption. Works offline. " not in flat, rel
     assert "Works offline once this page is open." in " ".join(pages["prep/index.html"].split())
+
+
+def test_landing_hero_offers_the_offline_download_beside_its_buttons(tmp_path: Path) -> None:
+    landing = _build_site_pages(tmp_path)["index.html"]
+    hero = landing[landing.index('<div class="hero-actions">') : landing.index("</section>")]
+    assert re.search(
+        r'<a class="btn" href="/stormlamp/stormlamp-offline\.zip" download>\s*'
+        r"Download offline copy \(\.zip\)\s*</a>",
+        hero,
+    )
