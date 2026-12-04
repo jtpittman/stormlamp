@@ -759,8 +759,20 @@ def test_gear_page_groups_prep_gear_as_core_then_add_ons_by_scenario(tmp_path: P
     core = prep[prep.index('id="prep-core"') : prep.index('id="prep-conflict"')]
     numbered = re.findall(r'<h4 class="gear-title"><span class="gear-no">(\d)\.</span> ([^<]+)</h4>', core)
     assert [n for n, _ in numbered] == ["1", "2", "3", "4", "5", "6"]
-    assert numbered[0][1].startswith("Food-Grade Water Storage")
-    assert numbered[2][1].startswith("UL-Certified USB-C PD Power Banks")
+    # Titles say what the thing is; certifications stay under "What to look for".
+    assert [title for _, title in numbered] == [
+        "Water Storage Containers",
+        "Water Filter &amp; Bleach",
+        "Power Banks for Phones",
+        "Headlamps",
+        "Battery AM/FM Radio (weather alerts optional)",
+        "Wound Care &amp; Bleeding Control",
+    ]
+    titles = " ".join(re.findall(r'<h4 class="gear-title">(.*?)</h4>', prep))
+    for word in ("UL-", "NIOSH", "LiFePO4", "Regulated", "Add-On", "Meshtastic", "Corsi"):
+        assert word not in titles, word
+    pandemic = prep[prep.index('id="prep-pandemic"') : prep.index('id="power-ups"')]
+    assert "wildfire" not in re.sub(r'<div class="gear-body">.*?</details>', "", pandemic)
     assert numbered[4][1] == "Battery AM/FM Radio (weather alerts optional)"
     assert 'class="gear-no"' not in prep[prep.index('id="prep-conflict"') :]
     # CO and smoke alarms are an add-on for people who burn fuel, not a top pick.
@@ -773,7 +785,7 @@ def test_gear_page_groups_prep_gear_as_core_then_add_ons_by_scenario(tmp_path: P
     assert "Gas &amp; Water Shutoff Tools" in quake
     assert "Leave turning it back on to the gas company" in quake
     conflict = prep[prep.index('id="prep-conflict"') : prep.index('id="prep-pandemic"')]
-    assert "Cold-Weather Sleep System &amp; Thermos</h4>" in conflict
+    assert "Cold-Weather Sleeping Gear &amp; Thermos</h4>" in conflict
     assert "wrench" not in conflict.lower() and "shutoff" not in conflict.lower()
     assert "shutoff wrench" not in pages["prep/index.html"].lower()
     # The go bag leads, and it points at the checklist and the card rather than at gear.

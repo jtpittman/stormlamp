@@ -1669,8 +1669,8 @@ def render_gear_guide_page(
         '<section id="durable-prep">\n'
         '  <div class="section-hdr">\n'
         "    <h2>1. Prep gear</h2>\n"
-        "    <p>Durable gear the Supply Planner refers to. Tap an item for what to look for "
-        "and where to buy it.</p>\n"
+        "    <p>Any version of these is better than none. Tap an item to see what makes a "
+        "good one and where to buy it.</p>\n"
         "  </div>\n"
         f"{go_bag_html}{first_100_html}"
         + "\n".join(prep_parts)

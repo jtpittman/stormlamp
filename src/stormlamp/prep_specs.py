@@ -24,9 +24,11 @@ class PrepBuyingSpec(TypedDict):
 # Commodity grocery/household items are intentionally omitted.
 PREP_BUYING_SPECS: dict[str, PrepBuyingSpec] = {
     "stored_water": {
-        "title": "Food-Grade Water Storage Containers",
+        "title": "Water Storage Containers",
         "risk_class": "standard",
-        "summary": "Opaque, BPA-free HDPE (#2) containers sized to what your household can lift.",
+        "summary": (
+            "Sturdy food-safe jugs or drums, in a size your household can lift."
+        ),
         "specs": (
             "Food-grade HDPE (recycling #2), BPA-free, stored out of direct sunlight.",
             (
@@ -38,9 +40,11 @@ PREP_BUYING_SPECS: dict[str, PrepBuyingSpec] = {
         "safety_note": "",
     },
     "water_treatment": {
-        "title": "Microfilter & Disinfection Kit",
+        "title": "Water Filter & Bleach",
         "risk_class": "life_safety",
-        "summary": "Cyst-rated filter paired with fresh plain unscented household bleach + dropper.",
+        "summary": (
+            "A water filter, plus plain unscented bleach and a dropper to disinfect water."
+        ),
         "specs": (
             (
                 "Hollow-fiber or ceramic filter rated <=0.2 micron absolute (removes bacteria "
@@ -58,9 +62,11 @@ PREP_BUYING_SPECS: dict[str, PrepBuyingSpec] = {
         ),
     },
     "n95_masks": {
-        "title": "NIOSH-Approved N95 Respirators",
+        "title": "N95 Masks",
         "risk_class": "life_safety",
-        "summary": "Headband-strap NIOSH N95 respirators verified for seal before smoke or illness hits.",
+        "summary": (
+            "Close-fitting N95 masks for airborne illness. They also filter smoke and dust."
+        ),
         "specs": (
             (
                 "NIOSH-approved N95 only (TC-84A-XXXX printed on each mask; dual head straps, "
@@ -75,9 +81,12 @@ PREP_BUYING_SPECS: dict[str, PrepBuyingSpec] = {
         ),
     },
     "wound_care": {
-        "title": "Wound Care & Hemorrhage-Control Add-On",
+        "title": "Wound Care & Bleeding Control",
         "risk_class": "life_safety",
-        "summary": "Pharmacy wound-care basics plus an optional CoTCCC-recommended trauma kit.",
+        "summary": (
+            "Everyday first-aid basics from a pharmacy, plus a tourniquet and pressure "
+            "bandage for serious bleeding."
+        ),
         "specs": (
             (
                 "Basics: nitrile gloves, sterile 4x4 gauze, roller gauze, medical tape, "
@@ -95,9 +104,11 @@ PREP_BUYING_SPECS: dict[str, PrepBuyingSpec] = {
         ),
     },
     "lighting": {
-        "title": "Regulated LED Headlamps",
+        "title": "Headlamps",
         "risk_class": "standard",
-        "summary": "Hands-free headlamps with red-light mode so candles stay unused during blackouts.",
+        "summary": (
+            "Hands-free light for each person, so nobody relies on candles."
+        ),
         "specs": (
             "Dedicated red-light mode to preserve night vision and read B&W prep cards without glare.",
             "Regulated low mode (~10-50 lumens) running 20+ hours per battery set.",
@@ -109,9 +120,12 @@ PREP_BUYING_SPECS: dict[str, PrepBuyingSpec] = {
         "safety_note": "",
     },
     "power_banks": {
-        "title": "UL-Certified USB-C PD Power Banks",
+        "title": "Power Banks for Phones",
         "risk_class": "life_safety",
-        "summary": "Certified 10,000-20,000 mAh USB-C PD packs kept topped up at ~70-80%.",
+        "summary": (
+            "USB-C battery packs that recharge a phone two to four times. Keep them "
+            "charged."
+        ),
         "specs": (
             "10,000-20,000 mAh (37-74 Wh) capacity for 2-4 full phone charges per bank.",
             (
@@ -129,10 +143,11 @@ PREP_BUYING_SPECS: dict[str, PrepBuyingSpec] = {
         ),
     },
     "radio": {
-        "title": "Battery AM/FM & Weather Alert Radio",
+        "title": "Battery AM/FM Radio (weather alerts optional)",
         "risk_class": "standard",
         "summary": (
-            "AA-powered AM/FM + local weather alert radio that keeps working when cell networks fail."
+            "AA-powered AM/FM radio that keeps receiving news when cell networks fail. "
+            "Weather alerts are a useful extra in the US."
         ),
         "specs": (
             (
@@ -154,7 +169,9 @@ PREP_BUYING_SPECS: dict[str, PrepBuyingSpec] = {
     "co_smoke": {
         "title": "Battery-Powered CO & Smoke Alarms",
         "risk_class": "life_safety",
-        "summary": "UL-listed battery-backed alarms that stay active when grid power is out.",
+        "summary": (
+            "Carbon monoxide and smoke alarms that keep working when the power is out."
+        ),
         "specs": (
             (
                 "UL 2034 listed carbon monoxide alarm with digital ppm readout to catch "
@@ -175,9 +192,12 @@ PREP_BUYING_SPECS: dict[str, PrepBuyingSpec] = {
         ),
     },
     "battery_station": {
-        "title": "LiFePO4 Power Station & Folding Solar",
+        "title": "Portable Power Station & Solar Panel",
         "risk_class": "life_safety",
-        "summary": "UL 2743 LiFePO4 battery station sized to real measured loads and inverter tare.",
+        "summary": (
+            "A large rechargeable battery with a folding solar panel, sized to the devices "
+            "you need to run."
+        ),
         "specs": (
             "LiFePO4 (LFP) chemistry (3,000+ cycles, higher thermal stability than NMC).",
             (
@@ -203,9 +223,12 @@ PREP_BUYING_SPECS: dict[str, PrepBuyingSpec] = {
         ),
     },
     "air_filter": {
-        "title": "HEPA Purifier or Corsi-Rosenthal Box",
+        "title": "Air Purifier (HEPA or box-fan filter)",
         "risk_class": "standard",
-        "summary": "Clean indoor smoke quickly with a non-ionizing HEPA unit or DIY MERV-13 fan box.",
+        "summary": (
+            "Filters the air in one room, including the fine particles that carry viruses. "
+            "It also clears smoke."
+        ),
         "specs": (
             (
                 "True HEPA (99.97% at 0.3 micron) with CARB zero-ozone certification "
@@ -220,11 +243,11 @@ PREP_BUYING_SPECS: dict[str, PrepBuyingSpec] = {
         "safety_note": "",
     },
     "cold_gear": {
-        "title": "Cold-Weather Sleep System & Thermos",
+        "title": "Cold-Weather Sleeping Gear & Thermos",
         "risk_class": "standard",
         "summary": (
-            "ISO-rated synthetic sleeping bags, insulated floor pads, and a thermos or "
-            "hot-water bottle."
+            "Warm sleeping bags, insulated pads, and a thermos or hot-water bottle for "
+            "nights without heating."
         ),
         "specs": (
             (

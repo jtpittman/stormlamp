@@ -26,9 +26,9 @@ id = "water_treatment"
 surfaces = ["prep", "gear"]
 prep_item_id = "water_treatment"
 gear_section = "durable_prep"
-title = "Water Microfilter & Disinfection Kit"
+title = "Water Filter & Bleach"
 risk_class = "life_safety"
-summary = "Cyst-rated hollow-fiber filter paired with fresh local plain unscented bleach and a 1 mL dropper."
+summary = "A water filter, plus plain unscented bleach and a dropper to disinfect water."
 chain_of_custody_note = "Buy water filters strictly from the manufacturer or authorized outdoor dealers so hollow-fiber membranes arrive with intact factory seals, lot traceability, and warranty support."
 specs = [
   "Hollow-fiber or ceramic filter rated <=0.2 micron absolute (removes bacteria and Cryptosporidium/Giardia cysts) or NSF/ANSI 53 cyst-certified.",
@@ -74,9 +74,9 @@ id = "stored_water"
 surfaces = ["prep", "gear"]
 prep_item_id = "stored_water"
 gear_section = "durable_prep"
-title = "Food-Grade Water Storage Containers"
+title = "Water Storage Containers"
 risk_class = "standard"
-summary = "Opaque, BPA-free HDPE (#2) containers sized to what your household can safely lift and store."
+summary = "Sturdy food-safe jugs or drums, in a size your household can lift and store."
 specs = [
   "Food-grade HDPE (recycling #2), BPA-free, stored out of direct sunlight to prevent algae.",
   "5-7 gal rigid jugs (42-58 lb full) for houses/garages, or carryable <=10 L (2.5-3 gal) jugs / stackable bricks for stairs and apartments.",
@@ -121,9 +121,9 @@ id = "n95_masks"
 surfaces = ["prep", "gear"]
 prep_item_id = "n95_masks"
 gear_section = "durable_prep"
-title = "NIOSH-Approved N95 Respirators"
+title = "N95 Masks"
 risk_class = "life_safety"
-summary = "Dual-headband NIOSH N95 respirators for wildfire smoke, ash, dust, and airborne respiratory protection."
+summary = "Close-fitting N95 masks for airborne illness. They also filter smoke and dust."
 chain_of_custody_note = "Source NIOSH-approved N95 respirators strictly from authorized industrial or medical distributors so every box carries verifiable NIOSH TC-84A approval numbers, manufacturer lot codes, and fresh elastic straps."
 specs = [
   "NIOSH-approved N95 only (TC-84A-XXXX printed on each respirator; dual head straps, never ear loops).",
@@ -163,9 +163,9 @@ id = "wound_care"
 surfaces = ["prep", "gear"]
 prep_item_id = "wound_care"
 gear_section = "durable_prep"
-title = "Wound Care & Hemorrhage-Control Add-On"
+title = "Wound Care & Bleeding Control"
 risk_class = "life_safety"
-summary = "Everyday pharmacy wound-care basics paired with an optional CoTCCC-recommended bleeding-control add-on."
+summary = "Everyday first-aid basics from a pharmacy, plus a tourniquet and pressure bandage for serious bleeding."
 chain_of_custody_note = "Purchase tourniquets, hemostatic agents, and sterile trauma dressings strictly from the manufacturer or authorized medical distributors to ensure verified CoTCCC windlass strength, sterile lot dates, and unbroken chain of custody."
 specs = [
   "Everyday basics: nitrile gloves, sterile 4x4 gauze, roller gauze, medical tape, irrigation syringe, tweezers, and a fast-read digital thermometer.",
@@ -211,9 +211,9 @@ id = "lighting"
 surfaces = ["prep", "gear"]
 prep_item_id = "lighting"
 gear_section = "durable_prep"
-title = "Regulated LED Headlamps"
+title = "Headlamps"
 risk_class = "standard"
-summary = "Hands-free LED headlamps with red-light mode so households never rely on open-flame candles during outages."
+summary = "Hands-free light for each person, so nobody relies on candles."
 specs = [
   "Dedicated red-light mode preserves night vision and keeps Stormlamp B&W prep cards readable without glare.",
   "Regulated low mode (~10-50 lumens) running 20+ hours on a single battery set.",
@@ -252,9 +252,9 @@ id = "power_banks"
 surfaces = ["prep", "gear"]
 prep_item_id = "power_banks"
 gear_section = "durable_prep"
-title = "UL-Certified USB-C PD Power Banks"
+title = "Power Banks for Phones"
 risk_class = "life_safety"
-summary = "Safety-certified 10,000-20,000 mAh USB-C PD packs stored at ~70-80% for phones and small medical/lighting gear."
+summary = "USB-C battery packs that recharge a phone two to four times. Keep them charged."
 chain_of_custody_note = "Lithium-ion packs require verified cell protection and BMS cutoffs to avoid thermal runaway. Purchase UL 2056 / ETL listed packs directly from the manufacturer or authorized electronics retailers with serial-number recall tracking."
 specs = [
   "10,000-20,000 mAh (37-74 Wh) capacity — 2-4 full phone charges while staying compact.",
@@ -337,7 +337,7 @@ prep_item_id = "co_smoke"
 gear_section = "durable_prep"
 title = "Battery-Powered CO & Smoke Alarms"
 risk_class = "life_safety"
-summary = "UL 2034 carbon monoxide alarms with digital ppm readouts plus UL 217 photoelectric smoke alarms that keep working in blackouts."
+summary = "Carbon monoxide and smoke alarms that keep working when the power is out."
 chain_of_custody_note = "Electrochemical CO sensors have finite 7-10 year lifespans. Buy UL 2034 / UL 217 listed alarms directly from the manufacturer or major authorized hardware distributors so manufacture dates, certifications, and recall notices are verifiable."
 specs = [
   "UL 2034 listed carbon monoxide alarm with digital ppm peak display (catches low-level CO buildup early).",
@@ -379,12 +379,12 @@ id = "battery_station"
 surfaces = ["prep", "gear"]
 prep_item_id = "battery_station"
 gear_section = "power_ups"
-title = "LiFePO4 Portable Power Station & Solar Panel"
+title = "Portable Power Station & Solar Panel"
 risk_class = "life_safety"
 stormlamp_mode = "power"
 idle_watts = "10-25 W (AC inverter ON) / 1-3 W (DC-only)"
 load_watts = "1,000-2,000 W continuous AC"
-summary = "1-2 kWh UL 2743 LiFePO4 battery station + folding solar panel for medical devices, fridge cycling, and Stormlamp off-grid power."
+summary = "A large rechargeable battery with a folding solar panel, for medical devices, a fridge and the library computer."
 chain_of_custody_note = "High-energy LiFePO4 stations contain 1-2+ kWh of stored energy and high-current inverters. Purchase UL 2743 listed systems directly from the manufacturer or authorized distributors for verified BMS firmware, 0 C charge lockout, and warranty/recall support."
 specs = [
   "LiFePO4 (LFP) chemistry ONLY (3,000+ cycles, dramatically safer thermal profile than NMC).",
@@ -446,9 +446,9 @@ id = "air_filter"
 surfaces = ["prep", "gear"]
 prep_item_id = "air_filter"
 gear_section = "durable_prep"
-title = "HEPA Purifier or DIY Corsi-Rosenthal Box"
+title = "Air Purifier (HEPA or box-fan filter)"
 risk_class = "standard"
-summary = "Low-watt true HEPA filtration or a local-hardware MERV-13 box fan filter for wildfire smoke and airborne particulates."
+summary = "Filters the air in one room, including the fine particles that carry viruses. It also clears smoke."
 specs = [
   "True HEPA (99.97% at 0.3 micron) with CARB zero-ozone certification — avoid ionizers or disable them.",
   "OR DIY Corsi-Rosenthal box: post-2012 UL-listed 20-inch box fan + four 20x20x2 inch MERV-13 filters + duct tape.",
@@ -493,9 +493,9 @@ id = "cold_gear"
 surfaces = ["prep", "gear"]
 prep_item_id = "cold_gear"
 gear_section = "durable_prep"
-title = "Cold-Weather Sleep System & Thermos"
+title = "Cold-Weather Sleeping Gear & Thermos"
 risk_class = "standard"
-summary = "ISO-rated synthetic sleeping bags, insulated sleeping pads, and a thermos or hot-water bottle for nights without heating."
+summary = "Warm sleeping bags, insulated pads, and a thermos or hot-water bottle for nights without heating."
 specs = [
   "Sleeping bags with ISO/EN comfort rating matched to unheated winter indoor lows (synthetic fill handles dampness better than down).",
   "Closed-cell foam sleeping pad (R-value >= 2.0) underneath — bare floors strip body heat rapidly.",
@@ -784,11 +784,11 @@ rationale = "Sub-10 ms UPS transfer, LiFePO4 longevity, and quiet low-load opera
 id = "optional_offgrid_comms"
 surfaces = ["gear"]
 gear_section = "durable_prep"
-title = "Optional Off-Grid Comms: Meshtastic (LoRa) & Satellite"
+title = "Optional: Off-Grid Radios & Satellite Messaging"
 risk_class = "standard"
 idle_watts = "<0.2 W (LoRa) / 25-40 W (Starlink)"
 load_watts = "0.5 W tx (LoRa) / 60 W peak (Starlink)"
-summary = "Start with an AM/FM radio, built-in phone satellite SOS (where supported), and simple license-free walkie-talkies (FRS/PMR446). Only add LoRa mesh or dedicated satellite gear if you have a clear group or remote use case."
+summary = "Start with an AM/FM radio, your phone's built-in satellite SOS (where supported) and simple walkie-talkies. Add mesh radios or satellite gear only if you have a group or a remote place to cover."
 specs = [
   "Meshtastic / LoRa: pick hardware matching your region's ISM frequency band (US 915 MHz, EU 868 MHz, etc.) and nRF52840 low-power radios for multi-day battery or small solar uptime.",
   "Configure a private channel key and test real line-of-sight range with your family or neighborhood group BEFORE an outage — LoRa is useless solo and does not reach emergency services (911).",
