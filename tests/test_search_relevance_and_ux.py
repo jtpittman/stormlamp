@@ -595,3 +595,39 @@ def test_typos_are_corrected_and_made_up_words_are_not(sample_clinical_corpus: P
 
     # Correctly spelled queries get no note.
     assert 'id="spelling-note"' not in tc.get("/emergency/search", params={"q": "bleeding"}).text
+
+
+def test_a_filter_never_hides_a_matching_quick_card_silently(sample_clinical_corpus: Path) -> None:
+    manifest = load_manifest(Path("manifest.toml"))
+    embedder = HashedClinicalEmbedder()
+    ingest_corpus(manifest, sample_clinical_corpus, embedder=embedder, parser_backend="poppler-xml")
+    cfg = load_settings(overrides={"CORPUS_ROOT": str(sample_clinical_corpus)})
+    tc = TestClient(create_app(cfg, embedder=embedder))
+
+    def outside(page: str) -> str:
+        if 'id="cards-outside-filter"' not in page:
+            return ""
+        return page.split('id="cards-outside-filter"')[1].split("</div>")[0]
+
+    # Household filter: the burns card is named and linked to the unfiltered results.
+    household = tc.get("/emergency/search", params={"q": "burns", "scope": "household"}).text
+    assert "Quick cards outside this filter:" in household
+    assert '<span class="jp-code">C4</span>' in outside(household)
+    assert 'href="/emergency/search?q=burns#burns-scalds"' in outside(household)
+    assert "No page in your household guides contains &ldquo;burns&rdquo;." in household
+    assert "Search everything for &ldquo;burns&rdquo;</a>" in household
+
+    # Medical filter: the gas card is outside it, so it is pointed to rather than dropped.
+    medical = tc.get("/emergency/search", params={"q": "gas shutoff", "scope": "medical"}).text
+    assert '<span class="jp-code">H1</span>' in outside(medical)
+
+    # A card the filter already shows is not repeated in the pointer.
+    med_bleed = tc.get("/emergency/search", params={"q": "bleeding", "scope": "medical"}).text
+    assert "Matching Quick Cards" in med_bleed
+    assert '<span class="jp-code">C3</span>' not in outside(med_bleed)
+
+    # Unfiltered searches have no pointer.
+    assert 'id="cards-outside-filter"' not in tc.get("/emergency/search", params={"q": "burns"}).text
+
+    # The pill says what the filter really covers.
+    assert ">Water, Food &amp; Power</a>" in household

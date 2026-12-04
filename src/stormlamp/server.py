@@ -989,7 +989,8 @@ def _format_trust_label(raw: str) -> str:
 _SEARCH_SCOPES: tuple[tuple[str, str], ...] = (
     ("all", "All"),
     ("medical", "Medical"),
-    ("water_food", "Water & Food"),
+    # Also covers the comms and power manuals, and uploads are filed there too.
+    ("water_food", "Water, Food & Power"),
     ("household", "Household"),
     ("kiwix", "Kiwix"),
 )
@@ -1030,6 +1031,7 @@ def _render_emergency_portal_html(
     closest_hits: list[SearchHit] | None = None,
     corrected_query: str = "",
     misspelled_words: list[str] | None = None,
+    cards_outside_filter: list[GoldenMinuteCard] | None = None,
 ) -> str:
     """Render the library home / search results page.
 
@@ -1141,6 +1143,23 @@ def _render_emergency_portal_html(
             f'<a href="{exact_href}">Search for it anyway</a></p>'
         )
 
+    # A filter narrows the manuals. It must not make a matching quick card vanish without a
+    # trace: name the cards it left out and link to them in the unfiltered results.
+    outside_cards_html = ""
+    if has_query and cards_outside_filter and not doc_filter:
+        all_href = f"/emergency/search?q={urllib.parse.quote_plus(corrected_query or query)}"
+        outside_links = "".join(
+            f'<a class="jump-pill" href="{all_href}#{html.escape(c.id)}">'
+            f'<span class="jp-code">{html.escape(c.code or "")}</span>'
+            f"{html.escape(c.title.split(':')[0].split('(')[0].strip())}</a>"
+            for c in cards_outside_filter
+        )
+        outside_cards_html = (
+            '<div class="outside-cards" id="cards-outside-filter">'
+            '<span class="topic-lbl">Quick cards outside this filter:</span>'
+            f"{outside_links}</div>"
+        )
+
     results_html = ""
     matched_cards_section = ""
     if has_query:
@@ -1226,10 +1245,26 @@ def _render_emergency_portal_html(
                 """
             )
         if not hit_blocks:
-            where = "this manual" if doc_filter else "your library"
+            scoped = clean_scope != "all" and not doc_filter
+            where = (
+                "this manual"
+                if doc_filter
+                else {
+                    "all": "your library",
+                    "household": "your household guides",
+                    "kiwix": "the Kiwix encyclopedia",
+                }.get(clean_scope, f"the {dict(_SEARCH_SCOPES)[clean_scope]} manuals")
+            )
+            widen_html = (
+                f'<a href="/emergency/search?q={urllib.parse.quote_plus(corrected_query or query)}">'
+                f"Search everything for &ldquo;{escaped_q}&rdquo;</a>. "
+                if scoped
+                else ""
+            )
             hit_blocks.append(
                 '<div class="panel empty-msg" id="no-results" role="status">'
                 f"<strong>No page in {where} contains &ldquo;{escaped_q}&rdquo;.</strong> "
+                f"{widen_html}"
                 "Check the spelling or try different words. "
                 "The quick cards are below, or browse "
                 '<a href="/emergency/manuals">all manuals</a> and '
@@ -1254,6 +1289,7 @@ def _render_emergency_portal_html(
         results_html = (
             f"{spelling_note_html}\n"
             f"{matched_cards_section}\n"
+            f"{outside_cards_html}\n"
             '<section class="section-blk">\n'
             '  <div class="section-hdr">\n'
             f"    <h2>Manual &amp; Encyclopedia Results for &ldquo;{escaped_q}&rdquo;</h2>\n"
@@ -1630,6 +1666,13 @@ def _render_emergency_portal_html(
     color: var(--ink);
   }}
   .spelling-note a {{ color: var(--accent); font-weight: 600; }}
+  .outside-cards {{
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem;
+    margin: 0 0 0.9rem;
+  }}
   .closest-hdr {{ margin: 1rem 0 0.15rem; font-size: 0.98rem; color: var(--ink); }}
   .closest-note {{ margin: 0 0 0.6rem; font-size: 0.86rem; color: var(--muted); }}
   .empty-msg a {{ color: var(--accent); font-weight: 600; }}
@@ -4019,6 +4062,13 @@ def create_app(
                 effective, misspelled = suggestion
                 tier1, matched, zims = _run_search(effective)
 
+        outside_cards: list[GoldenMinuteCard] = []
+        if cleaned and clean_scope != "all" and not clean_doc:
+            shown_ids = {c.id for c in matched}
+            outside_cards = [
+                c for c in _match_golden_cards(cards, effective) if c.id not in shown_ids
+            ]
+
         # A page that contains none of the query's words is not a match. Say so instead of
         # listing nearest neighbours as "N manual pages": a nonsense query once returned
         # three pages of burn surgery. The ranker itself is untouched.
@@ -4050,6 +4100,7 @@ def create_app(
             closest_hits=closest,
             corrected_query=effective if effective != cleaned else "",
             misspelled_words=misspelled,
+            cards_outside_filter=outside_cards,
         )
         return HTMLResponse(content=html_doc)
 
