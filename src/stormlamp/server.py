@@ -1384,23 +1384,40 @@ def _render_emergency_portal_html(
                     "The quick cards are below, or browse "
                     '<a href="/emergency/manuals">all manuals</a>.</div>'
                 )
+            elif matched_cards_section:
+                # A quick card matched and sits above this message.
+                hit_blocks.append(
+                    '<div class="panel empty-msg" id="no-results" role="status">'
+                    f"<strong>No page in {where} mentions &ldquo;{escaped_q}&rdquo;.</strong> "
+                    "Only the quick cards above matched. "
+                    f"{widen_html}"
+                    f'You can also browse <a href="/emergency/manuals">all manuals</a>{kiwix_link}.'
+                    "</div>"
+                )
             else:
                 hit_blocks.append(
                     '<div class="panel empty-msg" id="no-results" role="status">'
-                    f"<strong>No page in {where} contains &ldquo;{escaped_q}&rdquo;.</strong> "
+                    f"<strong>No page in {where} mentions &ldquo;{escaped_q}&rdquo;.</strong> "
                     f"{widen_html}"
                     "Check the spelling or try different words. "
                     "The quick cards are below, or browse "
                     f'<a href="/emergency/manuals">all manuals</a>{kiwix_link}.</div>'
                 )
         if closest_hits:
+            # Under a quick card these stay folded: the card is the answer, and pages that
+            # never say the words read as the tool being confused. With no card they are
+            # the only thing to show, so they start open.
+            n_closest = len(closest_hits)
+            other = "other " if (tier1_hits or zim_hits) else ""
+            closest_open = "" if matched_cards_section else " open"
             hit_blocks.append(
-                '<h3 class="closest-hdr" id="closest-pages">Closest pages by meaning</h3>'
-                '<p class="closest-note">These pages do not contain your words. They are the '
+                f'<details class="closest" id="closest-pages"{closest_open}>'
+                f"<summary>{n_closest} {other}{'page' if n_closest == 1 else 'pages'} "
+                "without your words</summary>"
+                '<p class="closest-note">These pages do not mention your words. They are the '
                 "nearest by topic and may be unrelated.</p>"
-            )
-            hit_blocks.extend(
-                _render_manual_hit(i + 2, h) for i, h in enumerate(closest_hits)
+                + "".join(_render_manual_hit(i + 2, h) for i, h in enumerate(closest_hits))
+                + "</details>"
             )
 
         counts_parts: list[str] = []
@@ -1408,14 +1425,22 @@ def _render_emergency_portal_html(
             counts_parts.append(f"{len(tier1_hits)} manual {'page' if len(tier1_hits) == 1 else 'pages'}")
         if zim_hits:
             counts_parts.append(f"{len(zim_hits)} Kiwix {'article' if len(zim_hits) == 1 else 'articles'}")
-        counts_txt = " &middot; ".join(counts_parts) if counts_parts else "No matches"
+        if counts_parts:
+            counts_txt = " &middot; ".join(counts_parts)
+        else:
+            counts_txt = "No manual pages" if matched_cards_section else "No matches"
+        results_title = (
+            "Manual and encyclopedia pages that mention your words"
+            if zim_hits or clean_scope == "kiwix"
+            else "Manual pages that mention your words"
+        )
         results_html = (
             f"{spelling_note_html}\n"
             f"{matched_cards_section}\n"
             f"{outside_cards_html}\n"
             '<section class="section-blk">\n'
             '  <div class="section-hdr">\n'
-            f"    <h2>Manual &amp; Encyclopedia Results for &ldquo;{escaped_q}&rdquo;</h2>\n"
+            f"    <h2>{results_title}</h2>\n"
             f'    <span class="res-meta">{counts_txt} &middot; '
             '<a class="section-link" href="/emergency">Clear search</a></span>\n'
             "  </div>\n"
@@ -1807,8 +1832,25 @@ def _render_emergency_portal_html(
     gap: 0.4rem;
     margin: 0 0 0.9rem;
   }}
-  .closest-hdr {{ margin: 1rem 0 0.15rem; font-size: 0.98rem; color: var(--ink); }}
-  .closest-note {{ margin: 0 0 0.6rem; font-size: 0.86rem; color: var(--muted); }}
+  details.closest {{ margin-top: 0.9rem; }}
+  details.closest > summary {{
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 0.55rem 0.85rem;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    background: var(--card);
+    font-size: 0.95rem;
+    font-weight: 700;
+    color: var(--ink);
+    cursor: pointer;
+    list-style: none;
+  }}
+  details.closest > summary::-webkit-details-marker {{ display: none; }}
+  details.closest > summary::after {{ content: "Show"; margin-left: auto; color: var(--accent); }}
+  details.closest[open] > summary::after {{ content: "Hide"; }}
+  .closest-note {{ margin: 0.6rem 0; font-size: 0.86rem; color: var(--muted); }}
   .empty-msg a {{ color: var(--accent); font-weight: 600; }}
 
   @media (max-width: 640px) {{
@@ -4221,22 +4263,26 @@ def create_app(
                 c for c in _match_golden_cards(cards, effective) if c.id not in shown_ids
             ]
 
-        # A page that contains none of the query's words is not a match. Say so instead of
-        # listing nearest neighbours as "N manual pages": a nonsense query once returned
-        # three pages of burn surgery. The ranker itself is untouched.
+        # Only a page that contains a word the person typed is listed as a match. "cpr"
+        # once listed eight burn-care pages that never say "cpr": they came in through the
+        # synonym "compressions". Those pages are kept, apart and labelled, and a nonsense
+        # query lists nothing. The ranker itself is untouched; order within each group is
+        # the ranker's.
         closest: list[SearchHit] = []
         if tier1:
-            keyword_ids = searcher.keyword_matched_chunk_ids(
-                effective, [h.chunk_id for h in tier1]
-            )
-            if not searcher.uses_semantic_embeddings:
-                # Hashed fallback embedder: a neighbour without the words is hash noise.
-                tier1 = [h for h in tier1 if h.chunk_id in keyword_ids]
-            elif not keyword_ids:
-                # Real embedding model: the neighbours may be a synonym or other-language
-                # match, so keep them, apart, under a heading that says what they are.
-                # When some pages do contain the words, the list stays exactly as ranked.
-                closest, tier1 = tier1, []
+            hit_ids = [h.chunk_id for h in tier1]
+            typed_ids = searcher.keyword_matched_chunk_ids(effective, hit_ids, typed_only=True)
+            related_ids = searcher.keyword_matched_chunk_ids(effective, hit_ids)
+            # Hashed fallback embedder: a neighbour with neither the words nor a synonym is
+            # hash noise and is dropped. A real embedding model's neighbours may be a
+            # synonym or other-language match, so they are kept.
+            keep_all = searcher.uses_semantic_embeddings
+            closest = [
+                h
+                for h in tier1
+                if h.chunk_id not in typed_ids and (keep_all or h.chunk_id in related_ids)
+            ]
+            tier1 = [h for h in tier1 if h.chunk_id in typed_ids]
 
         html_doc = _render_emergency_portal_html(
             query=cleaned,

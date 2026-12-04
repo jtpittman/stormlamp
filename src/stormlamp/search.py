@@ -818,6 +818,25 @@ def build_safe_fts5_queries(query: str) -> tuple[str, str]:
     return strict_q, broad_q
 
 
+def build_typed_words_fts5_query(query: str) -> str:
+    """Build an injection-safe FTS5 query matching any word the person typed.
+
+    The same core tokens and spelling variants as the strict query, joined with OR, and
+    none of the lay-to-clinical synonyms.
+    """
+    core, _ = expand_query_tokens(query)
+    # "not breathing": nearly every manual page says "not", so it cannot make a page a
+    # match on its own. It still counts when it is all the person typed.
+    telling = [tok for tok in core if tok not in _TOO_COMMON_TO_MATCH_ON] or core
+    terms: list[str] = []
+    for tok in telling[:8]:
+        terms.extend(f'"{alt}"' for alt in _SPELLING_EQUIVALENTS.get(tok, (tok,)))
+    return " OR ".join(terms)
+
+
+_TOO_COMMON_TO_MATCH_ON = frozenset({"not", "no", "cant", "wont"})
+
+
 @dataclass(frozen=True, slots=True)
 class SearchHit:
     chunk_id: str
@@ -1025,20 +1044,30 @@ class HybridCorpusSearcher:
             ).fetchone()
         return row is not None
 
-    def keyword_matched_chunk_ids(self, query: str, chunk_ids: list[str]) -> set[str]:
+    def keyword_matched_chunk_ids(
+        self, query: str, chunk_ids: list[str], *, typed_only: bool = False
+    ) -> set[str]:
         """Return which of `chunk_ids` contain a query word or one of its clinical synonyms.
 
         Uses the same FTS5 index and expansions as `search`, so "contains" means exactly
         what the lexical stage of the ranker means by it (stemmed, case-insensitive).
+
+        With `typed_only`, a page counts only if it contains a word the person typed (or
+        its spelling variant): "cpr" no longer matches a page through "compressions". A
+        query with no searchable typed word falls back to the wider test.
         """
         if not chunk_ids or not query.strip() or not self._db_path.is_file():
             return set()
-        _, broad_fts = build_safe_fts5_queries(query)
-        clinical_fts = build_clinical_expansion_fts5_query(query)
+        typed_fts = build_typed_words_fts5_query(query) if typed_only else ""
+        if typed_fts:
+            fts_exprs: tuple[str, ...] = (typed_fts,)
+        else:
+            _, broad_fts = build_safe_fts5_queries(query)
+            fts_exprs = (broad_fts, build_clinical_expansion_fts5_query(query))
         placeholders = ",".join("?" for _ in chunk_ids)
         matched: set[str] = set()
         with open_readonly_catalog(self._db_path) as conn:
-            for fts_expr in (broad_fts, clinical_fts):
+            for fts_expr in fts_exprs:
                 if not fts_expr:
                     continue
                 rows = conn.execute(

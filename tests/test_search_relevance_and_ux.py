@@ -487,7 +487,7 @@ def test_search_says_so_when_no_page_contains_the_words(sample_clinical_corpus: 
     # The page no longer presents those neighbours as "N manual pages".
     page = tc.get("/emergency/search", params={"q": nonsense}).text
     assert 'id="no-results"' in page
-    assert "No page in your library contains &ldquo;xqzv flurbo&rdquo;." in page
+    assert "No page in your library mentions &ldquo;xqzv flurbo&rdquo;." in page
     assert "Check the spelling or try different words." in page
     assert _hit_count(page) == 0
     assert "manual page" not in page.split('class="res-meta">')[1].split("</span>")[0]
@@ -500,7 +500,7 @@ def test_search_says_so_when_no_page_contains_the_words(sample_clinical_corpus: 
 
     # Inside one manual the message names the manual, not the library.
     inside = tc.get("/emergency/search", params={"q": nonsense, "doc": "msf-essential-drugs"}).text
-    assert "No page in this manual contains &ldquo;xqzv flurbo&rdquo;." in inside
+    assert "No page in this manual mentions &ldquo;xqzv flurbo&rdquo;." in inside
 
 
 def test_semantic_neighbours_are_listed_apart_and_never_counted(
@@ -532,9 +532,15 @@ def test_semantic_neighbours_are_listed_apart_and_never_counted(
     )
     assert 'id="no-results"' in page
     assert page.index('id="no-results"') < page.index('id="closest-pages"')
-    assert "These pages do not contain your words." in page
+    assert "These pages do not mention your words." in page
     assert _hit_count(page) == len(neighbours)
     assert "manual page" not in page.split('class="res-meta">')[1].split("</span>")[0]
+    # No quick card is shown, so these pages are all there is: the group starts open.
+    word = "page" if len(neighbours) == 1 else "pages"
+    assert (
+        f'<details class="closest" id="closest-pages" open><summary>{len(neighbours)} {word} '
+        "without your words</summary>" in page
+    )
 
 
 def test_typos_are_corrected_and_made_up_words_are_not(sample_clinical_corpus: Path) -> None:
@@ -614,7 +620,7 @@ def test_a_filter_never_hides_a_matching_quick_card_silently(sample_clinical_cor
     assert "Quick cards outside this filter:" in household
     assert '<span class="jp-code">C4</span>' in outside(household)
     assert 'href="/emergency/search?q=burns#burns-scalds"' in outside(household)
-    assert "No page in your household guides contains &ldquo;burns&rdquo;." in household
+    assert "No page in your household guides mentions &ldquo;burns&rdquo;." in household
     assert "Search everything for &ldquo;burns&rdquo;</a>" in household
 
     # Medical filter: the gas card is outside it, so it is pointed to rather than dropped.
@@ -722,3 +728,87 @@ def test_phone_results_page_drops_starter_chips_and_tagline(sample_clinical_corp
     phone_css = results.split("@media (max-width: 640px) {")[-1].split("</style>")[0]
     assert "body.has-query .topic-row," in phone_css
     assert "body.has-query header.site-hdr .subtitle { display: none; }" in phone_css
+
+
+def test_pages_without_the_typed_words_are_folded_under_a_quick_card(
+    sample_clinical_corpus: Path,
+) -> None:
+    custom = sample_clinical_corpus / "pdfs" / "local_custom_pdfs"
+    custom.mkdir(parents=True, exist_ok=True)
+    # Says "compressions" and "back" (synonyms the search adds) but never "cpr" or "choking".
+    (custom / "ventilator-orders.md").write_text(
+        "# Ventilator order set\n\nPneumatic compressions boots on both legs. "
+        "Turn the patient onto the back every two hours.\n",
+        encoding="utf-8",
+    )
+    (custom / "household-training.md").write_text(
+        "# Household training log\n\nDana renewed the CPR class certificate in March.\n",
+        encoding="utf-8",
+    )
+    manifest = load_manifest(Path("manifest.toml"))
+    embedder = HashedClinicalEmbedder()
+    ingest_corpus(manifest, sample_clinical_corpus, embedder=embedder, parser_backend="poppler-xml")
+    cfg = load_settings(overrides={"CORPUS_ROOT": str(sample_clinical_corpus)})
+    searcher = HybridCorpusSearcher(
+        sample_clinical_corpus / "index" / "catalog.sqlite",
+        public_base_url="",
+        embedder=embedder,
+    )
+    tc = TestClient(create_app(cfg, embedder=embedder))
+
+    def open_part(page: str) -> str:
+        results = page.split("pages that mention your words</h2>")[1]
+        return results.split('<details class="closest"')[0]
+
+    # The split is by typed word only, and nothing the wider test kept is lost.
+    ranked = searcher.search("cpr", top_k=8)
+    ids = [h.chunk_id for h in ranked]
+    typed = searcher.keyword_matched_chunk_ids("cpr", ids, typed_only=True)
+    related = searcher.keyword_matched_chunk_ids("cpr", ids)
+    assert typed and typed < related
+    by_id = {h.chunk_id: h for h in ranked}
+    assert all("cpr" in by_id[c].content_markdown.lower() for c in typed)
+    assert all("cpr" not in by_id[c].content_markdown.lower() for c in related - typed)
+
+    # "cpr": the page that says CPR is listed; the synonym-only pages are folded and counted
+    # apart, under the quick card.
+    cpr = tc.get("/emergency/search", params={"q": "cpr"}).text
+    assert "<h2>Matching Quick Cards (" in cpr
+    assert "<h2>Manual pages that mention your words</h2>" in cpr
+    assert _hit_count(open_part(cpr)) == len(typed)
+    assert "Household training log" in open_part(cpr)
+    assert "Ventilator order set" not in open_part(cpr)
+    n_other = len(related - typed)
+    other_word = "page" if n_other == 1 else "pages"
+    assert (
+        f'<details class="closest" id="closest-pages"><summary>{n_other} other {other_word} '
+        "without your words</summary>" in cpr
+    )
+    assert "Ventilator order set" in cpr.split('<details class="closest"')[1]
+    assert _hit_count(cpr) == len(related)
+    meta = cpr.split('class="res-meta">')[1].split("</span>")[0]
+    assert meta.startswith(f"{len(typed)} manual page")
+
+    # "heimlich": no page says it, though some say "choking" or "back". The card stands
+    # alone, and the message points up to it.
+    choking = tc.get("/emergency/search", params={"q": "heimlich"}).text
+    assert "<h2>Matching Quick Cards (" in choking
+    assert "<strong>No page in your library mentions &ldquo;heimlich&rdquo;.</strong>" in choking
+    assert "Only the quick cards above matched." in choking
+    assert "The quick cards are below" not in choking
+    assert choking.split('class="res-meta">')[1].startswith("No manual pages")
+    assert _hit_count(open_part(choking)) == 0
+    assert '<details class="closest" id="closest-pages"><summary>' in choking
+    assert " other " not in choking.split('id="closest-pages">')[1].split("</summary>")[0]
+
+    # A word found on nearly every page ("not") does not make a page a match by itself.
+    from stormlamp.search import build_typed_words_fts5_query
+
+    assert build_typed_words_fts5_query("not breathing") == '"breathing"'
+    assert build_typed_words_fts5_query("not") == '"not"'
+
+    # Searching inside one manual shows no quick card, so its other pages start open.
+    doc_id = next(h.doc_id for h in ranked if "Ventilator" in h.title)
+    inside = tc.get("/emergency/search", params={"q": "cpr", "doc": doc_id}).text
+    assert "<strong>No page in this manual mentions &ldquo;cpr&rdquo;.</strong>" in inside
+    assert '<details class="closest" id="closest-pages" open>' in inside
