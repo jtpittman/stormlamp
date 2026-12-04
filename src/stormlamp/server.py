@@ -95,6 +95,7 @@ from stormlamp.search import (
 from stormlamp.ui_theme import BASE_THEME_CSS, STORMLAMP_FAVICON_SVG, render_site_header
 from stormlamp.web_agent import (
     MAX_CUSTOM_DOWNLOAD_BYTES,
+    UPLOAD_TOO_LARGE_MESSAGE,
     BrowseConcurrencyError,
     MultiProviderWebSearcher,
     SSRFBlockedError,
@@ -5832,7 +5833,7 @@ def create_app(
         if cl_hdr and cl_hdr.isdigit() and int(cl_hdr) > MAX_CUSTOM_DOWNLOAD_BYTES:
             return JSONResponse(
                 status_code=413,
-                content={"detail": "Uploaded file exceeds 150 MiB limit"},
+                content={"detail": UPLOAD_TOO_LARGE_MESSAGE},
             )
 
         chunks: list[bytes] = []
@@ -5842,7 +5843,7 @@ def create_app(
             if total > MAX_CUSTOM_DOWNLOAD_BYTES:
                 return JSONResponse(
                     status_code=413,
-                    content={"detail": "Uploaded file exceeds 150 MiB limit"},
+                    content={"detail": UPLOAD_TOO_LARGE_MESSAGE},
                 )
             chunks.append(chunk)
         raw_bytes = b"".join(chunks)
@@ -5859,7 +5860,12 @@ def create_app(
             is_ro = exc.errno in {errno.EROFS, errno.EACCES, errno.EPERM}
             return JSONResponse(
                 status_code=403 if is_ro else 500,
-                content={"detail": f"local_custom_pdfs is not writable ({exc})"},
+                content={
+                    "detail": (
+                        "The file was not saved because the library folder cannot be "
+                        f"written to. ({exc})"
+                    )
+                },
             )
 
         saved_path = cfg.pdfs_dir / "local_custom_pdfs" / str(saved_info["filename"])

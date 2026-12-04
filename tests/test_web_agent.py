@@ -13,6 +13,7 @@ from stormlamp.server import _should_opportunistically_search_web, create_app
 from stormlamp.web_agent import (
     SSRFBlockedError,
     save_document_to_custom_library,
+    save_uploaded_bytes_to_custom_library,
     validate_public_http_url,
 )
 
@@ -121,3 +122,43 @@ def test_save_no_overwrite_cross_origin_block_and_corrupt_pdf_isolation(tmp_path
     )
     assert r_save.status_code == 200
     assert r_save.json()["saved"] is True
+
+
+def test_browser_upload_errors_are_plain_language(tmp_path: Path) -> None:
+    """Upload-page errors are read by a person: no folder names, backticks or MiB."""
+    corpus = tmp_path / "corpus"
+
+    def error_for(filename: str, raw: bytes) -> str:
+        with pytest.raises(ValueError) as excinfo:
+            save_uploaded_bytes_to_custom_library(corpus, filename=filename, raw_bytes=raw)
+        return str(excinfo.value)
+
+    saved = save_uploaded_bytes_to_custom_library(
+        corpus, filename="sump-pump-notes.md", raw_bytes=b"# Sump pump\n\nCheck the float.\n"
+    )
+    assert saved["saved"] is True
+
+    messages = {
+        "duplicate": error_for("sump-pump-notes.md", b"# Again\n"),
+        "wrong type": error_for("photo.jpg", b"\xff\xd8\xff"),
+        "empty": error_for("empty.md", b""),
+        "blank": error_for("blank.txt", b"  \n \n"),
+        "not utf-8": error_for("latin.txt", b"caf\xe9 \xff\xfe"),
+        "fake pdf": error_for("scan.pdf", b"<html>not a pdf</html>"),
+    }
+    assert messages["duplicate"] == (
+        "\u201csump-pump-notes.md\u201d is already in your library. Rename the file and upload "
+        "it again, or remove the existing one first."
+    )
+    assert messages["wrong type"] == (
+        "That file type can't be added. Choose a PDF (.pdf), Markdown (.md) or plain-text "
+        "(.txt) file."
+    )
+    assert messages["fake pdf"].startswith("That file is named .pdf but is not a PDF.")
+    for kind, message in messages.items():
+        for internal in ("local_custom_pdfs", "`", "MiB", ".part.", "b'", "header"):
+            assert internal not in message, f"{kind}: {message}"
+    # A rejected upload leaves nothing behind.
+    assert sorted(f.name for f in (corpus / "pdfs" / "local_custom_pdfs").iterdir()) == [
+        "sump-pump-notes.md"
+    ]

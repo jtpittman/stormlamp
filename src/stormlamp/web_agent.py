@@ -27,7 +27,11 @@ from typing import Any
 
 import httpx
 
-from stormlamp.fetcher import DEFAULT_FETCH_USER_AGENT, verify_magic_header
+from stormlamp.fetcher import (
+    DEFAULT_FETCH_USER_AGENT,
+    VerificationError,
+    verify_magic_header,
+)
 
 CGNAT_MESH_NET = ipaddress.ip_network("100.64.0.0/10")
 NAT64_WELL_KNOWN_NET = ipaddress.ip_network("64:ff9b::/96")
@@ -784,6 +788,18 @@ def save_document_to_custom_library(
     }
 
 
+# Shown to the person uploading in the browser, so these avoid folder names, backticks and
+# byte units they would not recognise.
+UPLOAD_TOO_LARGE_MESSAGE = "That file is larger than the 150 MB limit."
+
+
+def _upload_duplicate_message(name: str) -> str:
+    return (
+        f"\u201c{name}\u201d is already in your library. Rename the file and upload it again, "
+        "or remove the existing one first."
+    )
+
+
 def save_uploaded_bytes_to_custom_library(
     corpus_root: Path,
     *,
@@ -794,11 +810,14 @@ def save_uploaded_bytes_to_custom_library(
     safe_name = re.sub(r"[^A-Za-z0-9._-]+", "-", filename.strip()).strip("-._")
     ext = Path(safe_name).suffix.lower()
     if not safe_name or ext not in {".pdf", ".md", ".txt"}:
-        raise ValueError("Uploaded filename must end in `.pdf`, `.md`, or `.txt`")
+        raise ValueError(
+            "That file type can't be added. Choose a PDF (.pdf), Markdown (.md) or "
+            "plain-text (.txt) file."
+        )
     if not raw_bytes:
-        raise ValueError("Uploaded file is empty")
+        raise ValueError("That file is empty.")
     if len(raw_bytes) > MAX_CUSTOM_DOWNLOAD_BYTES:
-        raise ValueError("File exceeds 150 MiB safety limit")
+        raise ValueError(UPLOAD_TOO_LARGE_MESSAGE)
 
     custom_dir = (corpus_root.resolve() / "pdfs" / "local_custom_pdfs").resolve()
     custom_dir.mkdir(parents=True, exist_ok=True)
@@ -806,24 +825,30 @@ def save_uploaded_bytes_to_custom_library(
     if not dest.is_relative_to(custom_dir):
         raise ValueError(f"Invalid target filename: {filename!r}")
     if dest.exists():
-        raise ValueError(
-            f"{dest.name!r} already exists in local_custom_pdfs; rename the file first"
-        )
+        raise ValueError(_upload_duplicate_message(dest.name))
 
     part = dest.with_name(f".{dest.name}.part.{os.getpid()}.{int(time.time() * 1000)}")
     try:
         if ext == ".pdf":
             part.write_bytes(raw_bytes)
-            verify_magic_header(part, dest.name)
+            try:
+                verify_magic_header(part, dest.name)
+            except VerificationError as exc:
+                raise ValueError(
+                    "That file is named .pdf but is not a PDF. Export or save it as a PDF and "
+                    "try again."
+                ) from exc
         else:
             if len(raw_bytes) > 10 * 1024 * 1024:
-                raise ValueError("Markdown/text upload exceeds 10 MiB limit")
+                raise ValueError("Text and Markdown files can be at most 10 MB.")
             try:
                 decoded = raw_bytes.decode("utf-8")
             except UnicodeDecodeError as exc:
-                raise ValueError("Markdown/text upload must be UTF-8 encoded") from exc
+                raise ValueError(
+                    "That text file could not be read. Save it as plain text (UTF-8) and try again."
+                ) from exc
             if not decoded.strip():
-                raise ValueError("Uploaded Markdown/text file contains only whitespace")
+                raise ValueError("That file has no text in it.")
             normalized = (decoded.rstrip() + "\n").encode("utf-8")
             part.write_bytes(normalized)
 
@@ -832,9 +857,7 @@ def save_uploaded_bytes_to_custom_library(
         try:
             os.link(part, dest)
         except FileExistsError as exc:
-            raise ValueError(
-                f"{dest.name!r} already exists in local_custom_pdfs; rename the file first"
-            ) from exc
+            raise ValueError(_upload_duplicate_message(dest.name)) from exc
     finally:
         part.unlink(missing_ok=True)
 
