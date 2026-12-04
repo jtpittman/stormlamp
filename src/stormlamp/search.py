@@ -1004,6 +1004,39 @@ class HybridCorpusSearcher:
             )
         return out
 
+    @property
+    def uses_semantic_embeddings(self) -> bool:
+        """False for the hashed fallback embedder.
+
+        Its nearest neighbours share hashed word fragments, not meaning, so a page it
+        returns that contains none of the query's words is noise.
+        """
+        return not isinstance(self._embedder, HashedClinicalEmbedder)
+
+    def keyword_matched_chunk_ids(self, query: str, chunk_ids: list[str]) -> set[str]:
+        """Return which of `chunk_ids` contain a query word or one of its clinical synonyms.
+
+        Uses the same FTS5 index and expansions as `search`, so "contains" means exactly
+        what the lexical stage of the ranker means by it (stemmed, case-insensitive).
+        """
+        if not chunk_ids or not query.strip() or not self._db_path.is_file():
+            return set()
+        _, broad_fts = build_safe_fts5_queries(query)
+        clinical_fts = build_clinical_expansion_fts5_query(query)
+        placeholders = ",".join("?" for _ in chunk_ids)
+        matched: set[str] = set()
+        with open_readonly_catalog(self._db_path) as conn:
+            for fts_expr in (broad_fts, clinical_fts):
+                if not fts_expr:
+                    continue
+                rows = conn.execute(
+                    "SELECT chunk_id FROM chunks_fts WHERE chunks_fts MATCH ? "
+                    f"AND chunk_id IN ({placeholders})",
+                    [fts_expr, *chunk_ids],
+                ).fetchall()
+                matched.update(str(r["chunk_id"]) for r in rows)
+        return matched
+
     def search(
         self,
         query: str,

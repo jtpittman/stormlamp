@@ -457,3 +457,82 @@ def test_walkthrough_search_maps_cards_and_ui_regressions(
     assert "[who-pocket-pediatrics]" not in binder_static
     assert "WHO Pocket Book of Hospital Care for Children" in binder_static
     assert "http://stormlamp.local:8081/maps" not in binder_static
+
+
+def _hit_count(page: str) -> int:
+    return page.count('<article class="hit">')
+
+
+def test_search_says_so_when_no_page_contains_the_words(sample_clinical_corpus: Path) -> None:
+    manifest = load_manifest(Path("manifest.toml"))
+    embedder = HashedClinicalEmbedder()
+    ingest_corpus(manifest, sample_clinical_corpus, embedder=embedder, parser_backend="poppler-xml")
+    cfg = load_settings(overrides={"CORPUS_ROOT": str(sample_clinical_corpus)})
+    searcher = HybridCorpusSearcher(
+        sample_clinical_corpus / "index" / "catalog.sqlite",
+        public_base_url="",
+        embedder=embedder,
+    )
+    tc = TestClient(create_app(cfg, embedder=embedder))
+
+    # The ranker itself is unchanged: it still returns nearest neighbours for nonsense.
+    nonsense = "xqzv flurbo"
+    neighbours = searcher.search(nonsense, top_k=8)
+    assert searcher.keyword_matched_chunk_ids(nonsense, [h.chunk_id for h in neighbours]) == set()
+    real = searcher.search("amoxicillin", top_k=8)
+    assert real
+    assert searcher.keyword_matched_chunk_ids("amoxicillin", [h.chunk_id for h in real])
+    assert searcher.uses_semantic_embeddings is False
+
+    # The page no longer presents those neighbours as "N manual pages".
+    page = tc.get("/emergency/search", params={"q": nonsense}).text
+    assert 'id="no-results"' in page
+    assert "No page in your library contains &ldquo;xqzv flurbo&rdquo;." in page
+    assert "Check the spelling or try different words." in page
+    assert _hit_count(page) == 0
+    assert "manual page" not in page.split('class="res-meta">')[1].split("</span>")[0]
+    assert "Core Quick Emergency Cards" in page
+
+    # A real query is untouched: same pages, same order as the ranker returned.
+    good = tc.get("/emergency/search", params={"q": "amoxicillin"}).text
+    assert 'id="no-results"' not in good
+    assert _hit_count(good) == len(real)
+
+    # Inside one manual the message names the manual, not the library.
+    inside = tc.get("/emergency/search", params={"q": nonsense, "doc": "msf-essential-drugs"}).text
+    assert "No page in this manual contains &ldquo;xqzv flurbo&rdquo;." in inside
+
+
+def test_semantic_neighbours_are_listed_apart_and_never_counted(
+    sample_clinical_corpus: Path,
+) -> None:
+    from stormlamp.server import _render_emergency_portal_html
+
+    manifest = load_manifest(Path("manifest.toml"))
+    embedder = HashedClinicalEmbedder()
+    ingest_corpus(manifest, sample_clinical_corpus, embedder=embedder, parser_backend="poppler-xml")
+    cfg = load_settings(overrides={"CORPUS_ROOT": str(sample_clinical_corpus)})
+    searcher = HybridCorpusSearcher(
+        sample_clinical_corpus / "index" / "catalog.sqlite",
+        public_base_url="",
+        embedder=embedder,
+    )
+    neighbours = searcher.search("amoxicillin", top_k=3)
+    assert neighbours
+
+    # With a real embedding model the nearest pages may be a different-language or
+    # synonym match, so they are shown, under a heading that says what they are.
+    page = _render_emergency_portal_html(
+        query="quemaduras",
+        cards=[],
+        matched_cards=[],
+        tier1_hits=[],
+        zim_hits=[],
+        stats=searcher.stats(),
+        closest_hits=neighbours,
+    )
+    assert 'id="no-results"' in page
+    assert page.index('id="no-results"') < page.index('id="closest-pages"')
+    assert "These pages do not contain your words." in page
+    assert _hit_count(page) == len(neighbours)
+    assert "manual page" not in page.split('class="res-meta">')[1].split("</span>")[0]

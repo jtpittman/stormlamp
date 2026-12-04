@@ -945,7 +945,14 @@ def _render_emergency_portal_html(
     scope: str = "all",
     doc_filter: str = "",
     doc_filter_title: str = "",
+    closest_hits: list[SearchHit] | None = None,
 ) -> str:
+    """Render the library home / search results page.
+
+    `tier1_hits` are manual pages that contain the query's words. `closest_hits` are pages a
+    semantic embedder ranked nearest when no page contains them; they are listed apart,
+    under a heading that says so, and never counted as matches.
+    """
     escaped_q = html.escape(query)
     has_query = bool(query.strip())
     clean_scope = scope if any(k == scope for k, _ in _SEARCH_SCOPES) else "all"
@@ -1047,8 +1054,7 @@ def _render_emergency_portal_html(
                 "</section>"
             )
 
-        hit_blocks: list[str] = []
-        for idx, h in enumerate(tier1_hits):
+        def _render_manual_hit(idx: int, h: SearchHit) -> str:
             reader_href = f"/emergency/reader/{urllib.parse.quote(h.doc_id)}/{h.page_start}"
             img_tag = ""
             if h.diagram_url:
@@ -1086,7 +1092,7 @@ def _render_emergency_portal_html(
                 meta_parts.append(f"<span>{sec_txt}</span>")
             meta_html = f'<div class="meta">{" ".join(meta_parts)}</div>' if meta_parts else ""
             page_badge = f"Page {h.page_start}"
-            hit_blocks.append(
+            return (
                 f"""
                 <article class="hit">
                   <div class="hit-head">
@@ -1100,6 +1106,8 @@ def _render_emergency_portal_html(
                 </article>
                 """
             )
+
+        hit_blocks: list[str] = [_render_manual_hit(i, h) for i, h in enumerate(tier1_hits)]
         for zh in zim_hits:
             kurl = html.escape(zh.kiwix_url)
             hit_blocks.append(
@@ -1117,11 +1125,23 @@ def _render_emergency_portal_html(
                 """
             )
         if not hit_blocks:
+            where = "this manual" if doc_filter else "your library"
             hit_blocks.append(
-                '<div class="panel empty-msg">No indexed manual passages matched '
-                f"&ldquo;{escaped_q}&rdquo;. Try shorter keywords, check the quick cards below, "
-                'or browse <a href="/emergency/manuals">all manuals</a> and '
+                '<div class="panel empty-msg" id="no-results" role="status">'
+                f"<strong>No page in {where} contains &ldquo;{escaped_q}&rdquo;.</strong> "
+                "Check the spelling or try different words. "
+                "The quick cards are below, or browse "
+                '<a href="/emergency/manuals">all manuals</a> and '
                 '<a href="/kiwix/">Kiwix</a>.</div>'
+            )
+        if closest_hits:
+            hit_blocks.append(
+                '<h3 class="closest-hdr" id="closest-pages">Closest pages by meaning</h3>'
+                '<p class="closest-note">These pages do not contain your words. They are the '
+                "nearest by topic and may be unrelated.</p>"
+            )
+            hit_blocks.extend(
+                _render_manual_hit(i + 2, h) for i, h in enumerate(closest_hits)
             )
 
         counts_parts: list[str] = []
@@ -1129,7 +1149,7 @@ def _render_emergency_portal_html(
             counts_parts.append(f"{len(tier1_hits)} manual {'page' if len(tier1_hits) == 1 else 'pages'}")
         if zim_hits:
             counts_parts.append(f"{len(zim_hits)} Kiwix {'article' if len(zim_hits) == 1 else 'articles'}")
-        counts_txt = " &middot; ".join(counts_parts) if counts_parts else "No manual matches"
+        counts_txt = " &middot; ".join(counts_parts) if counts_parts else "No matches"
         results_html = (
             f"{matched_cards_section}\n"
             '<section class="section-blk">\n'
@@ -1496,6 +1516,9 @@ def _render_emergency_portal_html(
     color: var(--accent);
   }}
   .empty-msg {{ font-size: 0.9rem; color: var(--muted); }}
+  .empty-msg strong {{ color: var(--ink); }}
+  .closest-hdr {{ margin: 1rem 0 0.15rem; font-size: 0.98rem; color: var(--ink); }}
+  .closest-note {{ margin: 0 0 0.6rem; font-size: 0.86rem; color: var(--muted); }}
   .empty-msg a {{ color: var(--accent); font-weight: 600; }}
 
   @media (max-width: 640px) {{
@@ -3856,6 +3879,23 @@ def create_app(
                 matched = _match_golden_cards(cards, cleaned)
                 zims = zim_mgr.search_all(cleaned, limit=4)
 
+        # A page that contains none of the query's words is not a match. Say so instead of
+        # listing nearest neighbours as "N manual pages": a nonsense query once returned
+        # three pages of burn surgery. The ranker itself is untouched.
+        closest: list[SearchHit] = []
+        if tier1:
+            keyword_ids = searcher.keyword_matched_chunk_ids(
+                cleaned, [h.chunk_id for h in tier1]
+            )
+            if not searcher.uses_semantic_embeddings:
+                # Hashed fallback embedder: a neighbour without the words is hash noise.
+                tier1 = [h for h in tier1 if h.chunk_id in keyword_ids]
+            elif not keyword_ids:
+                # Real embedding model: the neighbours may be a synonym or other-language
+                # match, so keep them, apart, under a heading that says what they are.
+                # When some pages do contain the words, the list stays exactly as ranked.
+                closest, tier1 = tier1, []
+
         html_doc = _render_emergency_portal_html(
             query=cleaned,
             cards=cards,
@@ -3867,6 +3907,7 @@ def create_app(
             scope=clean_scope,
             doc_filter=clean_doc,
             doc_filter_title=doc_title,
+            closest_hits=closest,
         )
         return HTMLResponse(content=html_doc)
 
