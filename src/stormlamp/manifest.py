@@ -108,7 +108,6 @@ class CorpusManifest:
 class BinderModule:
     id: str
     label: str
-    tab: str
     default_on: bool = False
 
 
@@ -301,7 +300,6 @@ def load_binder_modules_and_cards(
             BinderModule(
                 id=mid,
                 label=str(m_raw["label"]).strip(),
-                tab=str(m_raw.get("tab") or mid[:2].upper()).strip(),
                 default_on=def_on,
             )
         )
@@ -341,7 +339,6 @@ def load_binder_modules_and_cards(
                     BinderModule(
                         id="local",
                         label="My Household Custom Cards",
-                        tab="X ✎",
                         default_on=True,
                     ),
                 )
@@ -349,7 +346,7 @@ def load_binder_modules_and_cards(
 
     if not modules and cards:
         modules.append(
-            BinderModule(id="core", label="Core Emergency Cards", tab="C ●", default_on=True)
+            BinderModule(id="core", label="Core Emergency Cards", default_on=True)
         )
     return (modules, cards)
 

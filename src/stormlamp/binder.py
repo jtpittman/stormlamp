@@ -4,7 +4,7 @@ Synthesizes the 3-model blind design consensus:
 1. Single TOML source of truth (`binder/cards.toml` + optional `$CORPUS_ROOT/binder/custom_cards.toml`)
    renders both `/emergency/binder` and the standalone `binder/golden-minute-binder.html` with zero drift.
 2. High-stress typography & B&W / red-headlamp resilience: pure black text, heavy solid/dashed borders,
-   module letter+shape tabs, `FIRST:` action box ABOVE `DO NOT:`, read-aloud verb-first steps,
+   a card code on every card, `FIRST:` action box ABOVE `DO NOT:`, read-aloud verb-first steps,
    and `>=8mm` fill-before-posting Sharpie boxes (also pre-fillable in browser before printing).
 3. Zero-LLM customization: 1-click household presets, module toggles, per-card checkboxes, and
    Full-Page Wall/Binder vs. Compact Half-Sheet (2-up) print layout toggle.
@@ -267,7 +267,6 @@ def render_interactive_binder_html(
         active_mods = {m.id for m in modules if m.default_on}
 
     clean_layout = "half" if layout.strip().lower() == "half" else "full"
-    mod_by_id = {m.id: m for m in modules}
 
     # Preset buttons add their modules to whatever is already ticked, so a household with a
     # baby and a dog clicks both. The starter preset is the one way back, shown as a reset.
@@ -292,7 +291,6 @@ def render_interactive_binder_html(
         module_checks_html.append(
             f'<label class="mod-chip">'
             f'<input type="checkbox" class="mod-toggle" value="{html.escape(mod.id)}"{checked_attr}> '
-            f'<span class="mod-tab">{html.escape(mod.tab)}</span> '
             f'{html.escape(mod.label)} <span class="mod-cnt">({mod_count})</span>'
             f"</label>"
         )
@@ -308,8 +306,6 @@ def render_interactive_binder_html(
         )
         chk = " checked" if is_on else ""
         hidden_cls = "" if is_on else " card-hidden"
-        mod_meta = mod_by_id.get(card.module)
-        tab_txt = mod_meta.tab if mod_meta is not None else card.module.upper()[:2]
         origin_badge = (
             '<span class="origin-badge">HOUSEHOLD PLAN</span>'
             if card.origin == "household"
@@ -370,7 +366,6 @@ def render_interactive_binder_html(
             f'<header class="card-hdr">'
             f'<div class="hdr-left">'
             f'<span class="code-badge">{html.escape(card.code)}</span>'
-            f'<span class="mod-shape">{html.escape(tab_txt)}</span>'
             f"<h2>{html.escape(card.title)}</h2>"
             f"</div>"
             f'<div class="hdr-right">{origin_badge}'
@@ -452,6 +447,13 @@ def render_interactive_binder_html(
     padding: 0.45rem 0.95rem;
     font-size: 0.88rem;
   }}
+  /* The print button is repeated where the choices end. The one in the header is about
+     1,400px above the first card on a phone. */
+  .print-row {{ margin-top: 0.8rem; }}
+  .print-row .print-btn {{ min-height: 44px; padding: 0.55rem 1.2rem; font-size: 0.95rem; }}
+  @media (max-width: 640px) {{
+    .print-row .print-btn {{ width: 100%; }}
+  }}
   .preset-row {{ display: flex; flex-wrap: wrap; gap: 0.4rem; margin-bottom: 0.75rem; }}
   .preset-btn {{
     background: var(--card);
@@ -512,15 +514,6 @@ def render_interactive_binder_html(
   }}
   .mod-chip:hover {{ border-color: var(--accent); background: var(--accent-soft); }}
   .mod-chip input {{ accent-color: var(--accent); }}
-  .mod-tab {{
-    font-weight: 800;
-    border: 1.5px solid var(--ink);
-    padding: 0.05rem 0.35rem;
-    border-radius: 4px;
-    font-size: 0.75rem;
-    background: #fff;
-    flex-shrink: 0;
-  }}
   .mod-cnt {{ color: var(--muted); font-size: 0.78rem; margin-left: auto; }}
   .layout-row {{
     display: flex;
@@ -605,7 +598,10 @@ def render_interactive_binder_html(
     padding-bottom: 0.4rem;
     margin-bottom: 0.45rem;
   }}
-  .hdr-left {{ display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }}
+  /* The title sits beside the card code and wraps in its own column. It used to drop to a
+     line of its own under the code on most cards, which cost a line of height on paper. */
+  .hdr-left {{ display: flex; align-items: flex-start; gap: 0.5rem; min-width: 0; }}
+  .code-badge {{ flex-shrink: 0; }}
   .code-badge {{
     background: #000000;
     color: #ffffff;
@@ -616,13 +612,8 @@ def render_interactive_binder_html(
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
   }}
-  .mod-shape {{
-    border: 2px solid #000000;
-    font-weight: 800;
-    font-size: 0.85rem;
-    padding: 0.1rem 0.38rem;
-  }}
   .card-hdr h2 {{
+    min-width: 0;
     margin: 0;
     font-size: 1.35rem;
     line-height: 1.15;
@@ -826,6 +817,11 @@ def render_interactive_binder_html(
           {"".join(card_toggles_html)}
         </div>
       </details>
+
+      <div class="print-row">
+        <button type="button" class="btn primary print-btn" id="print-selected">
+          Print / Save PDF</button>
+      </div>
     </div>
   </div>
 
@@ -839,6 +835,8 @@ def render_interactive_binder_html(
   const modBoxes = Array.from(document.querySelectorAll('.mod-toggle'));
   const cardBoxes = Array.from(document.querySelectorAll('.card-toggle'));
   const countEl = document.getElementById('sel-count');
+  const printSelectedBtn = document.getElementById('print-selected');
+  if (printSelectedBtn) printSelectedBtn.addEventListener('click', () => window.print());
 
   function syncCardsFromUI() {{
     let visible = 0;
@@ -853,6 +851,12 @@ def render_interactive_binder_html(
       }}
     }}
     if (countEl) countEl.textContent = String(visible);
+    if (printSelectedBtn) {{
+      printSelectedBtn.textContent = visible === 1
+        ? 'Print 1 card / Save PDF'
+        : 'Print ' + visible + ' cards / Save PDF';
+      printSelectedBtn.disabled = visible === 0;
+    }}
     syncPresetButtons();
   }}
 

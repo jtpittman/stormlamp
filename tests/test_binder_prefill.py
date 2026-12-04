@@ -177,3 +177,26 @@ def test_write_in_lines_are_bottom_aligned_within_a_row() -> None:
     assert "margin-top: auto;" in fill_val_rule
     fill_item_rule = page.split("  .fill-item {")[1].split("}")[0]
     assert "flex-direction: column;" in fill_item_rule
+
+
+def test_builder_has_no_group_badges_and_repeats_the_print_button() -> None:
+    modules, cards = load_binder_modules_and_cards(repo_root() / "binder")
+    page = render_interactive_binder_html(modules, cards)
+    # The letter-and-shape badge ("C ●") is gone from the builder and from the cards: the card
+    # code already carries the group letter, and the cards refer to each other by code.
+    assert "mod-tab" not in page and "mod-shape" not in page and "mod-hint" not in page
+    assert not re.search(r"[●▲■◆✚★▮⚡◎▸✎]", page)
+    assert '<span class="code-badge">C0</span><h2>' in page
+    # The title wraps beside the code instead of dropping to its own line under it.
+    assert ".hdr-left { display: flex; align-items: flex-start; gap: 0.5rem; min-width: 0; }" in page
+    assert "flex-wrap: wrap" not in page.split(".hdr-left {")[1].split("}")[0]
+    # A group checkbox is the checkbox and the group's name.
+    assert re.search(r'class="mod-toggle" value="core"[^>]*> Core Life-Saving', page)
+    # A second print button sits where the choices end, and says how many cards will print.
+    bar_end = page[page.index('<div class="print-row">') : page.index('<main class="binder-sheet-wrap">')]
+    assert 'id="print-selected"' in bar_end and "onclick" not in bar_end
+    assert "printSelectedBtn.addEventListener('click', () => window.print());" in page
+    assert "'Print ' + visible + ' cards / Save PDF'" in page
+    assert "printSelectedBtn.disabled = visible === 0;" in page
+    # It never reaches paper: the whole builder bar is screen-only.
+    assert ".screen-only, .builder-bar, .binder-shell { display: none !important; }" in page

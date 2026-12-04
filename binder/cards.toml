@@ -10,67 +10,56 @@ schema_version = 2
 [[modules]]
 id = "core"
 label = "Core Life-Saving (CPR, Choking, Bleeding, Burns, Poison)"
-tab = "C ●"
 default_on = true
 
 [[modules]]
 id = "home"
 label = "Home Fire, Gas/CO & Downed Wires"
-tab = "H ▲"
 default_on = true
 
 [[modules]]
 id = "grid"
 label = "Grid-Down Water & Dehydration (ORS)"
-tab = "B ■"
 default_on = true
 
 [[modules]]
 id = "infant"
 label = "Infant Under 1 Year"
-tab = "I ◆"
 default_on = false
 
 [[modules]]
 id = "birth"
 label = "Pregnancy, Emergency Birth & Newborn"
-tab = "OB ✚"
 default_on = false
 
 [[modules]]
 id = "medical"
 label = "Household Medical Kits (EpiPen, Naloxone, Stroke/Seizure/Glucose)"
-tab = "M ★"
 default_on = false
 
 [[modules]]
 id = "housing"
 label = "High-Rise Apartment (Floor 4+)"
-tab = "U ▮"
 default_on = false
 
 [[modules]]
 id = "power"
 label = "Generator, LiFePO4 Battery & Blackout Radio"
-tab = "O ⚡"
 default_on = false
 
 [[modules]]
 id = "climate"
 label = "Extreme Heat, Cold & Air/Fallout Shelter"
-tab = "K ◎"
 default_on = false
 
 [[modules]]
 id = "pets"
 label = "Dogs & Cats"
-tab = "P ◆"
 default_on = false
 
 [[modules]]
 id = "evac"
 label = "5-Minute Evacuation (Grab-and-Go)"
-tab = "E ▸"
 default_on = false
 
 # ------------------------------------------------------------------------------
