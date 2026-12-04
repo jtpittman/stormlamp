@@ -140,3 +140,10 @@ def test_python_and_js_math_parity() -> None:
         assert js_res["noCookDays"] == py_res["food"]["no_cook_days"]
         assert js_res["stapleDays"] == py_res["food"]["staple_days"]
         assert js_res["totalFoodLb"] == py_res["food"]["total_weight_lb"]
+
+
+def test_prep_ui_remembers_whether_grab_and_go_is_open() -> None:
+    page = render_prep_planner_page()
+    assert "evacOpen: !!(evacDetails && evacDetails.open)" in page
+    assert 'typeof saved.evacOpen === "boolean") evacDetails.open = saved.evacOpen' in page
+    assert 'addEventListener("toggle", function () { render(); saveState(); })' in page

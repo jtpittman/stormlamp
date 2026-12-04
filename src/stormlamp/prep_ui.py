@@ -1818,7 +1818,8 @@ _SCRIPT = r"""
         meds: Array.from(state.meds),
         conds: Array.from(state.conds),
         foodModeOverride: state.foodModeOverride,
-        checked: state.checked
+        checked: state.checked,
+        evacOpen: !!(evacDetails && evacDetails.open)
       }));
     } catch (_) {}
   }
@@ -1848,12 +1849,15 @@ _SCRIPT = r"""
         state.foodModeOverride = saved.foodModeOverride;
       }
       if (saved.checked && typeof saved.checked === "object") state.checked = saved.checked;
+      // Reopen the grab-and-go section if it was open, so its ticks and the "ready" count
+      // look the same after a reload instead of appearing lost.
+      if (evacDetails && typeof saved.evacOpen === "boolean") evacDetails.open = saved.evacOpen;
     } catch (_) {}
   }
 
   const evacDetails = document.getElementById("sec-evac");
   if (evacDetails) {
-    evacDetails.addEventListener("toggle", function () { render(); });
+    evacDetails.addEventListener("toggle", function () { render(); saveState(); });
   }
 
   // Event bindings
