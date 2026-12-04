@@ -1098,3 +1098,14 @@ def test_water_wait_time_follows_the_dose_and_ppm_is_a_footnote() -> None:
     assert '"class": "stat-note"' in ui_js
     assert "nominal applied chlorine dose" in ui_js
     assert "Not a measured residual." in ui_js
+
+
+def test_dosing_says_where_the_mg_per_kg_number_comes_from() -> None:
+    page = render_calculators_page()
+
+    assert "This tool does not know any medicine's dose." in page
+    assert "milligrams per kilogram of body weight" in page
+    assert 'placeholder="from package insert or manual"' in page
+    # The empty state used to say only "from your manual page", which the public site lacks.
+    assert "verified mg/kg dose from your manual page" not in page
+    assert "ask a pharmacist, clinician or poison control" in page

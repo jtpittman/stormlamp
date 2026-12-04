@@ -1832,7 +1832,9 @@ _UI_JS = """(function () {
       clearEl(out);
       out.appendChild(
         el("div", { "class": "callout-info" },
-          "Enter patient weight and the verified mg/kg dose from your manual page to calculate.")
+          "Enter the patient's weight and the mg/kg dose to calculate. The mg/kg number " +
+            "is not something this tool can supply: read it from the medicine's package " +
+            "insert or a manual page, or ask a pharmacist, clinician or poison control.")
       );
       return;
     }
@@ -2658,8 +2660,10 @@ def render_calculators_page(
     </div>
     <div class="callout-danger">
       <strong>ARITHMETIC HELPER ONLY:</strong>
-      Enter the exact <code>mg/kg</code> dose and maximum limits from your verified
-      manual page. This tool never selects drugs or diagnoses conditions.
+      This tool does not know any medicine's dose. You supply the <code>mg/kg</code>
+      (milligrams per kilogram of body weight) dose and its maximum limits, from the
+      medicine's package insert, a pharmacist, clinician or poison control, or a manual
+      page (references below). It never selects drugs or diagnoses conditions.
     </div>
     <div class="form-grid">
       <div class="field">
@@ -2676,7 +2680,7 @@ def render_calculators_page(
       <div class="field">
         <label for="dose-mgkg">Dose (mg/kg per single dose)</label>
         <input id="dose-mgkg" type="number" min="0.001" step="any"
-          placeholder="from manual page" inputmode="decimal">
+          placeholder="from package insert or manual" inputmode="decimal">
       </div>
       <div class="field">
         <label for="dose-max-single">Max Single Dose (mg, optional)</label>
