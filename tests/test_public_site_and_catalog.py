@@ -821,6 +821,29 @@ def test_home_page_claims_show_their_sources(tmp_path: Path) -> None:
     assert "most of them alone at home" not in home
 
 
+def test_stay_part_notes_number_their_sources(tmp_path: Path) -> None:
+    """A part's closing note cites many sources, so each sourced claim gets a numbered note."""
+    from stormlamp_site.plans import load_plans, part_note_claims
+
+    plans = load_plans(repo_root() / "site" / "plans.toml")
+    claims = part_note_claims(plans)
+    assert claims, "expected at least one part note"
+    stay = _build_site_pages(tmp_path)["stay/index.html"]
+    for part in plans["stay"]["parts"]:
+        if "note" not in part:
+            continue
+        sourced = [c for c in part["note"]["claims"] if c.get("sources")]
+        urls = {src["url"] for c in sourced for src in c["sources"]}
+        section = stay[stay.index(f'<section class="part" id="{part["id"]}"') :]
+        section = section[: section.index("</section>")]
+        assert section.count('<sup class="fn"') == len(sourced)
+        assert f'<details class="srclist" id="{part["id"]}-note-sources">' in section
+        assert f"<summary>Sources ({len(urls)})</summary>" in section
+        targets = set(re.findall(rf'href="#({part["id"]}-note-src-\d+)"', section))
+        ids = set(re.findall(rf'<li id="({part["id"]}-note-src-\d+)"', section))
+        assert targets == ids and len(ids) == len(urls)
+
+
 def test_plan_blocks_keep_to_three_sources_for_the_inline_line() -> None:
     """AGENTS.md: four or more sources on one block call for numbered notes instead."""
     from stormlamp_site.plans import iter_plan_items, load_plans, texts_needing_sources

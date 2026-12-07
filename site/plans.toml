@@ -310,6 +310,53 @@ sources = [
   { label = "Lebanon chronic-disease patients survey (PMC 2024)", url = "https://pmc.ncbi.nlm.nih.gov/articles/PMC10900622/" },
 ]
 
+[stay.parts.note]
+title = "What about looting?"
+
+[[stay.parts.note.claims]]
+text = "Looting after a disaster is usually smaller than the news makes it sound."
+sources = [
+  { label = "Disaster Research Center: Katrina and the looting myth (2006)", url = "https://udspace.udel.edu/bitstream/handle/19716/2367/Misc%20Report%2053.pdf" },
+]
+
+[[stay.parts.note.claims]]
+text = "After Hurricane Katrina, reports of murders and rapes in New Orleans' Superdome turned out to be false. The district attorney confirmed four homicides citywide that first week."
+sources = [
+  { label = "AP via NBC News: Crimes after Katrina may have been overblown (2005)", url = "https://www.nbcnews.com/id/wbna9503449" },
+]
+
+[[stay.parts.note.claims]]
+text = "In New Orleans, looters mostly hit stores, not homes. One police officer estimated that three in four cases were people taking things they needed to stay alive."
+sources = [
+  { label = "Disaster Research Center: Katrina and the looting myth (2006)", url = "https://udspace.udel.edu/bitstream/handle/19716/2367/Misc%20Report%2053.pdf" },
+]
+
+[[stay.parts.note.claims]]
+new_paragraph = true
+text = "Armed patrols did more harm than the looters they set out to stop. After Katrina, armed residents of Algiers Point, a New Orleans neighborhood, shot at least 11 Black men passing through."
+sources = [
+  { label = "ProPublica: Katrina's hidden race war (2008)", url = "https://www.propublica.org/article/post-katrina-white-vigilantes-shot-african-americans-with-impunity" },
+]
+
+[[stay.parts.note.claims]]
+text = "During the 2021 riots in Durban, South Africa, residents of Phoenix formed armed patrols after hearing stories of looting, and police found 36 people killed there."
+sources = [
+  { label = "Al Jazeera: Grief grips South African town after vigilante killings (2021)", url = "https://www.aljazeera.com/news/2021/8/13/grief-grips-south-african-town-after-gruesome-vigilante-killings" },
+]
+
+[[stay.parts.note.claims]]
+text = "If you hear that looters are coming, check with someone who saw it before you do anything."
+
+[[stay.parts.note.claims]]
+new_paragraph = true
+text = "We found no study showing that households with guns fared better in a disaster."
+
+[[stay.parts.note.claims]]
+text = "A 2014 review of 16 studies found that people with a gun at home were about three times as likely to die by suicide and twice as likely to be killed."
+sources = [
+  { label = "Annals of Internal Medicine 2014: firearm access, suicide, and homicide", url = "https://pubmed.ncbi.nlm.nih.gov/24592495/" },
+]
+
 # Household sections. Each shows only when picked in "Your situation".
 [[stay.household]]
 id = "children"
@@ -550,6 +597,15 @@ why = "FEMA's plan for a long outage sends federal help first to areas where pow
 sources = [
   { label = "FEMA Power Outage Incident Annex (2017)", url = "https://www.fema.gov/sites/default/files/2020-07/fema_incident-annex_power-outage.pdf" },
   { label = "AP via VOA: Puerto Rico misses power restoration deadline (2017)", url = "https://www.voanews.com/a/anger-grows-as-puerto-rico-misses-power-restoration-deadline/4166394.html" },
+]
+
+[[leave.when.triggers]]
+id = "armed-groups"
+title = "Armed groups are taking over nearby neighborhoods"
+suggest = "Armed groups are taking over nearby neighborhoods"
+why = "During Sudan's civil war in 2025, a woman left El Fasher one day before an armed group took the city. That meant fewer armed men on the road out; they were all heading into the city."
+sources = [
+  { label = "The New Humanitarian: the siege of El Fasher (2025)", url = "https://next.thenewhumanitarian.org/analysis/2025/10/30/atrocity-foretold-how-rsf-siege-el-fasher-turned-genocidal-slaughter" },
 ]
 
 [leave.where]

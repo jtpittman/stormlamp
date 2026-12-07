@@ -119,7 +119,17 @@ def texts_needing_sources(data: dict[str, Any]) -> list[tuple[str, str, list[dic
     for item in iter_plan_items(data):
         if "why" in item:
             out.append((item["id"], item["why"], item.get("sources", [])))
+    out.extend(part_note_claims(data))
     return [row for row in out if _FIGURE_RE.search(row[1])] + home_blocks(data)
+
+
+def part_note_claims(data: dict[str, Any]) -> list[tuple[str, str, list[dict[str, str]]]]:
+    """(name, text, sources) for each claim in a stay part's closing note."""
+    out: list[tuple[str, str, list[dict[str, str]]]] = []
+    for part in data["stay"]["parts"]:
+        for n, claim in enumerate(part.get("note", {}).get("claims", []), start=1):
+            out.append((f"stay.{part['id']}.note.{n}", claim["text"], claim.get("sources", [])))
+    return out
 
 
 def home_blocks(data: dict[str, Any]) -> list[tuple[str, str, list[dict[str, str]]]]:
@@ -294,6 +304,19 @@ def _item_html(site: _Site, item: dict[str, Any], *, group_tag: str = "") -> str
         f'<div class="ib">{head}</div><div class="ic">'
         f'{tag}{title}{target}{why}{src}{fields}{agree}</div></div>'
     )
+
+
+def _part_note_html(site: _Site, part_id: str, note: dict[str, Any]) -> str:
+    """A note closing a plan part. Its claims cite many sources, so each gets a numbered note."""
+    notes = _Notes(site, f"{part_id}-note")
+    paras: list[list[str]] = []
+    for claim in note["claims"]:
+        if not paras or claim.get("new_paragraph"):
+            paras.append([])
+        sources = claim.get("sources", [])
+        paras[-1].append(notes.attach(claim["text"], sources) if sources else _e(claim["text"]))
+    body = "".join(f'<p class="w">{" ".join(p)}</p>' for p in paras)
+    return f'<div class="note"><p class="t">{_e(note["title"])}</p>{body}{notes.list_html()}</div>'
 
 
 def situation_questions_html(plans: dict[str, Any], site: _Site) -> str:
@@ -477,10 +500,11 @@ def render_stay_page(plans: dict[str, Any], *, base_path: str = "/", offline: bo
                 f'<p class="screen-only"><a class="btn" href="{href}">'
                 f'{_e(part["link"]["text"])}</a></p>'
             )
+        note = _part_note_html(site, part["id"], part["note"]) if part.get("note") else ""
         sections.append(
             f'<section class="part" id="{_e(part["id"], quote=True)}"><p class="eyebrow">Part {n}</p>'
             f'<h2>{_e(part["heading"])}</h2><p class="intro">{_e(part["intro"])}</p>{intro_src}'
-            f'{"".join(items_html)}{link}</section>'
+            f'{"".join(items_html)}{note}{link}</section>'
         )
     for sec in stay.get("household", []):
         items = "".join(_item_html(site, it) for it in sec["items"])

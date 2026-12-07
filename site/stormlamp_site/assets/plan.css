@@ -23,6 +23,23 @@
   .note { background: var(--accent-soft); border: 1px solid #c9d6e8; border-radius: var(--radius);
     padding: 0.8rem 1rem; margin-bottom: 1rem; }
   .note .t, .warn .t { font-weight: 700; margin: 0 0 0.25rem; }
+  section.part > .note { margin: 0.4rem 0 0.8rem; }
+  .note p.w + p.w { margin-top: 0.5rem; }
+  /* Numbered source notes, as on the home page (AGENTS.md: four or more sources on one block). */
+  .nw { white-space: nowrap; }
+  sup.fn { font-size: 0.72em; line-height: 0; scroll-margin: 40vh 0; }
+  sup.fn:target { background: var(--subtle); border-radius: 4px; }
+  sup.fn a { position: relative; display: inline-block; padding: 0.35em 0.12em; line-height: 1;
+    color: var(--accent); text-decoration: none; font-weight: 600; }
+  sup.fn a:hover { text-decoration: underline; }
+  sup.fn a::after { content: ""; position: absolute; inset: -0.8em -0.4em; }
+  .srclist { margin-top: 0.8rem; font-size: 0.84rem; color: var(--muted); }
+  .srclist summary { cursor: pointer; font-weight: 600; color: var(--accent); }
+  .srclist ol { margin: 0.5rem 0 0; padding-left: 1.6rem; }
+  .srclist li { margin: 0.25rem 0; scroll-margin-top: 1rem; }
+  .srclist li:target { background: var(--subtle); }
+  .srclist a { color: var(--muted); }
+  .srclist a.back { text-decoration: none; color: var(--accent); }
   .warn { background: var(--danger-bg); border: 1px solid #f3b4b4; border-left: 4px solid var(--danger-line);
     border-radius: var(--radius); padding: 0.8rem 1rem; margin-bottom: 1rem; }
   .warn .t { color: var(--danger-ink); }
