@@ -12,3 +12,9 @@ _site/
 corpus/
 /data/
 /stormlamp-data/
+
+# Review screenshots stay local: they are large and can be regenerated from the commit reviewed.
+docs/reviews/**/*.png
+docs/reviews/**/*.jpg
+docs/reviews/**/*.webp
+docs/reviews/**/*.pdf
