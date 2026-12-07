@@ -103,8 +103,8 @@ def test_builder_saves_and_restores_selection_layout_and_prefill() -> None:
     assert "localStorage.setItem(STORAGE_KEY" in page
     assert "localStorage.getItem(STORAGE_KEY" in page
     # Every control that changes the printout saves: modules, cards, presets, reset, size,
-    # pre-fill.
-    assert page.count("saveState();") == 6
+    # pre-fill, and the missing infant cards action.
+    assert page.count("saveState();") == 7
     # Restore runs before the first paint of the selection; the public site build appends
     # its print wiring before this exact tail, so the tail must stay last.
     assert page.count("  restoreState();\n  showLinkedCard();\n  syncCardsFromUI();\n})();") == 1
@@ -191,7 +191,7 @@ def test_builder_has_no_group_badges_and_repeats_the_print_button() -> None:
     assert ".hdr-left { display: flex; align-items: flex-start; gap: 0.5rem; min-width: 0; }" in page
     assert "flex-wrap: wrap" not in page.split(".hdr-left {")[1].split("}")[0]
     # A group checkbox is the checkbox and the group's name.
-    assert re.search(r'class="mod-toggle" value="core"[^>]*> Core Life-Saving', page)
+    assert re.search(r'class="mod-toggle" value="core"[^>]*> Everyday emergencies', page)
     # A second print button sits where the choices end, and says how many cards will print.
     bar_end = page[page.index('<div class="print-row">') : page.index('<main class="binder-sheet-wrap">')]
     assert 'id="print-selected"' in bar_end and "onclick" not in bar_end

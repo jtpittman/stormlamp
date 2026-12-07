@@ -36,7 +36,8 @@ link = { text = "Open the Supply Planner", href = "prep/" }
 id = "water"
 kind = "check"
 title = "Drinking water for the first weeks"
-why = "At least 1 gallon (4 liters) per person per day. City water is pumped, and the pumps stop when their power and backup fuel run out. During Haiti's 2022 fuel blockade, the national water utility warned it would soon be unable to run its pumping stations or tanker trucks."
+target = "At least 1 gallon per person per day."
+why = "City water is pumped, and the pumps stop when their power and backup fuel run out. During Haiti's 2022 fuel blockade, the national water utility warned it would soon be unable to run its pumping stations or tanker trucks."
 fields = [{ id = "water_amount", label = "How much we have", placeholder = "For example: 4 people for 30 days" }]
 sources = [
   { label = "Ready.gov: Build a kit", url = "https://www.ready.gov/kit" },
@@ -55,8 +56,8 @@ sources = [
 [[stay.parts.items]]
 id = "medicine"
 kind = "check"
-title = "At least a month of every medicine, more if you can"
-why = "In long lockdowns and sieges, medicine ran out before food. When Shanghai locked down, older patients with a chronic illness mostly had only a couple of weeks' supply, and 1 in 6 stopped taking theirs. After Hurricane Maria, a third of Puerto Rico's 4,645 excess deaths came from interrupted medical care. Ask your doctor for 90-day prescriptions, and refill early."
+title = "Our regular medicine"
+why = "Refills can be hard to get when pharmacies close. When Shanghai locked down, older patients with a chronic illness mostly had only a couple of weeks' supply, and 1 in 6 stopped taking theirs. After Hurricane Maria, a third of Puerto Rico's 4,645 excess deaths came from interrupted medical care."
 sources = [
   { label = "Shanghai chronic patients survey (medRxiv 2022)", url = "https://doi.org/10.1101/2022.10.03.22280646" },
   { label = "NEJM 2018, Puerto Rico after Maria", url = "https://www.nejm.org/doi/full/10.1056/NEJMsa1803972" },
@@ -523,7 +524,7 @@ sources = [
 
 [leave.where]
 heading = "Where we'll go"
-intro = "Pick somewhere you could stay for months, with people who are expecting you. Moving repeatedly is hard on everyone and dangerous for older people and people who are sick. Aim to move once."
+intro = "Pick somewhere you could stay for months. Moving repeatedly is hard on everyone and dangerous for older people and people who are sick. Aim to move once."
 evidence = "Arrange a place to stay before you need it. Of the Katrina evacuees in Houston's shelters, only 20% had relatives or friends they could move in with. After Turkey's 2023 earthquakes, rents in the cities people fled to went up by as much as 100%. Most people who left Christchurch after its 2011 earthquake were back within two months, but a longer breakdown could keep you away much longer."
 evidence_sources = [
   { label = "AJPH 2006: Katrina evacuees in Houston shelters", url = "https://ajph.aphapublications.org/doi/full/10.2105/AJPH.2005.084475" },

@@ -284,13 +284,15 @@ def _item_html(site: _Site, item: dict[str, Any], *, group_tag: str = "") -> str
     title = f'<p class="t" id="t-{iid}">{_e(item["title"])}</p>'
     if kind == "check":
         title = f'<label class="t" id="t-{iid}" for="k-{iid}">{_e(item["title"])}</label>'
+    target = f'<p>{_e(item["target"])}</p>' if item.get("target") else ""
     why = f'<p class="w">{_e(item["why"])}</p>' if item.get("why") else ""
     fields = "".join(_field_html(f) for f in item.get("fields", []))
     agree = _agree_html(item["agree"]) if item.get("agree") else ""
     src = _sources_html(site, item.get("sources", []), item.get("links"))
     return (
         f'<div class="item {kind}" data-item="{iid}"{_show_attr(item)}>'
-        f'<div class="ib">{head}</div><div class="ic">{tag}{title}{why}{src}{fields}{agree}</div></div>'
+        f'<div class="ib">{head}</div><div class="ic">'
+        f'{tag}{title}{target}{why}{src}{fields}{agree}</div></div>'
     )
 
 
@@ -406,7 +408,7 @@ def _toc(title: str, entries: list[tuple[str, str]], other: tuple[str, str]) -> 
     jump = "".join(f'<a href="#{_e(sid, quote=True)}">{_e(label)}</a>' for sid, label in entries)
     return (
         f'<nav class="toc" aria-label="{_e(title)}"><h2>{_e(title)}</h2>{links}'
-        '<button type="button" class="btn primary" data-print>Print our plan</button>'
+        '<button type="button" class="btn primary" data-print>Print or save your plan as PDF</button>'
         f'<a class="btn" href="{_e(other[1], quote=True)}">{_e(other[0])}</a></nav>',
         f'<details class="jump"><summary>Jump to a section</summary>{jump}</details>',
     )
@@ -494,7 +496,9 @@ def render_stay_page(plans: dict[str, Any], *, base_path: str = "/", offline: bo
         + '<div class="next screen-only"><div><p class="t">Print our plan</p><p class="w">'
         + _PRINT_NOTE
         + " Keep a copy with your supplies.</p></div>"
-        + '<button type="button" class="btn primary" data-print>Print our plan</button></div>'
+        + '<button type="button" class="btn primary" data-print>Print or save your plan as PDF</button>'
+        + (f"<div>{render_offline_download_link(base_path=site.base)}</div>" if not site.offline else "")
+        + "</div>"
         + "</div></div>"
     )
     return _page(
@@ -571,11 +575,9 @@ def render_leave_page(plans: dict[str, Any], *, base_path: str = "/", offline: b
         f'<h2>{_e(where["heading"])}</h2><p class="intro">{_e(where["intro"])}</p>'
         '<div class="box-card"><p class="k">Our first choice</p>'
         + "".join(_field_html(f) for f in first)
-        + _agree_html({"id": "first_agreed", "text": "They've said we can come"})
-        + '</div><div class="box-card"><p class="k">Our second choice, in a different direction</p>'
+        + '</div><div class="box-card"><p class="k">Backup place</p>'
         + "".join(_field_html(f) for f in second)
         + '<p class="hint">In case the road, bridge, or border toward the first one is closed.</p>'
-        + _agree_html({"id": "second_agreed", "text": "They've said we can come"})
         + f'</div><p class="w intro">{_e(where["evidence"])}</p>'
         + _sources_html(site, where.get("evidence_sources", []))
         + "</section>"
@@ -618,7 +620,9 @@ def render_leave_page(plans: dict[str, Any], *, base_path: str = "/", offline: b
         + '<div class="next screen-only"><div><p class="t">Print our plan</p><p class="w">'
         + _PRINT_NOTE
         + " Keep a copy in the go bag and send one to your first-choice hosts.</p></div>"
-        + '<button type="button" class="btn primary" data-print>Print our plan</button></div>'
+        + '<button type="button" class="btn primary" data-print>Print or save your plan as PDF</button>'
+        + (f"<div>{render_offline_download_link(base_path=site.base)}</div>" if not site.offline else "")
+        + "</div>"
         + "</div></div>"
     )
     return _page(

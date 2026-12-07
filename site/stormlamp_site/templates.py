@@ -148,7 +148,7 @@ def render_offline_download_link(*, base_path: str = "/", style: str = "") -> st
     style_attr = f' style="{html.escape(style, quote=True)}"' if style else ""
     return (
         f'<a href="{html.escape(b + "stormlamp-offline.zip", quote=True)}"{style_attr} download>'
-        "Download offline copy (.zip)</a>"
+        "Download offline tools (.zip)</a><br><small>Includes blank planning forms</small>"
     )
 
 
@@ -1209,19 +1209,13 @@ def render_gear_guide_page(
             f'  <div class="disclosure-box" role="note">\n    {" ".join(disc_parts)}\n  </div>\n'
         )
 
-    # Prep gear is grouped, not ranked in one list. The core group is what every kind of
-    # emergency needs, in buying order. The rest are add-ons by scenario, in the owner's
-    # priority order: conflict and evacuation, a severe pandemic, a long outage or cyber
-    # attack, earthquakes and fires, then gear that only matters if you burn fuel. One
-    # ranking cannot serve all of those: the right fourth item for a pandemic is useless in
-    # an evacuation.
     prep_groups: tuple[tuple[str, str, str, str, tuple[str, ...]], ...] = (
         (
             "core",
             "prep-core",
-            "Core: needed in every kind of emergency",
-            "Buy these first, in this order.",
-            ("stored_water", "water_treatment", "power_banks", "lighting", "radio", "wound_care"),
+            "Water storage and treatment",
+            "Start with containers you can fill, carry, and store.",
+            ("stored_water", "water_treatment"),
         ),
         (
             "conflict",
@@ -1242,7 +1236,7 @@ def render_gear_guide_page(
             "power-ups",
             "Add for a long outage or a cyber attack",
             "For days or weeks without grid power or phone networks.",
-            ("battery_station", "optional_offgrid_comms"),
+            ("battery_station",),
         ),
         (
             "quake",
@@ -1260,6 +1254,15 @@ def render_gear_guide_page(
                 "monoxide and fire from your own equipment."
             ),
             ("co_smoke",),
+        ),
+        (
+            "comms", "prep-comms", "Light, phone charging, and radio",
+            "Keep in touch and get local updates.",
+            ("lighting", "power_banks", "radio", "optional_offgrid_comms"),
+        ),
+        (
+            "first-aid", "prep-first-aid", "Everyday emergencies",
+            "Keep first-aid supplies where everyone can find them.", ("wound_care",),
         ),
     )
     grouped_ids = {item_id for *_, ids in prep_groups for item_id in ids}
@@ -1308,23 +1311,22 @@ def render_gear_guide_page(
         "5-minute evacuation card</a>.\n"
         "  </div>\n"
     )
-    # Rough figures in the page's own words. The catalog itself carries no prices: merchant
-    # prices go stale and do not belong beside affiliate links.
-    first_100_html = (
-        '  <div class="first-100" id="first-100">\n'
-        "    <h3>Starting out: your first $100</h3>\n"
-        "    <ul>\n"
-        "      <li>Two 5&ndash;7 gallon water jugs <span>$30&ndash;40</span></li>\n"
-        "      <li>Plain bleach and a dropper <span>$5</span></li>\n"
-        "      <li>A power bank for your phone <span>$25&ndash;40</span></li>\n"
-        "      <li>Two headlamps <span>$20&ndash;30</span></li>\n"
-        "    </ul>\n"
-        '    <p><strong>The next $100:</strong> a battery AM/FM radio ($25&ndash;35), a water '
-        "filter ($25&ndash;40), and wound-care and bleeding-control basics ($30&ndash;50).</p>\n"
-        '    <p class="first-100-note">Rough US prices, to show the order of spending. Check '
-        "before you buy.</p>\n"
-        "  </div>\n"
+    first_weeks_html = (
+        '<div class="first-100" id="first-100"><h3>What to get ready first</h3>'
+        '<ul><li>Drinking water and containers you can carry.</li>'
+        '<li>Food you can eat and a way to cook if the power goes out.</li>'
+        '<li>Regular medicines and backup power for medical devices.</li>'
+        '<li>Warm bedding and a toilet you can use without running water.</li>'
+        '<li>A bag you can carry if you have to leave.</li></ul>'
+        f'<p><a href="{html.escape(b + "prep/", quote=True)}">Plan your household supplies</a></p>'
+        '<details><summary>Example US gear prices</summary>'
+        '<p>Two water jugs (5 to 7 gallons): $30 to $40. Bleach and a dropper: $5.</p>'
+        '<p>A water filter: $25 to $40.</p>'
+        '<p>Two headlamps: $20 to $30. A phone power bank: $25 to $40. A radio: $25 to $35.</p>'
+        '<p>Wound care and bleeding-control supplies: $30 to $50. Check local prices before buying.</p>'
+        '</details></div>'
     )
+
     def _item_link(item_id: str, text: str) -> str:
         if item_id not in by_id:
             raise ValueError(f"Gear page links to missing catalog item {item_id!r}")
@@ -1358,7 +1360,7 @@ def render_gear_guide_page(
         "    <p>Any version of these is better than none. Tap an item to see what makes a "
         "good one and where to buy it.</p>\n"
         "  </div>\n"
-        f'{go_bag_html}<div class="start-pair">{first_100_html}{months_html}</div>\n'
+        f'<div class="start-pair">{first_weeks_html}{months_html}</div>{go_bag_html}\n'
         + "\n".join(prep_parts)
         + "\n</section>"
     )

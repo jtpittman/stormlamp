@@ -1,7 +1,7 @@
 """Offline household supply planner (water, food, sanitation, health, power).
 
 Pure-Python, zero-network, zero-LLM planner that translates household counts,
-duration (1-365 days), dwelling, optional off-grid gear, medical needs, and
+duration (1-730 days), dwelling, optional off-grid gear, medical needs, and
 conditions into honest, uncapped supply quantities and practical shopping/packing
 checklists backed by FEMA/Red Cross, USDA/WHO, EPA, and CDC guidance.
 """
@@ -19,7 +19,7 @@ from typing import Any
 
 PRESET_DURATIONS: tuple[int, ...] = (3, 14, 30, 60, 90)
 MIN_DAYS: int = 1
-MAX_DAYS: int = 365
+MAX_DAYS: int = 730
 
 ALLOWED_INFANT_FEEDING: tuple[str, ...] = ("breastfed", "formula", "mixed")
 ALLOWED_DOG_SIZES: tuple[str, ...] = ("small", "medium", "large")
@@ -578,10 +578,8 @@ def plan_household_supplies(
         health_items.append(
             _item(
                 "daily_rx",
-                "Prescription medications & written med list",
-                f"{min(90, max(14, v_days))}-day buffer",
-                "Ask your pharmacist about an emergency refill buffer; "
-                "keep written dosages and pharmacy contacts.",
+                f"Check whether the medicine we have will last {v_days} days.",
+                "",
             )
         )
 
@@ -849,7 +847,7 @@ def run_prep_planner(params: dict[str, Any] | None = None) -> dict[str, Any]:
 PREP_PLANNER_TOOL_SCHEMA: dict[str, Any] = {
     "name": "plan_household_supplies",
     "description": (
-        "Generate an offline household supply plan for any duration (1-365 days). "
+        "Generate an offline household supply plan for any duration (1-730 days). "
         "Computes uncapped water volume and weight (FEMA/Red Cross baseline), "
         "shoppable no-cook and pantry-staple food quantities (USDA/WHO calorie math), "
         "water-saving sanitation items, everyday household medical stock, power/comms basics, "
@@ -863,7 +861,7 @@ PREP_PLANNER_TOOL_SCHEMA: dict[str, Any] = {
                 "minimum": MIN_DAYS,
                 "maximum": MAX_DAYS,
                 "default": 14,
-                "description": "Number of days to plan for (1-365).",
+                "description": "Number of days to plan for (1-730).",
             },
             "adults": {
                 "type": "integer",

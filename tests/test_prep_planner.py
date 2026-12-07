@@ -77,9 +77,14 @@ def test_custom_days_and_food_mode_overrides() -> None:
     assert plan_1["food"]["staple_days"] == 0
     assert not any(i["id"] == "backup_toilet" for i in plan_1["sanitation"]["items"])
 
-    plan_365 = plan_household_supplies(days=365, adults=1, food_mode="no_cook")
-    assert plan_365["water"]["total_gal"] == 365.0
-    assert plan_365["food"]["no_cook_days"] == 365
+    plan_730 = plan_household_supplies(days=730, adults=1, food_mode="no_cook")
+    assert plan_730["water"]["total_gal"] == 730.0
+    assert plan_730["food"]["no_cook_days"] == 730
+
+    plan = plan_household_supplies(days=400, medical_needs=["daily_rx_meds"])
+    medicine = next(item for item in plan["health"]["items"] if item["id"] == "daily_rx")
+    assert medicine["title"] == "Check whether the medicine we have will last 400 days."
+    assert not medicine["quantity"]
 
 
 def test_additive_water_factors_heat_pregnancy_infant_pets() -> None:
@@ -158,7 +163,7 @@ def test_calm_safety_notes_for_co_and_cold() -> None:
     "kwargs",
     [
         {"days": 0},
-        {"days": 366},
+        {"days": 731},
         {"days": True},
         {"adults": 0, "children": 0, "infants": 0},
         {"adults": 0, "infants": 1},
@@ -187,6 +192,6 @@ def test_run_prep_planner_dispatcher_and_schema() -> None:
     assert PREP_PLANNER_TOOL_SCHEMA["name"] == "plan_household_supplies"
     props = PREP_PLANNER_TOOL_SCHEMA["inputSchema"]["properties"]
     assert props["days"]["minimum"] == 1
-    assert props["days"]["maximum"] == 365
+    assert props["days"]["maximum"] == 730
     assert "conditions" in props
     assert "food_mode" in props

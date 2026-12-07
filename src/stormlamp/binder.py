@@ -200,6 +200,7 @@ _SOURCE_LABELS: dict[str, str] = {
     "jts-crush-syndrome": "JTS Crush Syndrome CPG",
     "jts-pcc-cpg-91": "JTS Prolonged Casualty Care",
     "msf-clinical-guidelines": "MSF Clinical Guidelines",
+    "fdny-apartment-guide": "FDNY Apartment Building Emergency Preparedness Guide, sections 5C and 6A",
     "msf-eonc": "MSF Essential Obstetric & Newborn Care",
     "msf-essential-drugs": "MSF Essential Drugs",
     "who-impac-pregnancy": "WHO Managing Complications in Pregnancy",
@@ -298,12 +299,13 @@ def render_interactive_binder_html(
     card_toggles_html: list[str] = []
     cards_html: list[str] = []
 
+    selected_ids = {
+        card.id for card in cards
+        if card.module in active_mods
+        or (selected_modules is None and clean_preset not in PRESET_MODULES and card.default_selected)
+    }
     for card in cards:
-        is_on = (
-            card.module in active_mods
-            if (selected_modules is not None or clean_preset in PRESET_MODULES)
-            else (card.default_selected or card.module in active_mods)
-        )
+        is_on = card.id in selected_ids
         chk = " checked" if is_on else ""
         hidden_cls = "" if is_on else " card-hidden"
         origin_badge = (
@@ -334,6 +336,18 @@ def render_interactive_binder_html(
             )
 
         steps_li = "\n".join(f"<li>{_bold_lead_phrase(s)}</li>" for s in card.steps)
+        steps_block = f'<ol class="step-list">{steps_li}</ol>'
+        if card.id == "household-emergency-sheet":
+            entries = []
+            for other in cards:
+                if other.id == card.id:
+                    continue
+                hidden = "" if other.id in selected_ids else " hidden"
+                entries.append(
+                    f'<li data-index-card="{html.escape(other.id)}"{hidden}>'
+                    f'<b>{html.escape(other.code)}</b> {html.escape(other.title)}</li>'
+                )
+            steps_block = '<ul class="packet-index">' + "".join(entries) + '</ul>'
         dont_block = ""
         if card.never_do:
             dont_li = "\n".join(f"<li>{html.escape(n)}</li>" for n in card.never_do)
@@ -376,7 +390,7 @@ def render_interactive_binder_html(
             f'<div class="first-box"><span class="first-tag">FIRST:</span> '
             f"{html.escape(card.first_action)}</div>"
             f"{table_block}"
-            f'<ol class="step-list">{steps_li}</ol>'
+            f"{steps_block}"
             f"{dont_block}"
             f"{fill_block}"
             f'<footer class="card-ftr">'
@@ -663,6 +677,8 @@ def render_interactive_binder_html(
     padding-left: 1.45rem;
     font-size: 0.98rem;
   }}
+  .packet-index {{ columns: 2; column-gap: 1rem; list-style: none; padding: 0; font-size: .83em; }}
+  .packet-index li {{ break-inside: avoid; margin-bottom: .2em; }}
   .step-list li {{ margin-bottom: 0.34rem; }}
   .dont-box {{
     border: 2.5px dashed #000000;
@@ -818,6 +834,9 @@ def render_interactive_binder_html(
         </div>
       </details>
 
+      <p id="infant-reminder" hidden>Some infant emergency cards are missing from this packet.
+        <button type="button" id="include-infant">Add missing infant cards</button>
+      </p>
       <div class="print-row">
         <button type="button" class="btn primary print-btn" id="print-selected">
           Print / Save PDF</button>
@@ -838,6 +857,23 @@ def render_interactive_binder_html(
   const printSelectedBtn = document.getElementById('print-selected');
   if (printSelectedBtn) printSelectedBtn.addEventListener('click', () => window.print());
 
+  const infantModule = modBoxes.find(box => box.value === 'infant');
+  const infantCards = cardBoxes.filter(box => box.dataset.mod === 'infant');
+  let infantHousehold = {json.dumps(clean_preset in ("family", "expecting"))};
+  function plansIncludeInfant() {{
+    try {{
+      const supplies = JSON.parse(localStorage.getItem('stormlamp_prep_v2'));
+      const situation = JSON.parse(localStorage.getItem('stormlamp-situation'));
+      return supplies?.infants > 0 || situation?.household?.includes('baby');
+    }} catch (_) {{ return false; }}
+  }}
+  document.getElementById('include-infant').addEventListener('click', () => {{
+    infantCards.forEach(box => box.checked = true);
+    if (infantModule) infantModule.checked = true;
+    syncCardsFromUI();
+    saveState();
+  }});
+
   function syncCardsFromUI() {{
     let visible = 0;
     for (const cb of cardBoxes) {{
@@ -850,6 +886,12 @@ def render_interactive_binder_html(
         el.classList.add('card-hidden');
       }}
     }}
+    const selected = new Set(cardBoxes.filter(cb => cb.checked).map(cb => cb.value));
+    for (const entry of document.querySelectorAll('[data-index-card]')) {{
+      entry.hidden = !selected.has(entry.dataset.indexCard);
+    }}
+    document.getElementById('infant-reminder').hidden =
+      !(infantHousehold || plansIncludeInfant()) || infantCards.every(cb => cb.checked);
     if (countEl) countEl.textContent = String(visible);
     if (printSelectedBtn) {{
       printSelectedBtn.textContent = visible === 1
@@ -894,7 +936,7 @@ def render_interactive_binder_html(
   }}
 
   function saveState() {{
-    const saved = {{ mods: {{}}, cards: {{}}, layout: 'full', prefill: {{}} }};
+    const saved = {{ infantHousehold, mods: {{}}, cards: {{}}, layout: 'full', prefill: {{}} }};
     for (const mb of modBoxes) saved.mods[mb.value] = mb.checked;
     for (const cb of cardBoxes) saved.cards[cb.value] = cb.checked;
     for (const rb of layoutRadios) if (rb.checked) saved.layout = rb.value;
@@ -912,6 +954,7 @@ def render_interactive_binder_html(
     if (!saved || typeof saved !== 'object') return;
     // A link that names a preset or print size wins over what was saved.
     if (!urlParams.has('preset')) {{
+      infantHousehold = saved.infantHousehold === true;
       const mods = saved.mods && typeof saved.mods === 'object' ? saved.mods : {{}};
       const cards = saved.cards && typeof saved.cards === 'object' ? saved.cards : {{}};
       for (const mb of modBoxes) {{
@@ -950,6 +993,7 @@ def render_interactive_binder_html(
 
   for (const mb of modBoxes) {{
     mb.addEventListener('change', function() {{
+      if (mb === infantModule && mb.checked) infantHousehold = true;
       for (const cb of cardBoxes) {{
         if (cb.dataset.mod === mb.value) cb.checked = mb.checked;
       }}
@@ -960,6 +1004,7 @@ def render_interactive_binder_html(
 
   for (const cb of cardBoxes) {{
     cb.addEventListener('change', function() {{
+      if (cb.dataset.mod === 'infant' && cb.checked) infantHousehold = true;
       syncCardsFromUI();
       saveState();
     }});
@@ -970,6 +1015,7 @@ def render_interactive_binder_html(
   for (const btn of document.querySelectorAll('.preset-btn')) {{
     btn.addEventListener('click', function() {{
       const mods = new Set(PRESETS[btn.dataset.preset] || []);
+      if (['family', 'expecting'].includes(btn.dataset.preset)) infantHousehold = true;
       const everything = modBoxes.every(mb => mods.has(mb.value));
       for (const mb of modBoxes) {{
         if (!mods.has(mb.value) || (mb.checked && !everything)) continue;
@@ -987,6 +1033,7 @@ def render_interactive_binder_html(
   for (const btn of document.querySelectorAll('.preset-reset')) {{
     btn.addEventListener('click', function() {{
       const mods = new Set(PRESETS[btn.dataset.preset] || []);
+      infantHousehold = false;
       for (const mb of modBoxes) mb.checked = mods.has(mb.value);
       for (const cb of cardBoxes) cb.checked = mods.has(cb.dataset.mod);
       syncCardsFromUI();

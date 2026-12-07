@@ -111,6 +111,7 @@
     .row, .btn, .linkbtn, .note, .warn, .next, .fld input, .box-card .hint { display: none !important; }
     .plan-grid { display: block; }
     .print-only { display: block; }
+    .write-trigger::after { content: ""; display: block; height: 2em; margin-top: 1em; border-block: 1px solid #777; }
     .print-head { margin: 0 0 0.6rem; }
     .print-head h1 { margin: 0; font-size: 16pt; }
     section.part { border: 0; padding: 0; margin: 0 0 0.6rem; break-inside: auto; }

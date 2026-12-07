@@ -180,6 +180,8 @@ _CSS = """
     border-color: var(--accent);
     color: #ffffff;
   }
+  .invalid-days .summary-strip, .invalid-days .plan-sec,
+  .invalid-days .export-card, .invalid-days .print-header { display: none !important; }
   .custom-days {
     display: inline-flex;
     align-items: center;
@@ -852,7 +854,7 @@ _SCRIPT = r"""
   }
 
   function computeHouseholdPlan(opts) {
-    const d = Math.max(1, Math.min(365, parseInt(opts.days, 10) || 14));
+    const d = Math.max(1, Math.min(730, parseInt(opts.days, 10) || 14));
     const adults = Math.max(0, Math.min(20, parseInt(opts.adults, 10) || 0));
     const children = Math.max(0, Math.min(20, parseInt(opts.children, 10) || 0));
     const infants = Math.max(0, Math.min(10, parseInt(opts.infants, 10) || 0));
@@ -1170,10 +1172,15 @@ _SCRIPT = r"""
     document.getElementById("val-cats").textContent = String(state.cats);
 
     document.querySelectorAll("[data-days]").forEach(function (b) {
-      b.classList.toggle("active", parseInt(b.dataset.days, 10) === p.d);
+      const selected = Number(b.dataset.days) === p.d && !document.body.classList.contains("invalid-days");
+      b.classList.toggle("active", selected);
+      b.setAttribute("aria-pressed", String(selected));
+      b.setAttribute("aria-label", b.dataset.days + " days");
     });
     const cd = document.getElementById("custom-days");
-    if (document.activeElement !== cd) cd.value = String(p.d);
+    if (!document.body.classList.contains("invalid-days") && document.activeElement !== cd) {
+      cd.value = String(p.d);
+    }
 
     const showInfant = state.infants > 0;
     const showDog = state.dogs > 0;
@@ -1500,10 +1507,7 @@ _SCRIPT = r"""
     if (p.meds.has("daily_rx_meds")) {
       healthItems.unshift({
         id: "daily_rx",
-        title: "Prescription medications & written med list",
-        qty: Math.min(90, Math.max(14, p.d)) + "-day buffer",
-        note: "Ask your pharmacist about an emergency refill buffer; " +
-          "keep written dosages and pharmacy contacts."
+        title: "Check whether the medicine we have will last " + p.d + " days."
       });
     }
     if (p.meds.has("refrigerated_meds")) {
@@ -1838,7 +1842,7 @@ _SCRIPT = r"""
       const saved = JSON.parse(raw);
       if (!saved || typeof saved !== "object") return;
       if (saved.unit === "us" || saved.unit === "metric") state.unit = saved.unit;
-      if (Number.isInteger(saved.days) && saved.days >= 1 && saved.days <= 365) state.days = saved.days;
+      if (Number.isInteger(saved.days) && saved.days >= 1 && saved.days <= 730) state.days = saved.days;
       ["adults", "children", "infants", "dogs", "cats"].forEach(function (k) {
         if (Number.isInteger(saved[k]) && saved[k] >= 0 && saved[k] <= 20) state[k] = saved[k];
       });
@@ -1867,16 +1871,23 @@ _SCRIPT = r"""
     state.unit = "metric"; render(); saveState();
   });
 
+  const duration = document.getElementById("custom-days");
+  function setDuration() {
+    const valid = duration.validity.valid && Number.isInteger(duration.valueAsNumber);
+    document.body.classList.toggle("invalid-days", !valid);
+    duration.setAttribute("aria-invalid", String(!valid));
+    document.getElementById("days-error").hidden = valid;
+    if (valid) state.days = duration.valueAsNumber;
+    render();
+    if (valid) saveState();
+  }
   document.querySelectorAll("[data-days]").forEach(function (btn) {
     btn.addEventListener("click", function () {
-      state.days = parseInt(btn.dataset.days, 10);
-      render(); saveState();
+      duration.value = btn.dataset.days;
+      setDuration();
     });
   });
-  document.getElementById("custom-days").addEventListener("input", function (e) {
-    const v = parseInt(e.target.value, 10);
-    if (v >= 1 && v <= 365) { state.days = v; render(); saveState(); }
-  });
+  duration.addEventListener("input", setDuration);
 
   document.querySelectorAll("[data-step]").forEach(function (btn) {
     btn.addEventListener("click", function () {
@@ -2221,13 +2232,14 @@ def render_prep_planner_page(
         <button type="button" class="pill" data-days="90">90d</button>
         <label class="custom-days">
           <span>Custom:</span>
-          <input type="number" id="custom-days" min="1" max="365" value="14"
-            aria-label="Custom number of days">
+          <input type="number" id="custom-days" min="1" max="730" value="14"
+            aria-label="Custom number of days" aria-describedby="days-error" required>
           <span>days</span>
         </label>
       </div>
     </div>
 
+    <p id="days-error" role="alert" hidden>Enter a whole number from 1 to 730.</p>
     <div class="people-grid">
       <div class="counter-box">
         <label>Adults (13+)</label>

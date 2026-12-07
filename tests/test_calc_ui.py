@@ -71,7 +71,9 @@ def test_render_html_structure_and_zero_cdn() -> None:
     assert phone_css.lstrip().startswith("@media (max-width: 640px) {")
     assert "flex-wrap: nowrap;" in phone_css and "overflow-x: auto;" in phone_css
     assert ".jump-link { flex: 0 0 auto; white-space: nowrap; }" in phone_css
-    assert "LIFE-SAFETY VERIFICATION REQUIRED" in page
+    assert "LIFE-SAFETY VERIFICATION REQUIRED" not in page
+    assert "Check the prescribed dose and the concentration on the bottle." in page
+    assert "Use a tested recipe for your food and jar size." in page
 
     # No-script fallback inside <main>
     assert "<main>" in page

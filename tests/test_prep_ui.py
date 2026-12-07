@@ -80,6 +80,8 @@ def test_python_and_js_math_parity() -> None:
 
     scenarios = [
         {"days": 14, "adults": 2},
+        {"days": 400, "adults": 2},
+        {"days": 730, "adults": 1},
         {"days": 30, "adults": 2, "dogs": 1, "dog_size": "medium", "dwelling": "apartment"},
         {
             "days": 7,

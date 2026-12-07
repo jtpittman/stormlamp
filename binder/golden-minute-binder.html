@@ -516,6 +516,8 @@
     padding-left: 1.45rem;
     font-size: 0.98rem;
   }
+  .packet-index { columns: 2; column-gap: 1rem; list-style: none; padding: 0; font-size: .83em; }
+  .packet-index li { break-inside: avoid; margin-bottom: .2em; }
   .step-list li { margin-bottom: 0.34rem; }
   .dont-box {
     border: 2.5px dashed #000000;
@@ -662,7 +664,7 @@
       </div>
 
       <div class="mod-grid">
-        <label class="mod-chip"><input type="checkbox" class="mod-toggle" value="core" checked> Core Life-Saving (CPR, Choking, Bleeding, Burns, Poison) <span class="mod-cnt">(6)</span></label><label class="mod-chip"><input type="checkbox" class="mod-toggle" value="home" checked> Home Fire, Gas/CO &amp; Downed Wires <span class="mod-cnt">(2)</span></label><label class="mod-chip"><input type="checkbox" class="mod-toggle" value="grid" checked> Grid-Down Water &amp; Dehydration (ORS) <span class="mod-cnt">(1)</span></label><label class="mod-chip"><input type="checkbox" class="mod-toggle" value="evac" checked> Leaving Fast (Go Bag &amp; Reunion Plan) <span class="mod-cnt">(1)</span></label><label class="mod-chip"><input type="checkbox" class="mod-toggle" value="infant"> Infant Under 1 Year <span class="mod-cnt">(2)</span></label><label class="mod-chip"><input type="checkbox" class="mod-toggle" value="birth"> Pregnancy, Emergency Birth &amp; Newborn <span class="mod-cnt">(3)</span></label><label class="mod-chip"><input type="checkbox" class="mod-toggle" value="medical"> Household Medical Kits (EpiPen, Naloxone, Stroke/Seizure/Glucose) <span class="mod-cnt">(3)</span></label><label class="mod-chip"><input type="checkbox" class="mod-toggle" value="housing"> High-Rise Apartment (Floor 4+) <span class="mod-cnt">(1)</span></label><label class="mod-chip"><input type="checkbox" class="mod-toggle" value="power"> Generator, LiFePO4 Battery &amp; Blackout Radio <span class="mod-cnt">(2)</span></label><label class="mod-chip"><input type="checkbox" class="mod-toggle" value="climate"> Extreme Heat, Cold &amp; Air/Fallout Shelter <span class="mod-cnt">(2)</span></label><label class="mod-chip"><input type="checkbox" class="mod-toggle" value="pets"> Dogs &amp; Cats <span class="mod-cnt">(1)</span></label>
+        <label class="mod-chip"><input type="checkbox" class="mod-toggle" value="grid" checked> Grid-Down Water &amp; Dehydration (ORS) <span class="mod-cnt">(1)</span></label><label class="mod-chip"><input type="checkbox" class="mod-toggle" value="climate"> Extreme Heat, Cold &amp; Air/Fallout Shelter <span class="mod-cnt">(2)</span></label><label class="mod-chip"><input type="checkbox" class="mod-toggle" value="evac" checked> Leaving Fast (Go Bag &amp; Reunion Plan) <span class="mod-cnt">(1)</span></label><label class="mod-chip"><input type="checkbox" class="mod-toggle" value="housing"> High-Rise Apartment (Floor 4+) <span class="mod-cnt">(1)</span></label><label class="mod-chip"><input type="checkbox" class="mod-toggle" value="home" checked> Home Fire, Gas/CO &amp; Downed Wires <span class="mod-cnt">(2)</span></label><label class="mod-chip"><input type="checkbox" class="mod-toggle" value="power"> Generator, LiFePO4 Battery &amp; Blackout Radio <span class="mod-cnt">(2)</span></label><label class="mod-chip"><input type="checkbox" class="mod-toggle" value="pets"> Dogs &amp; Cats <span class="mod-cnt">(1)</span></label><label class="mod-chip"><input type="checkbox" class="mod-toggle" value="birth"> Pregnancy, Emergency Birth &amp; Newborn <span class="mod-cnt">(3)</span></label><label class="mod-chip"><input type="checkbox" class="mod-toggle" value="infant"> Infant Under 1 Year <span class="mod-cnt">(2)</span></label><label class="mod-chip"><input type="checkbox" class="mod-toggle" value="medical"> Household Medical Kits (EpiPen, Naloxone, Stroke/Seizure/Glucose) <span class="mod-cnt">(3)</span></label><label class="mod-chip"><input type="checkbox" class="mod-toggle" value="core" checked> Everyday emergencies (CPR, choking, bleeding, burns, poison) <span class="mod-cnt">(6)</span></label>
       </div>
 
       <div class="layout-row">
@@ -708,6 +710,9 @@
         </div>
       </details>
 
+      <p id="infant-reminder" hidden>Some infant emergency cards are missing from this packet.
+        <button type="button" id="include-infant">Add missing infant cards</button>
+      </p>
       <div class="print-row">
         <button type="button" class="btn primary print-btn" id="print-selected">
           Print / Save PDF</button>
@@ -716,12 +721,7 @@
   </div>
 
   <main class="binder-sheet-wrap">
-    <section class="prep-card" id="card-household-emergency-sheet" data-card-id="household-emergency-sheet" data-mod="core"><header class="card-hdr"><div class="hdr-left"><span class="code-badge">C0</span><h2>Household Emergency Sheet &amp; Quick Symptom Index</h2></div><div class="hdr-right"><span class="place-badge">POST AT: Fridge / Front Hall</span></div></header><p class="use-when"><strong>USE WHEN:</strong> Post on fridge BEFORE an outage so any family member, guest, or sitter has exact addresses, shutoffs, and card codes.</p><div class="first-box"><span class="first-tag">FIRST:</span> READ OUR EXACT STREET ADDRESS &amp; CROSS-STREET ALOUD when calling for help.</div><ol class="step-list"><li><strong>BREATHING STOPPED / UNRESPONSIVE</strong> -&gt; Go to Card C1 (Infant &lt;1 yr: Card I2).</li>
-<li><strong>CHOKING / CANNOT SPEAK</strong> OR COUGH -&gt; Go to Card C2 (Infant &lt;1 yr: Card I1).</li>
-<li><strong>SPURTING OR POOLING BLOOD</strong> -&gt; Go to Card C3 (Press hard + Tourniquet).</li>
-<li><strong>MAJOR BURN OR CHEMICAL</strong> SPLASH -&gt; Go to Card C4 (Cool running water 20 min).</li>
-<li><strong>SWALLOWED POISON OR CHEMICAL</strong> -&gt; Go to Card C5 (Call Poison Control).</li>
-<li><strong>FIRE</strong>, ROTTEN-EGG GAS SMELL, OR CO ALARM -&gt; Go to Card H1 (Evacuate immediately).</li></ol><div class="dont-box"><div class="dont-hdr">&#10005; DO NOT:</div><ul><li>DO NOT rely on cell-phone contacts alone — dead batteries erase hospital addresses and shutoff notes.</li></ul></div><div class="fill-grid"><div class="fill-hdr">WRITE IN BEFORE POSTING (OR PRE-FILL ABOVE):</div><div class="fill-item"><span class="fill-lbl">Home Address &amp; Nearest Cross-Street:</span><span class="fill-val" data-prefill-key="address"></span></div><div class="fill-item"><span class="fill-lbl">Local Emergency # / Poison Control #:</span><span class="fill-val" data-prefill-key="emergency"></span></div><div class="fill-item"><span class="fill-lbl">Nearest 24/7 Trauma ER &amp; Route:</span><span class="fill-val" data-prefill-key="er"></span></div><div class="fill-item"><span class="fill-lbl">Gas / Water / Main Breaker Locations:</span><span class="fill-val" data-prefill-key="shutoffs"></span></div><div class="fill-item"><span class="fill-lbl">First-Aid &amp; Tourniquet Kit Location:</span><span class="fill-val" data-prefill-key="kit"></span></div><div class="fill-item"><span class="fill-lbl">Family Meeting Spot &amp; Radio Channel:</span><span class="fill-val" data-prefill-key="meeting"></span></div></div><footer class="card-ftr"><span>Sources &amp; deeper manuals: FEMA Food &amp; Water in an Emergency</span><span>Emergency Reference Card · Verify local numbers yearly</span></footer></section><section class="prep-card" id="card-water-ors" data-card-id="water-ors" data-mod="grid"><header class="card-hdr"><div class="hdr-left"><span class="code-badge">B1</span><h2>Safe Drinking Water (Boil / Bleach) &amp; Oral Rehydration (ORS)</h2></div><div class="hdr-right"><span class="place-badge">POST AT: Kitchen / Pantry</span></div></header><p class="use-when"><strong>USE WHEN:</strong> Tap water boil-notice/outage, or diarrhea/vomiting dehydration when pharmacies are closed.</p><div class="first-box"><span class="first-tag">FIRST:</span> FILTER CLOUDY WATER through clean cloth/coffee filter FIRST, then boil or chlorinate.</div><table class="ref-table"><thead><tr><th>Method / Bleach %</th><th>Exact Amount &amp; Wait Time</th></tr></thead><tbody><tr><td>Rolling Boil</td><td>1 full min (3 min above 6,500 ft / 2,000 m)</td></tr><tr><td>5%–6% Plain Bleach</td><td>2 drops / Liter (8 drops / US gal) -&gt; wait 30 min</td></tr><tr><td>8.25% Plain Bleach</td><td>6 drops / US gal (double if cloudy) -&gt; wait 30 min</td></tr><tr><td>WHO 1-Liter ORS</td><td>1 L safe water + 6 level tsp sugar + 1/2 level tsp salt</td></tr></tbody></table><ol class="step-list"><li><strong>BLEACH SMELL CHECK:</strong> Use ONLY plain unscented household liquid bleach. Stir and wait 30 min (60 min if icy cold); water should have a faint chlorine smell.</li>
+    <section class="prep-card" id="card-household-emergency-sheet" data-card-id="household-emergency-sheet" data-mod="core"><header class="card-hdr"><div class="hdr-left"><span class="code-badge">C0</span><h2>Household Emergency Sheet &amp; Quick Symptom Index</h2></div><div class="hdr-right"><span class="place-badge">POST AT: Fridge / Front Hall</span></div></header><p class="use-when"><strong>USE WHEN:</strong> Post on fridge BEFORE an outage so any family member, guest, or sitter has exact addresses, shutoffs, and card codes.</p><div class="first-box"><span class="first-tag">FIRST:</span> READ OUR EXACT STREET ADDRESS &amp; CROSS-STREET ALOUD when calling for help.</div><ul class="packet-index"><li data-index-card="water-ors"><b>B1</b> Safe Drinking Water (Boil / Bleach) &amp; Oral Rehydration (ORS)</li><li data-index-card="fire-gas-co"><b>H1</b> Home Fire, Natural Gas Smell &amp; Carbon Monoxide (CO)</li><li data-index-card="downed-lines-electrical"><b>H2</b> Downed Power Lines, Car on Wire &amp; Electrical Shock</li><li data-index-card="evacuation-grab-and-go"><b>E1</b> Leaving Fast: Go Bag Checklist &amp; Reunion Plan</li><li data-index-card="cpr-aed"><b>C1</b> Not Breathing: Adult &amp; Child CPR + AED (Over 1 Year)</li><li data-index-card="choking"><b>C2</b> Severe Choking (Age 1 to Adult)</li><li data-index-card="severe-bleeding"><b>C3</b> Severe Bleeding: Direct Pressure, Packing &amp; Tourniquet</li><li data-index-card="burns-scalds"><b>C4</b> Major Burns, Scalds &amp; Chemical Splash</li><li data-index-card="poisoning"><b>C5</b> Swallowed Poison, Pill Overdose, or Button Battery</li><li data-index-card="infant-choking" hidden><b>I1</b> Infant (&lt;1 Year) Severe Choking</li><li data-index-card="infant-cpr" hidden><b>I2</b> Infant (&lt;1 Year) Not Breathing: Infant CPR</li><li data-index-card="birth-imminent" hidden><b>OB1</b> Baby Coming Now: Emergency Uncomplicated Delivery</li><li data-index-card="newborn-breathing" hidden><b>OB2</b> Newborn Not Breathing at Birth (The First 60 Seconds)</li><li data-index-card="birth-emergencies" hidden><b>OB3</b> Birth Emergencies: Stuck Shoulders, Cord Visible &amp; Heavy Bleeding</li><li data-index-card="anaphylaxis-epipen" hidden><b>M1</b> Severe Allergic Reaction (Anaphylaxis &amp; Epinephrine)</li><li data-index-card="opioid-naloxone" hidden><b>M2</b> Suspected Opioid Overdose: Naloxone &amp; Rescue Breaths</li><li data-index-card="stroke-chest-seizure-glucose" hidden><b>M3</b> Chest Pain, Stroke (FAST), Seizure &amp; Low Blood Sugar</li><li data-index-card="highrise-fire-shelter" hidden><b>U1</b> High-Rise Fire: Stairs Evacuation vs. Seal Door in Place</li><li data-index-card="generator-battery-safety" hidden><b>O1</b> Generator Safety, Sub-Zero LiFePO4 Rules &amp; Stormlamp Access</li><li data-index-card="blackout-radio-distress" hidden><b>O2</b> No Phone Service: Emergency Radio Channels &amp; Mayday Script</li><li data-index-card="heatstroke-hypothermia" hidden><b>K1</b> Heatstroke (Cool First!) &amp; Severe Hypothermia (Handle Gently)</li><li data-index-card="air-radiation-shelter" hidden><b>K2</b> Chemical Plume or Fallout: Get Inside, Stay Inside, Stay Tuned</li><li data-index-card="pet-emergency" hidden><b>P1</b> Injured, Overheated, or Poisoned Dog / Cat</li></ul><div class="dont-box"><div class="dont-hdr">&#10005; DO NOT:</div><ul><li>DO NOT rely on cell-phone contacts alone — dead batteries erase hospital addresses and shutoff notes.</li></ul></div><div class="fill-grid"><div class="fill-hdr">WRITE IN BEFORE POSTING (OR PRE-FILL ABOVE):</div><div class="fill-item"><span class="fill-lbl">Home Address &amp; Nearest Cross-Street:</span><span class="fill-val" data-prefill-key="address"></span></div><div class="fill-item"><span class="fill-lbl">Local Emergency # / Poison Control #:</span><span class="fill-val" data-prefill-key="emergency"></span></div><div class="fill-item"><span class="fill-lbl">Nearest 24/7 Trauma ER &amp; Route:</span><span class="fill-val" data-prefill-key="er"></span></div><div class="fill-item"><span class="fill-lbl">Gas / Water / Main Breaker Locations:</span><span class="fill-val" data-prefill-key="shutoffs"></span></div><div class="fill-item"><span class="fill-lbl">First-Aid &amp; Tourniquet Kit Location:</span><span class="fill-val" data-prefill-key="kit"></span></div><div class="fill-item"><span class="fill-lbl">Family Meeting Spot &amp; Radio Channel:</span><span class="fill-val" data-prefill-key="meeting"></span></div></div><footer class="card-ftr"><span>Sources &amp; deeper manuals: FEMA Food &amp; Water in an Emergency</span><span>Emergency Reference Card · Verify local numbers yearly</span></footer></section><section class="prep-card" id="card-water-ors" data-card-id="water-ors" data-mod="grid"><header class="card-hdr"><div class="hdr-left"><span class="code-badge">B1</span><h2>Safe Drinking Water (Boil / Bleach) &amp; Oral Rehydration (ORS)</h2></div><div class="hdr-right"><span class="place-badge">POST AT: Kitchen / Pantry</span></div></header><p class="use-when"><strong>USE WHEN:</strong> Tap water boil-notice/outage, or diarrhea/vomiting dehydration when pharmacies are closed.</p><div class="first-box"><span class="first-tag">FIRST:</span> FILTER CLOUDY WATER through clean cloth/coffee filter FIRST, then boil or chlorinate.</div><table class="ref-table"><thead><tr><th>Method / Bleach %</th><th>Exact Amount &amp; Wait Time</th></tr></thead><tbody><tr><td>Rolling Boil</td><td>1 full min (3 min above 6,500 ft / 2,000 m)</td></tr><tr><td>5%–6% Plain Bleach</td><td>2 drops / Liter (8 drops / US gal) -&gt; wait 30 min</td></tr><tr><td>8.25% Plain Bleach</td><td>6 drops / US gal (double if cloudy) -&gt; wait 30 min</td></tr><tr><td>WHO 1-Liter ORS</td><td>1 L safe water + 6 level tsp sugar + 1/2 level tsp salt</td></tr></tbody></table><ol class="step-list"><li><strong>BLEACH SMELL CHECK:</strong> Use ONLY plain unscented household liquid bleach. Stir and wait 30 min (60 min if icy cold); water should have a faint chlorine smell.</li>
 <li><strong>WHO ORS TASTE CHECK:</strong> Dissolve 6 level tsp white sugar + 1/2 level tsp salt in 1 Liter safe water. Taste before giving — must be NO saltier than tears. Give small sips after each loose stool.</li>
 <li><strong>TWO-BUCKET SANITATION:</strong> Line two buckets (separate urine from solid waste; cover solids with ash/sawdust); bury human waste &gt;=100 ft (30 m) downhill from water sources.</li></ol><div class="dont-box"><div class="dont-hdr">&#10005; DO NOT:</div><ul><li>DO NOT use scented, splashless, or color-safe bleach, and NEVER mix bleach with ammonia/vinegar.</li>
 <li>DO NOT exceed 1/2 level tsp salt per Liter in ORS, and NEVER give honey to infants &lt;12 months.</li></ul></div><div class="fill-grid"><div class="fill-hdr">WRITE IN BEFORE POSTING (OR PRE-FILL ABOVE):</div><div class="fill-item"><span class="fill-lbl">Stored Water &amp; Unscented Bleach Location:</span><span class="fill-val"></span></div></div><footer class="card-ftr"><span>Sources &amp; deeper manuals: EPA Emergency Water Disinfection · FEMA Food &amp; Water in an Emergency · WHO Pocket Book of Hospital Care for Children · Full EPA/WHO water &amp; pediatric tables: EPA Emergency Water Disinfection, WHO Pocket Book of Hospital Care for Children</span><span>Emergency Reference Card · Verify local numbers yearly</span></footer></section><section class="prep-card" id="card-fire-gas-co" data-card-id="fire-gas-co" data-mod="home"><header class="card-hdr"><div class="hdr-left"><span class="code-badge">H1</span><h2>Home Fire, Natural Gas Smell &amp; Carbon Monoxide (CO)</h2></div><div class="hdr-right"><span class="place-badge">POST AT: Exit Door / Utility Area</span></div></header><p class="use-when"><strong>USE WHEN:</strong> Smoke/fire, rotten-egg gas odor or hissing pipe, CO alarm beeping, or sudden household headaches/nausea.</p><div class="first-box"><span class="first-tag">FIRST:</span> GET EVERYONE OUTDOORS TO FRESH AIR IMMEDIATELY — do not stop for belongings.</div><ol class="step-list"><li><strong>ROTTEN-EGG GAS SMELL:</strong> Walk straight outside WITHOUT touching light switches, phones, garage openers, or appliances. Only if meter is safely outdoors, turn main gas valve 1/4 turn with wrench until lug is CROSSWISE to pipe.</li>
@@ -796,7 +796,7 @@
 <li>DO NOT give aspirin for suspected stroke, or pour juice into a drowsy/unconscious diabetic&#x27;s mouth.</li></ul></div><div class="fill-grid"><div class="fill-hdr">WRITE IN BEFORE POSTING (OR PRE-FILL ABOVE):</div><div class="fill-item"><span class="fill-lbl">Household Rescue Meds (Aspirin / Glucagon / Midazolam) Location:</span><span class="fill-val"></span></div></div><footer class="card-ftr"><span>Sources &amp; deeper manuals: MSF Clinical Guidelines · Medical emergencies: MSF Clinical Guidelines</span><span>Emergency Reference Card · Verify local numbers yearly</span></footer></section><section class="prep-card card-hidden" id="card-highrise-fire-shelter" data-card-id="highrise-fire-shelter" data-mod="housing"><header class="card-hdr"><div class="hdr-left"><span class="code-badge">U1</span><h2>High-Rise Fire: Stairs Evacuation vs. Seal Door in Place</h2></div><div class="hdr-right"><span class="place-badge">POST AT: Back of Apartment Front Door</span></div></header><p class="use-when"><strong>USE WHEN:</strong> Fire alarm, smoke in corridor/stairwell, or fire inside a multi-story apartment building.</p><div class="first-box"><span class="first-tag">FIRST:</span> NEVER USE ELEVATORS — check front door heat with back of hand BEFORE opening.</div><ol class="step-list"><li><strong>FIRE IN YOUR UNIT:</strong> Get everyone out, CLOSE your apartment front door firmly behind you (contains fire — do not lock), pull hallway alarm, and walk down clear stairs.</li>
 <li><strong>CORRIDOR OR STAIRWELL FULL</strong> OF SMOKE / HOT DOOR: STAY IN APARTMENT. Keep door closed, stuff wet towels/sheets tightly under bottom gap and tape/seal door edges &amp; vents.</li>
 <li><strong>SIGNAL FROM WINDOW:</strong> Call emergency dispatch with your exact floor and apartment number, hang a bright sheet at window (do NOT smash high-rise glass — draws hallway smoke into unit).</li></ol><div class="dont-box"><div class="dont-hdr">&#10005; DO NOT:</div><ul><li>DO NOT take an elevator during a fire alarm (opens onto fire floor or traps on power loss).</li>
-<li>DO NOT keep climbing down through thick black smoke in a stairwell — retreat to a clear floor or roof.</li></ul></div><div class="fill-grid"><div class="fill-hdr">WRITE IN BEFORE POSTING (OR PRE-FILL ABOVE):</div><div class="fill-item"><span class="fill-lbl">Building Address, Floor &amp; Unit #:</span><span class="fill-val" data-prefill-key="address"></span></div><div class="fill-item"><span class="fill-lbl">Primary &amp; Secondary Stairwell Locations:</span><span class="fill-val"></span></div></div><footer class="card-ftr"><span>Sources &amp; deeper manuals: FEMA Food &amp; Water in an Emergency · Urban shelter &amp; evacuation: FEMA Food &amp; Water in an Emergency</span><span>Emergency Reference Card · Verify local numbers yearly</span></footer></section><section class="prep-card card-hidden" id="card-generator-battery-safety" data-card-id="generator-battery-safety" data-mod="power"><header class="card-hdr"><div class="hdr-left"><span class="code-badge">O1</span><h2>Generator Safety, Sub-Zero LiFePO4 Rules &amp; Stormlamp Access</h2></div><div class="hdr-right"><span class="place-badge">POST AT: Taped to Generator / LiFePO4 / Server</span></div></header><p class="use-when"><strong>USE WHEN:</strong> Starting backup power, charging solar/LiFePO4 batteries in cold weather, or waking Stormlamp server.</p><div class="first-box"><span class="first-tag">FIRST:</span> PLACE FUEL GENERATORS &gt;=20 FT OUTDOORS &amp; verify LiFePO4 battery temp is ABOVE 0°C (32°F) before charging.</div><ol class="step-list"><li><strong>GENERATOR RULES:</strong> Run &gt;=20 ft (6 m) outdoors away from windows; use heavy-duty outdoor extension cords OR an installed transfer switch/interlock. Let engine cool &gt;=5 min before refueling.</li>
+<li>Do not continue into thick smoke. Follow your building’s fire emergency plan and the instructions of responding firefighters.</li></ul></div><div class="fill-grid"><div class="fill-hdr">WRITE IN BEFORE POSTING (OR PRE-FILL ABOVE):</div><div class="fill-item"><span class="fill-lbl">Building Address, Floor &amp; Unit #:</span><span class="fill-val" data-prefill-key="address"></span></div><div class="fill-item"><span class="fill-lbl">Primary &amp; Secondary Stairwell Locations:</span><span class="fill-val"></span></div></div><footer class="card-ftr"><span>Sources &amp; deeper manuals: FDNY Apartment Building Emergency Preparedness Guide, sections 5C and 6A</span><span>Emergency Reference Card · Verify local numbers yearly</span></footer></section><section class="prep-card card-hidden" id="card-generator-battery-safety" data-card-id="generator-battery-safety" data-mod="power"><header class="card-hdr"><div class="hdr-left"><span class="code-badge">O1</span><h2>Generator Safety, Sub-Zero LiFePO4 Rules &amp; Stormlamp Access</h2></div><div class="hdr-right"><span class="place-badge">POST AT: Taped to Generator / LiFePO4 / Server</span></div></header><p class="use-when"><strong>USE WHEN:</strong> Starting backup power, charging solar/LiFePO4 batteries in cold weather, or waking Stormlamp server.</p><div class="first-box"><span class="first-tag">FIRST:</span> PLACE FUEL GENERATORS &gt;=20 FT OUTDOORS &amp; verify LiFePO4 battery temp is ABOVE 0°C (32°F) before charging.</div><ol class="step-list"><li><strong>GENERATOR RULES:</strong> Run &gt;=20 ft (6 m) outdoors away from windows; use heavy-duty outdoor extension cords OR an installed transfer switch/interlock. Let engine cool &gt;=5 min before refueling.</li>
 <li><strong>SUB</strong>-ZERO LiFePO4 RULE: Discharging works below freezing, but NEVER bulk-charge bare LiFePO4 cells (wall AC, generator, or solar) below 0°C / 32°F (causes metallic lithium plating &amp; internal short fire) — warm battery above 5°C / 41°F first.</li>
 <li><strong>SOLAR INPUT</strong> `Voc` LIMIT: Never wire solar panels in series above your inverter/power-station max open-circuit voltage (`Voc` rises ~15% in freezing morning sun!).</li>
 <li><strong>OPEN STORMLAMP ON ANY PHONE/LAPTOP:</strong> Connect to local Wi-Fi -&gt; open plain HTTP `:8081` (`/emergency`, `/maps`, `/kiwix/`; AI chat is linked from there). Suspend server when done to save battery.</li></ol><div class="dont-box"><div class="dont-hdr">&#10005; DO NOT:</div><ul><li>DO NOT plug a generator into a wall outlet (&#x27;suicide cord&#x27; backfeeds lethal high voltage to utility crews).</li>
@@ -823,6 +823,23 @@
   const printSelectedBtn = document.getElementById('print-selected');
   if (printSelectedBtn) printSelectedBtn.addEventListener('click', () => window.print());
 
+  const infantModule = modBoxes.find(box => box.value === 'infant');
+  const infantCards = cardBoxes.filter(box => box.dataset.mod === 'infant');
+  let infantHousehold = false;
+  function plansIncludeInfant() {
+    try {
+      const supplies = JSON.parse(localStorage.getItem('stormlamp_prep_v2'));
+      const situation = JSON.parse(localStorage.getItem('stormlamp-situation'));
+      return supplies?.infants > 0 || situation?.household?.includes('baby');
+    } catch (_) { return false; }
+  }
+  document.getElementById('include-infant').addEventListener('click', () => {
+    infantCards.forEach(box => box.checked = true);
+    if (infantModule) infantModule.checked = true;
+    syncCardsFromUI();
+    saveState();
+  });
+
   function syncCardsFromUI() {
     let visible = 0;
     for (const cb of cardBoxes) {
@@ -835,6 +852,12 @@
         el.classList.add('card-hidden');
       }
     }
+    const selected = new Set(cardBoxes.filter(cb => cb.checked).map(cb => cb.value));
+    for (const entry of document.querySelectorAll('[data-index-card]')) {
+      entry.hidden = !selected.has(entry.dataset.indexCard);
+    }
+    document.getElementById('infant-reminder').hidden =
+      !(infantHousehold || plansIncludeInfant()) || infantCards.every(cb => cb.checked);
     if (countEl) countEl.textContent = String(visible);
     if (printSelectedBtn) {
       printSelectedBtn.textContent = visible === 1
@@ -879,7 +902,7 @@
   }
 
   function saveState() {
-    const saved = { mods: {}, cards: {}, layout: 'full', prefill: {} };
+    const saved = { infantHousehold, mods: {}, cards: {}, layout: 'full', prefill: {} };
     for (const mb of modBoxes) saved.mods[mb.value] = mb.checked;
     for (const cb of cardBoxes) saved.cards[cb.value] = cb.checked;
     for (const rb of layoutRadios) if (rb.checked) saved.layout = rb.value;
@@ -897,6 +920,7 @@
     if (!saved || typeof saved !== 'object') return;
     // A link that names a preset or print size wins over what was saved.
     if (!urlParams.has('preset')) {
+      infantHousehold = saved.infantHousehold === true;
       const mods = saved.mods && typeof saved.mods === 'object' ? saved.mods : {};
       const cards = saved.cards && typeof saved.cards === 'object' ? saved.cards : {};
       for (const mb of modBoxes) {
@@ -935,6 +959,7 @@
 
   for (const mb of modBoxes) {
     mb.addEventListener('change', function() {
+      if (mb === infantModule && mb.checked) infantHousehold = true;
       for (const cb of cardBoxes) {
         if (cb.dataset.mod === mb.value) cb.checked = mb.checked;
       }
@@ -945,6 +970,7 @@
 
   for (const cb of cardBoxes) {
     cb.addEventListener('change', function() {
+      if (cb.dataset.mod === 'infant' && cb.checked) infantHousehold = true;
       syncCardsFromUI();
       saveState();
     });
@@ -955,6 +981,7 @@
   for (const btn of document.querySelectorAll('.preset-btn')) {
     btn.addEventListener('click', function() {
       const mods = new Set(PRESETS[btn.dataset.preset] || []);
+      if (['family', 'expecting'].includes(btn.dataset.preset)) infantHousehold = true;
       const everything = modBoxes.every(mb => mods.has(mb.value));
       for (const mb of modBoxes) {
         if (!mods.has(mb.value) || (mb.checked && !everything)) continue;
@@ -972,6 +999,7 @@
   for (const btn of document.querySelectorAll('.preset-reset')) {
     btn.addEventListener('click', function() {
       const mods = new Set(PRESETS[btn.dataset.preset] || []);
+      infantHousehold = false;
       for (const mb of modBoxes) mb.checked = mods.has(mb.value);
       for (const cb of cardBoxes) cb.checked = mods.has(cb.dataset.mod);
       syncCardsFromUI();

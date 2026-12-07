@@ -677,7 +677,7 @@ def test_every_public_page_footer_links_the_offline_download(tmp_path: Path) -> 
     link = '<a href="/stormlamp/stormlamp-offline.zip"'
     for rel, page in pages.items():
         footers = re.findall(r"<footer\b.*?</footer>", page, flags=re.S)
-        hits = [f for f in footers if link in f and "Download offline copy (.zip)</a>" in f]
+        hits = [f for f in footers if link in f and "Download offline tools (.zip)</a>" in f]
         assert len(hits) == 1, f"{rel}: expected one footer download link, found {len(hits)}"
     # On the cards page the footer is screen-only so it never prints with the cards.
     assert '<footer class="screen-only"' in pages["binder/index.html"]
@@ -756,6 +756,10 @@ def test_plan_pages_keep_answers_in_the_browser_under_a_strict_csp(tmp_path: Pat
     assert 'id="our-triggers"' in leave and 'data-trigger="experts"' in leave
     assert "We&#x27;ve talked these over and agreed on them" in leave
     assert 'data-print' in leave and "Not decided" in leave
+    assert "first_agreed" not in leave and "second_agreed" not in leave
+    assert "We’ll leave when…" in leave
+    assert "At least 1 gallon per person per day." in pages["stay/index.html"]
+    assert "Includes blank planning forms" in leave
 
 
 def test_household_sections_show_only_for_matching_situations(tmp_path: Path) -> None:
@@ -847,9 +851,9 @@ def test_gear_page_puts_prep_gear_first_and_folds_the_rest(tmp_path: Path) -> No
     # Order follows the page's own advice: prep gear, then computers, AI last.
     order = [
         'id="durable-prep"',
-        'class="go-bag-box"',
         'id="first-100"',
         'id="weeks-to-months"',
+        'class="go-bag-box"',
         'id="prep-core"',
         'id="prep-conflict"',
         'id="prep-pandemic"',
@@ -880,38 +884,36 @@ def test_gear_page_puts_prep_gear_first_and_folds_the_rest(tmp_path: Path) -> No
     assert 'n.tagName === "DETAILS"' in gear and '"beforeprint"' in gear
 
 
-def test_gear_page_groups_prep_gear_as_core_then_add_ons_by_scenario(tmp_path: Path) -> None:
+def test_gear_page_puts_survival_needs_before_communications_and_first_aid(tmp_path: Path) -> None:
     pages = _build_site_pages(tmp_path)
     flat = " ".join(pages["gear/index.html"].split())
     prep = flat[flat.index('<section id="durable-prep">') : flat.index('<section id="library-host">')]
     groups = re.findall(r'<div class="gear-group" id="([^"]+)"> <h3>(.*?)</h3>', prep)
     assert groups == [
-        ("prep-core", "Core: needed in every kind of emergency"),
+        ("prep-core", "Water storage and treatment"),
         ("prep-conflict", "Add for conflict or evacuation"),
         ("prep-pandemic", "Add for a severe pandemic"),
         ("power-ups", "Add for a long outage or a cyber attack"),
         ("prep-quake", "Add for earthquakes, fires and storms"),
         ("prep-fuel", "Add if you burn fuel"),
+        ("prep-comms", "Light, phone charging, and radio"),
+        ("prep-first-aid", "Everyday emergencies"),
     ]
     # Only the core is a numbered buying order; add-ons are picked by scenario.
     core = prep[prep.index('id="prep-core"') : prep.index('id="prep-conflict"')]
     numbered = re.findall(r'<h4 class="gear-title"><span class="gear-no">(\d)\.</span> ([^<]+)</h4>', core)
-    assert [n for n, _ in numbered] == ["1", "2", "3", "4", "5", "6"]
+    assert [n for n, _ in numbered] == ["1", "2"]
     # Titles say what the thing is; certifications stay under "What to look for".
     assert [title for _, title in numbered] == [
         "Water Storage Containers",
         "Water Filter &amp; Bleach",
-        "Power Banks for Phones",
-        "Headlamps",
-        "Battery AM/FM Radio (weather alerts optional)",
-        "Wound Care &amp; Bleeding Control",
     ]
     titles = " ".join(re.findall(r'<h4 class="gear-title">(.*?)</h4>', prep))
     for word in ("UL-", "NIOSH", "LiFePO4", "Regulated", "Add-On", "Meshtastic", "Corsi"):
         assert word not in titles, word
     pandemic = prep[prep.index('id="prep-pandemic"') : prep.index('id="power-ups"')]
     assert "wildfire" not in re.sub(r'<div class="gear-body">.*?</details>', "", pandemic)
-    assert numbered[4][1] == "Battery AM/FM Radio (weather alerts optional)"
+    assert prep.index('id="item-radio"') < prep.index('id="item-wound_care"')
     assert 'class="gear-no"' not in prep[prep.index('id="prep-conflict"') :]
     # CO and smoke alarms are an add-on for people who burn fuel, not a top pick.
     fuel = prep[prep.index('id="prep-fuel"') :]
@@ -926,15 +928,15 @@ def test_gear_page_groups_prep_gear_as_core_then_add_ons_by_scenario(tmp_path: P
     assert "Cold-Weather Sleeping Gear &amp; Thermos</h4>" in conflict
     assert "wrench" not in conflict.lower() and "shutoff" not in conflict.lower()
     assert "shutoff wrench" not in pages["prep/index.html"].lower()
-    # The go bag leads, and it points at the checklist and the card rather than at gear.
-    go_bag = prep[prep.index('class="go-bag-box"') : prep.index('id="first-100"')]
+    # The go bag points at the checklist and the card.
+    go_bag = prep[prep.index('class="go-bag-box"') : prep.index('id="prep-core"')]
     assert 'href="/stormlamp/prep/#sec-evac">go bag list</a>' in go_bag
     assert 'href="/stormlamp/binder/#card-evacuation-grab-and-go">5-minute evacuation card</a>' in go_bag
     assert 'id="sec-evac"' in pages["prep/index.html"]
     assert "hashTarget.scrollIntoView()" in pages["prep/index.html"]
-    # Rough prices live only in the first-$100 box; no item row carries one.
+    # The starting checklist covers household needs before communications gear.
     box = prep[prep.index('id="first-100"') : prep.index('id="weeks-to-months"')]
-    assert "Starting out: your first $100" in box and "Rough US prices" in box
+    assert "Regular medicines and backup power for medical devices" in box
     assert not re.search(r"\$\d", prep[prep.index('id="prep-core"') :])
     # The next step for a household that already has a few weeks links to the stay plan and
     # to catalog items that exist on the page.

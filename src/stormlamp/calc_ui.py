@@ -29,17 +29,6 @@ _CSS = (
     --slate-bg: #f6f5f2;
     --card-bg: #ffffff;
   }
-  .safety-banner {
-    background: var(--card);
-    border: 1px solid #fecaca;
-    border-left: 3px solid var(--brand);
-    border-radius: var(--radius);
-    padding: 0.7rem 0.95rem;
-    margin-bottom: 0.85rem;
-    font-size: 0.86rem;
-    color: var(--ink);
-  }
-  .safety-banner strong { color: var(--brand); }
   .jump-bar {
     position: sticky;
     top: 0.5rem;
@@ -506,7 +495,7 @@ _CSS = (
       border: 1.5px solid #000000;
       box-shadow: none;
     }
-    .safety-banner, .callout-danger {
+    .callout-danger {
       border: 1.5px solid #000000;
       background: #ffffff;
     }
@@ -2641,13 +2630,6 @@ def render_calculators_page(
     </div>
   </noscript>
 
-  <div class="safety-banner" role="alert">
-    <strong>LIFE-SAFETY VERIFICATION REQUIRED:</strong>
-    These tools handle arithmetic only, not diagnosis. Always verify drug names,
-    contraindications, and bottle labels on the original manual page before giving
-    medication or canning low-acid food.
-  </div>
-
   <nav class="jump-bar" aria-label="Calculator jump links">
     <a class="jump-link" href="#water">1. Water Bleach</a>
     <a class="jump-link" href="#ors">2. WHO ORS</a>
@@ -2762,7 +2744,7 @@ def render_calculators_page(
       <span class="calc-tag">Pediatric / Adult Arithmetic</span>
     </div>
     <div class="callout-danger">
-      <strong>ARITHMETIC HELPER ONLY:</strong>
+      <strong>Check the prescribed dose and the concentration on the bottle.</strong>
       This tool does not know any medicine's dose. You supply the <code>mg/kg</code>
       (milligrams per kilogram of body weight) dose and its maximum limits, from the
       medicine's package insert, a pharmacist, clinician or poison control, or a manual
@@ -2852,6 +2834,7 @@ def render_calculators_page(
       <h2>4. USDA Pressure Canning &amp; High-Altitude Boil</h2>
       <span class="calc-tag">Food &amp; Water Safety</span>
     </div>
+    <p>Use a tested recipe for your food and jar size.</p>
     <div class="form-grid">
       <div class="field">
         <label for="can-elev">Elevation (required; enter 0 for sea level)</label>

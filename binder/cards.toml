@@ -8,19 +8,14 @@ schema_version = 2
 # ==============================================================================
 
 [[modules]]
-id = "core"
-label = "Core Life-Saving (CPR, Choking, Bleeding, Burns, Poison)"
-default_on = true
-
-[[modules]]
-id = "home"
-label = "Home Fire, Gas/CO & Downed Wires"
-default_on = true
-
-[[modules]]
 id = "grid"
 label = "Grid-Down Water & Dehydration (ORS)"
 default_on = true
+
+[[modules]]
+id = "climate"
+label = "Extreme Heat, Cold & Air/Fallout Shelter"
+default_on = false
 
 [[modules]]
 id = "evac"
@@ -28,8 +23,23 @@ label = "Leaving Fast (Go Bag & Reunion Plan)"
 default_on = true
 
 [[modules]]
-id = "infant"
-label = "Infant Under 1 Year"
+id = "housing"
+label = "High-Rise Apartment (Floor 4+)"
+default_on = false
+
+[[modules]]
+id = "home"
+label = "Home Fire, Gas/CO & Downed Wires"
+default_on = true
+
+[[modules]]
+id = "power"
+label = "Generator, LiFePO4 Battery & Blackout Radio"
+default_on = false
+
+[[modules]]
+id = "pets"
+label = "Dogs & Cats"
 default_on = false
 
 [[modules]]
@@ -38,29 +48,19 @@ label = "Pregnancy, Emergency Birth & Newborn"
 default_on = false
 
 [[modules]]
+id = "infant"
+label = "Infant Under 1 Year"
+default_on = false
+
+[[modules]]
 id = "medical"
 label = "Household Medical Kits (EpiPen, Naloxone, Stroke/Seizure/Glucose)"
 default_on = false
 
 [[modules]]
-id = "housing"
-label = "High-Rise Apartment (Floor 4+)"
-default_on = false
-
-[[modules]]
-id = "power"
-label = "Generator, LiFePO4 Battery & Blackout Radio"
-default_on = false
-
-[[modules]]
-id = "climate"
-label = "Extreme Heat, Cold & Air/Fallout Shelter"
-default_on = false
-
-[[modules]]
-id = "pets"
-label = "Dogs & Cats"
-default_on = false
+id = "core"
+label = "Everyday emergencies (CPR, choking, bleeding, burns, poison)"
+default_on = true
 
 # ------------------------------------------------------------------------------
 # DEFAULT SET (10 cards): household sheet, safe water, fire & CO, downed lines,
@@ -594,11 +594,11 @@ steps = [
 ]
 never_do = [
     "DO NOT take an elevator during a fire alarm (opens onto fire floor or traps on power loss).",
-    "DO NOT keep climbing down through thick black smoke in a stairwell — retreat to a clear floor or roof.",
+    "Do not continue into thick smoke. Follow your building’s fire emergency plan and the instructions of responding firefighters.",
 ]
 fill_in_fields = ["Building Address, Floor & Unit #", "Primary & Secondary Stairwell Locations"]
-sources = ["fema-food-water-emergency"]
-deeper_refs = ["Urban shelter & evacuation: [fema-food-water-emergency]"]
+sources = ["fdny-apartment-guide"]
+deeper_refs = []
 
 # ------------------------------------------------------------------------------
 # OPT-IN MODULE: GENERATOR, LIFEPO4 & BLACKOUT RADIO (2 cards)

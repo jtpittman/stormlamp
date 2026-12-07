@@ -3,10 +3,40 @@
   var KEY = 'stormlamp-plan-' + page, SIT = 'stormlamp-situation';
   var LABELS = __LABELS__;
   function load(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } }
-  function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} }
-  var state = load(KEY) || {};
-  state.checks = state.checks || {}; state.fields = state.fields || {};
-  state.triggers = state.triggers || []; state.custom = state.custom || [];
+  // Old plans stored one JSON object. New edits override individual entries so
+  // two tabs updating different fields never replace each other's answers.
+  var prefix = KEY + '/';
+  function readPlan() {
+    var old = load(KEY) || {};
+    var result = {checks: old.checks || {}, fields: old.fields || {},
+      triggers: old.triggers || [], custom: old.custom || []};
+    try {
+      for (var i = 0; i < localStorage.length; i++) {
+        var key = localStorage.key(i);
+        if (!key || !key.startsWith(prefix)) continue;
+        var path = key.slice(prefix.length).split('/');
+        var value = load(key);
+        if (path[0] === 'checks' || path[0] === 'fields') result[path[0]][path[1]] = value;
+        else if (path[0] === 'triggers' || path[0] === 'custom') result[path[0]] = value;
+      }
+    } catch (e) {}
+    return result;
+  }
+  var state = readPlan();
+  function write(key, value) {
+    try { localStorage.setItem(prefix + key, JSON.stringify(value)); } catch (e) {}
+  }
+  function clearAgreement() {
+    state.checks.triggers_agreed = false;
+    write('checks/triggers_agreed', false);
+    var checkbox = document.querySelector('[data-k="triggers_agreed"]');
+    if (checkbox) checkbox.checked = false;
+  }
+  function saveTriggers(group) {
+    write(group, state[group]);
+    clearAgreement();
+    renderTriggers();
+  }
   var sit = load(SIT);
   var showAll = false;
 
@@ -24,7 +54,10 @@
     var p = picked();
     document.querySelectorAll('[data-show]').forEach(function (el) {
       var ok = showAll || p.indexOf(el.getAttribute('data-show')) !== -1;
-      el.classList.toggle('hidden-by-sit', !ok);
+      var saved = Array.from(el.querySelectorAll('[data-f], [data-k]')).some(function (input) {
+        return input.dataset.f ? !!(state.fields[input.dataset.f] || '').trim() : state.checks[input.dataset.k];
+      });
+      el.classList.toggle('hidden-by-sit', !ok && !saved);
     });
     var bar = document.getElementById('sitbar');
     var chips = document.getElementById('sit-chips');
@@ -55,12 +88,7 @@
         if (!n) text = 'No triggers yet';
         else if (!state.checks.triggers_agreed) text = 'Not agreed yet';
         else { text = 'Agreed'; done = true; }
-      } else if (id === 'where') {
-        var a = (state.fields.first_who || '').trim(), b = (state.fields.second_who || '').trim();
-        if (!a) text = 'No first choice';
-        else if (!b) text = 'No backup';
-        else { text = 'Both chosen'; done = true; }
-      } else {
+      } else if (id !== 'where') {
         var boxes = Array.prototype.filter.call(sec.querySelectorAll('input[data-count]'), visible);
         var on = boxes.filter(function (b) { return b.checked; }).length;
         if (!boxes.length) { text = ''; }
@@ -75,7 +103,13 @@
     root.querySelectorAll('input[type=checkbox][data-k]').forEach(function (cb) {
       var k = cb.getAttribute('data-k');
       cb.checked = !!state.checks[k];
-      cb.addEventListener('change', function () { state.checks[k] = cb.checked; save(); progress(); });
+      if (cb.dataset.bound) return;
+      cb.dataset.bound = '1';
+      cb.addEventListener('change', function () {
+        state.checks[k] = cb.checked;
+        write('checks/' + k, cb.checked);
+        progress();
+      });
     });
     root.querySelectorAll('input[data-f]').forEach(function (inp) {
       var k = inp.getAttribute('data-f');
@@ -85,7 +119,15 @@
         if (pv) { var v = inp.value.trim(); pv.textContent = v || 'Not decided'; pv.classList.toggle('unset', !v); }
       };
       sync();
-      inp.addEventListener('input', function () { state.fields[k] = inp.value; save(); sync(); progress(); });
+      if (inp.dataset.bound) return;
+      inp.dataset.bound = '1';
+      inp.addEventListener('input', function () {
+        state.fields[k] = inp.value;
+        write('fields/' + k, inp.value);
+        if (inp.closest('#our-triggers')) clearAgreement();
+        sync();
+        progress();
+      });
     });
   }
 
@@ -103,7 +145,7 @@
       var row = document.createElement('div'); row.className = 'trow';
       var t = document.createElement('span'); t.textContent = n + '. ' + src.getAttribute('data-title');
       var rm = document.createElement('button'); rm.type = 'button'; rm.className = 'linkbtn screen-only'; rm.textContent = 'Remove';
-      rm.addEventListener('click', function () { state.triggers = state.triggers.filter(function (x) { return x !== id; }); save(); renderTriggers(); });
+      rm.addEventListener('click', function () { state.triggers = state.triggers.filter(function (x) { return x !== id; }); saveTriggers('triggers'); });
       row.appendChild(t); row.appendChild(rm); li.appendChild(row);
       var tmpl = document.getElementById('field-' + id);
       if (tmpl) { var f = tmpl.content.cloneNode(true); li.appendChild(f); }
@@ -115,13 +157,17 @@
       var row = document.createElement('div'); row.className = 'trow';
       var t = document.createElement('span'); t.textContent = n + '. ' + text;
       var rm = document.createElement('button'); rm.type = 'button'; rm.className = 'linkbtn screen-only'; rm.textContent = 'Remove';
-      rm.addEventListener('click', function () { state.custom.splice(i, 1); save(); renderTriggers(); });
+      rm.addEventListener('click', function () { state.custom.splice(i, 1); saveTriggers('custom'); });
       row.appendChild(t); row.appendChild(rm); li.appendChild(row); list.appendChild(li);
     });
     if (!n) {
-      var li0 = document.createElement('li'); li0.className = 'empty';
+      var li0 = document.createElement('li'); li0.className = 'empty screen-only';
       li0.textContent = 'No triggers yet. Add them from the list below, or write your own.';
       list.appendChild(li0);
+      var paper = document.createElement('li');
+      paper.className = 'print-only write-trigger';
+      paper.textContent = 'We’ll leave when…';
+      list.appendChild(paper);
     }
     bindInputs(list);
     document.querySelectorAll('[data-trigger]').forEach(function (el) {
@@ -139,14 +185,14 @@
       var id = b.closest('[data-trigger]').getAttribute('data-trigger');
       var i = state.triggers.indexOf(id);
       if (i === -1) state.triggers.push(id); else state.triggers.splice(i, 1);
-      save(); renderTriggers();
+      saveTriggers('triggers');
     });
   });
   var own = document.getElementById('own-trigger'), ownBtn = document.getElementById('own-trigger-add');
   if (own && ownBtn) {
     var addOwn = function () {
       var v = own.value.trim(); if (!v) return;
-      state.custom.push(v); own.value = ''; save(); renderTriggers();
+      state.custom.push(v); own.value = ''; saveTriggers('custom');
     };
     ownBtn.addEventListener('click', addOwn);
     own.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); addOwn(); } });
@@ -162,6 +208,17 @@
   var pd = document.getElementById('print-date');
   if (pd) pd.textContent = new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
 
+  window.addEventListener('storage', function (event) {
+    if (!event.key || event.key === SIT) sit = load(SIT);
+    if (!event.key || event.key === KEY || event.key.startsWith(prefix)) {
+      state = readPlan();
+      bindInputs(document);
+      if (!event.key || event.key === KEY || event.key === prefix + 'triggers' || event.key === prefix + 'custom') {
+        renderTriggers();
+      }
+    }
+    applySituation();
+  });
   bindInputs(document);
   renderTriggers();
   applySituation();
