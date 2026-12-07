@@ -203,6 +203,8 @@ _SOURCE_LABELS: dict[str, str] = {
     "fdny-apartment-guide": "FDNY Apartment Building Emergency Preparedness Guide, sections 5C and 6A",
     "msf-eonc": "MSF Essential Obstetric & Newborn Care",
     "msf-essential-drugs": "MSF Essential Drugs",
+    "ready-gov-evacuation": "Ready.gov: Evacuation",
+    "unicef-ukraine-safety-backpacks": "UNICEF Ukraine: safety backpacks",
     "who-impac-pregnancy": "WHO Managing Complications in Pregnancy",
     "who-pocket-pediatrics": "WHO Pocket Book of Hospital Care for Children",
 }

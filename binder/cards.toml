@@ -196,12 +196,12 @@ placement = "Inside Front Closet / Go-Bag"
 title = "Leaving Fast: Go Bag Checklist & Reunion Plan"
 use_when = "An evacuation order, a fire or flood heading your way, or one of your household's triggers to leave is met."
 first_action = "LEAVE EARLY: when a trigger is met or an order comes, go. Never delay to gather belongings."
-summary = "Documents on your body, a week of medicines, cash, a backpack, warm layers, and where you'll meet."
+summary = "Documents on your body, a month of medicines, cash, a backpack, warm layers, and where you'll meet."
 steps = [
     "DOCUMENTS ON YOUR BODY: IDs, passports, and property papers in a waterproof pouch you wear, not in the bag.",
-    "MEDICINES FOR AT LEAST A WEEK: with names and doses written down, plus spare glasses.",
+    "A MONTH OF MEDICINES: with names and doses written down, plus spare glasses.",
     "CASH IN SMALL BILLS: split between adults. Card readers and ATMs may be down.",
-    "BACKPACK & CLOSED-TOE SHOES: wheeled suitcases break and get left behind on crowded platforms.",
+    "BACKPACK & CLOSED-TOE SHOES: large suitcases get left behind on crowded platforms.",
     "WARM LAYER, RAIN JACKET & SPARE SOCKS: pack for weeks away, not days.",
     "KIDS & PETS: a card in each child's pocket with names and phone numbers; leash or crate pets with vet records.",
     "PAPER MAP & FUEL: your routes out marked on a paper map; keep the tank at least half full.",
@@ -216,8 +216,8 @@ fill_in_fields = [
     "Where We'll Meet if We Can't Reach Each Other",
     "Out-of-Area Contact",
 ]
-sources = ["fema-food-water-emergency"]
-deeper_refs = ["Evacuation & shelter basics: [fema-food-water-emergency]"]
+sources = ["ready-gov-evacuation", "unicef-ukraine-safety-backpacks"]
+deeper_refs = ["Evidence for each line: Stormlamp leave plan"]
 
 [[cards]]
 id = "cpr-aed"

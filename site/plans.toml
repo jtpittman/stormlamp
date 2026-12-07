@@ -17,9 +17,9 @@
 [stay]
 title = "Our stay plan"
 heading = "Staying home"
-lead = "What got people through long breakdowns at home was ordinary: stored food and water, a way to cook and recharge, and someone checking on them. Fill out your plan below, then print it."
+lead = "Plan for weeks or months at home without power, tap water, or open stores. You'll need stored food and water, a way to cook and recharge, and someone checking on you. Fill out your plan below, then print it."
 note_title = "You don't need a packed kit to stay home."
-note = "Know where things are and check that they work. After Hurricanes Sandy and Ian, two large US surveys found no clear benefit from having a ready-made kit. Get three things ready ahead of time: medicines, a safe way to heat or cook, and power for any medical device."
+note = "Know where things are and check that they work. After Hurricanes Sandy and Ian, two US surveys looked for a benefit from having a kit and didn't find one. Get three things ready ahead of time: medicines, a safe way to heat or cook, and power for any medical device."
 note_sources = [
   { label = "Superstorm Sandy preparedness survey (n=1,114)", url = "https://pubmed.ncbi.nlm.nih.gov/31452492/" },
   { label = "Hurricane Ian emergency supply kit study (n=1,342)", url = "https://pmc.ncbi.nlm.nih.gov/articles/PMC12360477/" },
@@ -59,7 +59,7 @@ id = "medicine"
 kind = "check"
 title = "Our regular medicine"
 target = "Keep extra refills on hand, and write down each medicine and dose."
-why = "Refills can be hard to get when pharmacies close. When Shanghai locked down, older patients with a chronic illness mostly had only a couple of weeks' supply, and 1 in 6 stopped taking theirs. After Hurricane Maria, a third of Puerto Rico's 4,645 excess deaths came from interrupted medical care."
+why = "Refills can be hard to get when pharmacies close. When Shanghai locked down, older patients with a chronic illness mostly had only a couple of weeks' supply, and 1 in 6 stopped taking theirs. After Hurricane Maria, a household survey estimated 4,645 excess deaths in Puerto Rico, and a third of the deaths were attributed to delayed or interrupted health care."
 fields = [{ id = "meds_where", label = "Medicines and doses", placeholder = "For example: lisinopril 10 mg daily, kitchen cabinet" }]
 sources = [
   { label = "Shanghai chronic patients survey (medRxiv 2022)", url = "https://doi.org/10.1101/2022.10.03.22280646" },
@@ -71,7 +71,7 @@ id = "cash"
 kind = "check"
 title = "Cash in small bills"
 target = "Keep $1, $5, $10, and $20 bills at home for when card readers fail."
-why = "Cards stop working when the power goes out. During the 2025 blackout in Spain and Portugal, card payments fell by more than half. In Khartoum in 2023, banks closed on the first day of fighting. In Gaza, after the last ATM stopped working, brokers charged 40 to 54% to turn a bank balance into cash."
+why = "When the power goes out, many shops close or can't take cards. During the 2025 blackout, card payments in Spain fell by more than half. In Khartoum in 2023, banks closed on the first day of fighting. In Gaza in 2025, with every ATM out of service, brokers charged about half of a bank balance to turn it into cash."
 sources = [
   { label = "Banco de Espa\u00f1a: 2025 blackout and payments", url = "https://www.bde.es/f/webbe/GAP/Secciones/Publicaciones/InformesBoletinesRevistas/RevistaEstabilidadFinanciera/25/3_FSR49_Apagon.pdf" },
   { label = "Ahram Online: Sudan cash crisis (2023)", url = "https://english.ahram.org.eg/NewsContent/26/1259/498617/War-in-Sudan/War-in-Sudan/Sudanese-struggle-to-survive-as-cash-sources-dry-u.aspx" },
@@ -83,7 +83,7 @@ id = "light-radio"
 kind = "check"
 title = "Charged power banks, a flashlight, and a battery-powered radio"
 target = "Keep headlamps or flashlights, spare batteries, charged power banks, and an AM/FM or weather radio."
-why = "Over almost two years of grid attacks in Ukraine, 41% of people bought something to charge their devices, such as power banks or solar panels. In Sendai after the 2011 tsunami, 84% of residents got their news by radio. Almost everyone who owned a flashlight, a radio, or a camping stove said it helped."
+why = "By October 2023, a year after Russia began attacking Ukraine's power grid, 41% of Ukrainians surveyed had bought something to charge their devices, such as power banks or solar panels. In Sendai, during the blackout after the 2011 tsunami, 84% of residents got their news by radio. Almost everyone who owned a flashlight, a radio, or a camping stove said it helped."
 fields = [{ id = "gear_where", label = "Flashlights, shutoffs, and radio", placeholder = "For example: hall drawer; gas wrench by meter; 88.5 FM" }]
 sources = [
   { label = "Suspilne / Info Sapiens survey on Ukrainian winter prep (2023)", url = "https://suspilne.media/598469-suspilne-doslidilo-ak-ukrainci-gotuutsa-do-zimi-so-vidomo/" },
@@ -103,7 +103,7 @@ id = "offline-copies"
 kind = "check"
 title = "Offline copies of passwords, two-factor backup codes, and documents"
 target = "Print two-factor backup codes and ID copies, or save them on a USB drive."
-why = "Keep them on paper or a USB drive at home. If cloud services go down, your password manager and scanned documents go with them."
+why = "Keep them on paper or a USB drive at home. Without internet, you can't open documents stored in the cloud, and you can't sign in to a password manager on a new phone or computer."
 sources = []
 
 [[stay.parts]]
@@ -122,7 +122,7 @@ id = "cart"
 group = "Water"
 kind = "check"
 title = "A cart or wagon, and water containers"
-target = "Keep a folding wagon or hand truck and sturdy 2.5 to 7 gallon jugs you can lift."
+target = "Keep a folding wagon or hand truck and sturdy jugs you can lift when full. Water weighs about 8 pounds a gallon."
 why = "During the siege of Sarajevo, one family built a cart to haul 50 gallons (200 liters) a day, and waited 10 to 12 hours to fill its containers."
 sources = [
   { label = "FAMA Collection: Sarajevo siege account", url = "https://famacollection.org/eng/macro-story/ms-02" },
@@ -134,7 +134,7 @@ group = "Water"
 kind = "check"
 title = "Water for washing and flushing"
 target = "Keep buckets with lids, and fill the bathtub as soon as a major outage or storm starts."
-why = "It takes 10 to 100 times as much as drinking water. After Japan's 2024 Noto earthquake, drinking water was delivered early, but the water mains took five months to come back. Keep buckets and a way to catch rain, and fill the bathtub when trouble starts."
+why = "It takes 10 to 100 times as much as drinking water. After Japan's 2024 Noto earthquake, drinking water was delivered early, but running water took as long as five months to come back. Keep buckets and a way to catch rain, and fill the bathtub when trouble starts."
 sources = [
   { label = "AJUMP report on the 2024 Noto earthquake", url = "https://contents.wota.co.jp/hubfs/report/ajump-summary-report-en.pdf" },
 ]
@@ -146,7 +146,7 @@ kind = "check"
 show_if = "apartment"
 title = "Carryable water jugs, bathtub storage, and outdoor trash bags"
 target = "Use 2.5 to 3 gallon jugs you can carry up stairs, fill the bathtub early, and never run camp stoves indoors."
-why = "Upper-floor water pressure and trash pickup can stop in a long outage, and large drums don't go up stairs. Keep jugs you can carry by hand, and stock heavy trash bags for toilet waste until pickup resumes. In Houston during the 2021 freeze, 6 in 10 people treated for carbon monoxide poisoning had brought a charcoal grill inside; use camp stoves and grills outdoors only."
+why = "Upper-floor water pressure and trash pickup can stop in a long outage, and large drums don't go up stairs. Keep jugs you can carry by hand, and stock heavy trash bags for toilet waste until pickup resumes. At one Houston children's hospital system during the 2021 freeze, 6 in 10 patients seen for carbon monoxide had been poisoned by a charcoal grill brought indoors; use camp stoves and grills outdoors only."
 sources = [
   { label = "UN Human Rights Monitoring Mission in Ukraine: attacks on energy (2024)", url = "https://ukraine.ohchr.org/sites/default/files/2024-09/ENG%20Attacks%20on%20Ukraine%E2%80%99s%20Energy%20Infrastructure-%20%20Harm%20to%20the%20Civilian%20Population.pdf" },
   { label = "Houston CO poisonings in the 2021 freeze (PMC)", url = "https://pmc.ncbi.nlm.nih.gov/articles/PMC11258496/" },
@@ -171,11 +171,12 @@ group = "Water"
 kind = "check"
 title = "A way to treat water"
 target = "Boil 1 full minute (3 minutes above 5,000 ft), or add unscented household bleach and wait 30 minutes."
-why = "A filter, or bleach at the right dose. When 12 of Khartoum's 13 water stations were destroyed in Sudan's war, people drank straight from the Nile. Cholera killed more than 1,000."
+why = "Most filters don't remove bacteria or viruses. When 12 of Khartoum's 13 water stations were destroyed in Sudan's war, people drank straight from the Nile. By late May 2025, a doctors' union had counted more than 1,000 cholera deaths in Sudan, most of them in Khartoum State."
 links = [{ text = "Bleach calculator", href = "calc/" }]
 sources = [
   { label = "Atar Network: Khartoum water and cholera (2025)", url = "https://atarnetwork.com/?p=11552" },
   { label = "MSF: cholera spreading in Khartoum (2025)", url = "https://www.doctorswithoutborders.org/latest/sudan-cholera-spreading-widely-khartoum" },
+  { label = "CDC: Making Water Safe in an Emergency", url = "https://www.cdc.gov/water-emergency/about/index.html" },
 ]
 
 [[stay.parts.items]]
@@ -184,7 +185,7 @@ group = "Cooking"
 kind = "check"
 title = "A second way to cook, and fuel for it"
 target = "Keep a camp stove and spare fuel canisters, and use fuel stoves outdoors only."
-why = "In Sri Lanka's 2022 crisis, gas, kerosene, and electric cooking all failed at once, and 78% of households had a harder time getting cooking fuel. In Gaza, 69% of women surveyed were cooking on wood or trash. An electric cooker on a battery works only while the battery stays charged. Keep another way to cook that doesn't need electricity."
+why = "In Sri Lanka's 2022 crisis, gas, kerosene, and electric cooking all failed at once, and 78% of households had a harder time getting cooking fuel. In Gaza in 2024, 69% of people surveyed were cooking on wood or waste. An electric cooker on a battery works only while the battery stays charged. Keep another way to cook that doesn't need electricity."
 sources = [
   { label = "Red Cross household survey, Sri Lanka 2022 (n=2,871)", url = "https://www.rwhite.no/articles/2022-wickremesekera-annex.pdf" },
   { label = "France 24: Sri Lankans return to firewood (2022)", url = "https://www.france24.com/en/live-news/20220706-sri-lankans-return-to-cooking-with-firewood-as-economy-burns" },
@@ -201,7 +202,7 @@ why = "In a survey of 502 households in Puerto Rico after Hurricane Maria, those
 links = [{ text = "What will my battery run?", href = "calc/" }]
 fields = [{ id = "battery_runs", label = "What we'll run on it", placeholder = "For example: fridge, phones, lights, and a fan" }]
 sources = [
-  { label = "Nature (2025): Puerto Rico household survey after Maria (n=502)", url = "https://www.nature.com/articles/s44432-025-00003-z" },
+  { label = "npj Environmental Social Sciences (2026): Puerto Rico household survey after Maria (n=502)", url = "https://www.nature.com/articles/s44432-025-00003-z" },
   { label = "Puerto Rico post-Maria interviews (PMC 2022)", url = "https://pmc.ncbi.nlm.nih.gov/articles/PMC9664670/" },
 ]
 
@@ -211,7 +212,7 @@ group = "Toilets and washing"
 kind = "check"
 title = "A bucket toilet: bags, cat litter or sawdust, and a lid"
 target = "Line a 5-gallon bucket with heavy trash bags, add cat litter or sawdust after each use, and keep a tight lid."
-why = "Plan for this to last months. After the 2011 earthquake in Christchurch, New Zealand, 30,000 homes used chemical toilets or porta-potties on the street for about six months. In Sendai, half the people who stayed home said water for the toilet and bath was hard to get."
+why = "Plan for this to last months. After the February 2011 earthquake in Christchurch, New Zealand, 30,000 homes had to use chemical toilets or porta-potties on the street, and sewer repairs ran until about the end of August. In Sendai after the 2011 earthquake, half the residents surveyed said water for the toilet and bath was hard to get."
 sources = [
   { label = "RNZ: Christchurch chemical toilets (2011)", url = "https://www.rnz.co.nz/news/emergencies_national/83524/relief-in-sight-for-eastern-suburbs-residents" },
   { label = "Sendai city post-quake residents survey (2011)", url = "https://www.city.sendai.jp/kekaku/kurashi/anzen/saigaitaisaku/kanren/documents/houkokusyo3.pdf" },
@@ -237,12 +238,12 @@ group = "Staying cool"
 kind = "check"
 show_if = "hot"
 title = "A cool room, a battery fan, and somewhere cooler to go"
-target = "Use the coolest ground-floor or shaded room, wet skin with a battery fan, and know a cooler place nearby."
-why = "In British Columbia's 2021 heat dome, 98% of the 619 people who died were indoors, and only 7% had air conditioning. In France in 2003, light clothing and cooling down with cool showers, fans, or misting protected people."
+target = "Use the coolest ground-floor or shaded room, keep your skin wet, run a fan only below 90°F (32°C) indoors, and know a cooler place nearby."
+why = "In British Columbia's 2021 heat dome, 98% of the 619 people who died were indoors, and only 7% had air conditioning. In France in 2003, light clothing and cooling down with cool showers, fans, or misting protected people. Above 90\u00b0F (32\u00b0C) indoors, the CDC says a fan can raise your body temperature."
 sources = [
   { label = "BC Coroners Service: 2021 heat dome death review", url = "https://www2.gov.bc.ca/assets/gov/birth-adoption-death-marriage-and-divorce/deaths/coroners-service/death-review-panel/extreme%5Fheat%5Fdeath%5Freview%5Fpanel%5Freport.pdf" },
-  { label = "Sant\u00e9 publique France: 2003 heat wave case-control study", url = "https://www.santepubliquefrance.fr/en/climat/fortes-chaleurs-canicule/reportsummary/study-risk-factors-death-among-older-adults-living-home-during-august-2003-heat-wave-july-2004" },
   { label = "Eur J Public Health (2006): what counted as cooling", url = "https://academic.oup.com/eurpub/article/16/6/583/587693" },
+  { label = "CDC: About Heat and Your Health", url = "https://www.cdc.gov/heat-health/about/index.html" },
 ]
 
 [[stay.parts.items]]
@@ -250,7 +251,7 @@ id = "pantry"
 group = "Food"
 kind = "habit"
 title = "Eat and replace stored food, and build up your supply over time"
-why = "In Sarajevo, the families who depended on aid were the least likely to have a garden, relatives outside the city, or anything left to sell."
+why = "In wartime Sarajevo, the refugees who depended most on food aid were also the least likely to have a garden, and had less to sell and less help from relatives outside the city."
 sources = [
   { label = "Sarajevo nutrition study (PubMed 8846761)", url = "https://pubmed.ncbi.nlm.nih.gov/8846761" },
 ]
@@ -285,7 +286,7 @@ why = "In the 1998 ice storm in Quebec, a quarter to more than half of people ha
 fields = [{ id = "nearby_whose", label = "Whose home", placeholder = "Name and address" }]
 agree = { id = "nearby_agreed", text = "They've said yes" }
 sources = [
-  { label = "Socialstyrelsen (Sweden) review of the 1998 ice storm", url = "https://www.socialstyrelsen.se/contentassets/3b445e4ef19c4b0aa541dc93f51c98b4/2000-3-9_2000009.pdf" },
+  { label = "Socialstyrelsen (Sweden): review of Canada's 1998 ice storm", url = "https://www.socialstyrelsen.se/contentassets/3b445e4ef19c4b0aa541dc93f51c98b4/2000-3-9_2000009.pdf" },
 ]
 
 [[stay.parts.items]]
@@ -367,7 +368,7 @@ heading = "Our children"
 id = "kids-co"
 kind = "info"
 title = "Keep children away from grills, generators, heaters, and candles"
-why = "In Houston during the 2021 freeze, 59 of the 78 people treated for carbon monoxide poisoning were children. In Cape Town, a children's hospital admitted 10% more children on blackout days, many with burns from candles and cooking fires."
+why = "In Houston during the 2021 freeze, one children's hospital system saw 59 children for carbon monoxide exposure in five days. In Cape Town, a children's hospital admitted 10% more children on days with power cuts, among them a child burned by a candle."
 sources = [
   { label = "Houston CO poisonings in the 2021 freeze (PMC)", url = "https://pmc.ncbi.nlm.nih.gov/articles/PMC11258496/" },
   { label = "Cape Town children's hospital on blackout days (PMC 2018)", url = "https://pmc.ncbi.nlm.nih.gov/articles/PMC6167164/" },
@@ -377,18 +378,19 @@ sources = [
 id = "kids-food"
 kind = "check"
 title = "Shelf-stable milk and food your children will eat"
-why = "During Shanghai's 2022 lockdown, parents learned to stock up on shelf-stable milk, because fresh milk spoils and small children need milk every day."
+why = "Refrigerated food is safe for only about four hours after the power goes out. Ready.gov's emergency food list includes shelf-stable milk and comfort foods."
 sources = [
-  { label = "Shanghai resident's stockpiling guide (2022)", url = "https://mp.weixin.qq.com/s/GcEYSIRYZ9-HN8jYkqxs8g" },
+  { label = "Ready.gov: Food", url = "https://www.ready.gov/food" },
 ]
 
 [[stay.household.items]]
 id = "kids-water"
 kind = "check"
 title = "Lids on every water container"
-why = "In Cuba in 2025, mosquito-borne viruses killed 33 people, 21 of them children. Water stored in open containers at home helped the mosquitoes breed."
+why = "In Cuba in 2025, mosquito-borne viruses killed 33 people, 21 of them children. The government blamed, in part, people storing water in tanks. Cover stored water tightly so mosquitoes can't lay eggs in it."
 sources = [
   { label = "CBS News / AFP: mosquito-borne illnesses in Cuba (2025)", url = "https://www.cbsnews.com/news/mosquito-borne-illnesses-cuba-chikungunya-dengue/" },
+  { label = "CDC: Mosquito Control at Home", url = "https://www.cdc.gov/mosquitoes/mosquito-control/mosquito-control-at-home.html" },
 ]
 
 [[stay.household]]
@@ -421,7 +423,7 @@ sources = [
 id = "birth-plan"
 kind = "info"
 title = "A plan for giving birth if you can't reach the hospital"
-why = "In the 2021 Texas freeze, a birth center closed when its power and water failed, and one family had to change its birth plan several times. In France, 63% of babies born unexpectedly outside a hospital were too cold. Keep the car fueled near the due date and your midwife's and hospital's numbers on paper. A 911 dispatcher can talk you through a birth, and skin-to-skin contact keeps a newborn warm."
+why = "In the 2021 Texas freeze, a birth center closed when its power and water failed, and one woman due there gave birth at home instead. In France, 63% of babies born unexpectedly outside a hospital were too cold. Keep the car fueled near the due date and your midwife's and hospital's numbers on paper. A 911 dispatcher can talk you through a birth, and skin-to-skin contact keeps a newborn warm."
 fields = [
   { id = "birth_hospital", label = "Our hospital, and a backup", placeholder = "Names and phone numbers" },
   { id = "birth_call", label = "Who we'll call", placeholder = "Midwife or doctor, and a backup" },
@@ -441,7 +443,7 @@ heading = "Our medicines and medical devices"
 id = "device-power"
 kind = "check"
 title = "Backup power for each medical device, tested for a full day's use"
-why = "In the 2021 Texas freeze, 10% of the deaths came from interrupted dialysis or oxygen, frozen medicine or devices, or equipment that lost power. After Hurricane Ian in 2022, 8 people died when their oxygen machines stopped in the outage. Run any generator outside: in the 2025 Spanish blackout, three members of one family died of carbon monoxide from a basement generator running a respirator."
+why = "In the 2021 Texas freeze, 10% of the deaths were from illnesses the storm made worse, including interrupted dialysis or oxygen, frozen medicine or devices, and equipment that lost power. After Hurricane Ian in 2022, 8 people died when their oxygen machines stopped in the outage. Run any generator outside: in the 2025 Spanish blackout, three members of one family died of carbon monoxide, apparently from a basement generator running a respirator."
 fields = [
   { id = "device_runs", label = "What needs power, and for how long", placeholder = "For example: oxygen concentrator, 24 hours a day" },
 ]
@@ -455,7 +457,7 @@ sources = [
 id = "med-list"
 kind = "check"
 title = "A written list of every medicine, dose, and prescriber"
-why = "After the 2011 earthquake in Japan, many patients lost their medication records. People with diabetes who kept their treatment going mostly did so because they already had medicine at home and a record of it."
+why = "After the 2011 earthquake in Japan, many patients lost their medication records. At one Fukushima clinic, over half the diabetes patients who kept up their treatment had medicine on hand; those who got more from a shelter or pharmacy said their medication record helped."
 sources = [
   { label = "PLOS Currents 2012: survivors with diabetes", url = "https://pmc.ncbi.nlm.nih.gov/articles/PMC3461972/" },
   { label = "Japan Diabetes Society 2012 (Nikkei Medical)", url = "https://medical.nikkeibp.co.jp/leaf/all/gakkai/jds2012/201205/525020.html" },
@@ -502,7 +504,7 @@ sources = [
 id = "frail-supplies"
 kind = "check"
 title = "Extra care supplies: incontinence products, hearing-aid batteries, and anything else they use daily"
-why = "In Sendai in 2011, supplies for elderly care stayed hard to get long after food and water came back."
+why = "After Japan's 2011 earthquake and tsunami, stores in Sendai took about two months to get back to normal, and nursing-care supplies stayed hard to find during that time."
 sources = [
   { label = "University of Tokyo CIDIR: Sendai survey", url = "https://cidir.iii.u-tokyo.ac.jp/report/nl20-05/" },
 ]
@@ -532,11 +534,12 @@ sources = [
 ]
 
 [stay.never]
-title = "Never use a charcoal grill, generator, or outdoor heater indoors. Never run a car in an attached garage."
-why = "In Houston during the 2021 freeze, 6 in 10 people treated for carbon monoxide poisoning had brought a charcoal grill inside. In Maine's 1998 ice storm, only 8% of homes without power had a working carbon monoxide alarm. Get a battery-powered one."
+title = "Never use a charcoal grill, camp stove, generator, or outdoor heater indoors. Never run a car in an attached garage."
+why = "In the 2021 Texas freeze, 19 people died of carbon monoxide poisoning from misused generators, grills, heaters, and vehicles. In one Maine town after the 1998 ice storm, only 3 of 36 homes without power had a working carbon monoxide alarm. Get a battery-powered one for each sleeping area. Run a generator outside, more than 20 feet from windows, doors, and vents."
 sources = [
-  { label = "Houston CO poisonings in the 2021 freeze (PMC)", url = "https://pmc.ncbi.nlm.nih.gov/articles/PMC11258496/" },
+  { label = "Texas DSHS: February 2021 winter storm deaths", url = "https://www.dshs.texas.gov/sites/default/files/news/updates/SMOC_FebWinterStorm_MortalitySurvReport_12-30-21.pdf" },
   { label = "CDC MMWR: Maine 1998 ice storm", url = "https://www.cdc.gov/mmwr/preview/mmwrhtml/00052581.htm" },
+  { label = "CDC: Carbon Monoxide Poisoning Basics", url = "https://www.cdc.gov/carbon-monoxide/about/index.html" },
 ]
 
 [stay.switch]
@@ -547,9 +550,9 @@ text = "Use your leave plan to decide ahead of time when you'll go, for example 
 [leave]
 title = "Our leave plan"
 heading = "Leaving"
-lead = "If you're going to leave, leave early. The people who got out safely had decided ahead of time when they'd go and where, and they left before the crowds. Fill out your plan below, then print it."
+lead = "If you're going to leave, leave early. Decide now what will make you go, where you'll go, and how you'll get there. Fill out your plan below, then print it."
 warn_title = "Wait too long and the roads jam or the way out closes."
-warn = "In Hurricane Rita in 2005, more than 8 in 10 deaths happened during the evacuation, many in cars stuck in traffic. In the first days of the 2022 invasion of Ukraine, the drive from Kyiv to Lviv took 30 hours instead of 7. Mariupol's evacuation trains stopped on day 3, and almost no one got out for the next two weeks."
+warn = "In Hurricane Rita in 2005, more than 8 in 10 deaths happened during the evacuation, many in cars stuck in traffic. In the first days of the 2022 invasion of Ukraine, the drive from Kyiv to Lviv took 30 hours instead of 7. Mariupol's evacuation trains stopped on February 27, three days after the invasion began, and almost no one got out for the next two weeks."
 warn_sources = [
   { label = "CHEST 2006: Hurricane Rita deaths", url = "https://journal.chestnet.org/article/S0012-3692(16)51609-2/fulltext" },
   { label = "PONARS Eurasia: Kyiv to Lviv (2022)", url = "https://www.ponarseurasia.org/the-journey-from-kyiv-to-lviv-ivan-gomza/" },
@@ -558,7 +561,10 @@ warn_sources = [
 
 [leave.when]
 heading = "When we'll leave"
-intro = "Decide now what will make you leave, and agree on these triggers as a household. It's hard to think clearly once things start going wrong."
+intro = "Decide now what will make you leave, and agree on these triggers as a household. After Hurricane Katrina in 2005, 28% of the shelter evacuees who hadn't left ahead of the storm said the main reason was that they didn't think it would be that bad."
+intro_sources = [
+  { label = "AJPH 2006: Katrina evacuees in Houston shelters", url = "https://ajph.aphapublications.org/doi/full/10.2105/AJPH.2005.084475" },
+]
 agree = { id = "triggers_agreed", text = "We've talked these over and agreed on them" }
 
 [[leave.when.triggers]]
@@ -575,16 +581,17 @@ sources = [
 id = "order"
 title = "Officials order our area to evacuate"
 suggest = "Officials order your area to evacuate"
-why = "In Hurricane Katrina, 55% of people who heard clear evacuation instructions left before the storm. Of those who heard no order, 16% did."
+why = "Sign up for your county's emergency alerts now. In the 2018 Camp Fire in Paradise, California, the evacuation calls went only to phones that had been signed up, and fewer than 40% of residents had signed up."
+field = { id = "hear_order", label = "How we'll hear it", placeholder = "For example: county alerts on both phones, and the neighbors knock" }
 sources = [
-  { label = "AJPH 2006: Katrina evacuees in Houston shelters", url = "https://ajph.aphapublications.org/doi/full/10.2105/AJPH.2005.084475" },
+  { label = "NIST: Camp Fire notification and evacuation study (2023)", url = "https://doi.org/10.6028/NIST.TN.2252" },
 ]
 
 [[leave.when.triggers]]
 id = "water-cold"
 title = "Two days without water or sewer, or our home below 50\u00b0F (10\u00b0C)"
 suggest = "Two days without water or sewer, or a home below 50\u00b0F (10\u00b0C)"
-why = "In January 2026, people in Ukraine used these triggers for leaving: more than 48 hours without electricity, water, or sewer, or a home below 50°F (10°C)."
+why = "During Ukraine's blackouts in January 2026, 43% of city residents surveyed said worse conditions would make them move. They named these: more than 48 hours without electricity, water, or sewer, or a home below 50°F (10°C)."
 sources = [
   { label = "Gradus Research: Ukrainians stay home despite blackouts (2026)", url = "https://gradus.app/en/report/ukrainians-stay-home-despite-blackouts/" },
 ]
@@ -593,7 +600,7 @@ sources = [
 id = "repairs"
 title = "Power will be out for more than two weeks"
 suggest = "Power will be out for more than two weeks"
-why = "FEMA's plan for a long outage sends federal help first to areas where power will be back within two weeks, and gets those areas ready to take in people leaving the worse-hit ones. If yours is a worse-hit area, expect help to come later. Don't count on official estimates: after Hurricane Maria, Puerto Rico's governor promised 95% of power back by mid-December 2017, and the island missed it with generation at 64%."
+why = "FEMA's plan for a long outage sends federal help first to areas where power will be back within two weeks, and gets those areas ready to take in people leaving the worse-hit ones. In a worse-hit area, expect help only where many people live or for people who can't leave. Don't count on official estimates: after Hurricane Maria, Puerto Rico's governor promised 95% of power back by mid-December 2017, and the island missed it with generation at 64%."
 sources = [
   { label = "FEMA Power Outage Incident Annex (2017)", url = "https://www.fema.gov/sites/default/files/2020-07/fema_incident-annex_power-outage.pdf" },
   { label = "AP via VOA: Puerto Rico misses power restoration deadline (2017)", url = "https://www.voanews.com/a/anger-grows-as-puerto-rico-misses-power-restoration-deadline/4166394.html" },
@@ -610,7 +617,7 @@ sources = [
 
 [leave.where]
 heading = "Where we'll go"
-intro = "Pick somewhere you could stay for months. Moving repeatedly is hard on everyone and dangerous for older people and people who are sick. Aim to move once."
+intro = "Pick somewhere you could stay for months, and aim to move once."
 evidence = "Arrange a place to stay before you need it. Of the Katrina evacuees in Houston's shelters, only 20% had relatives or friends they could move in with. After Turkey's 2023 earthquakes, rents in the cities people fled to went up by as much as 100%. Most people who left Christchurch after its 2011 earthquake were back within two months, but a longer breakdown could keep you away much longer."
 evidence_sources = [
   { label = "AJPH 2006: Katrina evacuees in Houston shelters", url = "https://ajph.aphapublications.org/doi/full/10.2105/AJPH.2005.084475" },
@@ -626,10 +633,10 @@ intro = "Phones, card readers, and gas pumps all need power, so one outage can s
 id = "go-bag"
 kind = "check"
 title = "A go bag by the door"
-why = "Ukraine's emergency service tells people to pack documents, a week of medicines with the doses written down, and cash. Family photos are what displaced Ukrainians most regret leaving behind. Pack it in a backpack. On Ukraine's evacuation trains in 2022, wheeled suitcases ended up broken and left on the platform."
+why = "UNICEF's wartime guide for families in Ukraine says to pack copies of your documents, cash in small bills, and at least a month of any medicine you take daily. Displaced people from Ukraine's Luhansk region told reporters that photos were what they most regretted leaving behind. Pack it in a backpack. On a crowded evacuation train out of Lviv in 2022, people left strollers and large suitcases on the platform."
 links = [{ text = "Go bag list", href = "prep/#sec-evac" }]
 sources = [
-  { label = "Ukraine State Emergency Service: emergency bag", url = "https://bezpeka.dsns.gov.ua/materials/shcho-varto-poklasty-u-tryvozhnu-valizu" },
+  { label = "UNICEF Ukraine: safety backpacks", url = "https://www.unicef.org/ukraine/stories/safety-backpacks-and-ways-to-reduce-stress" },
   { label = "Tribun: what displaced Ukrainians regret leaving", url = "https://tribun.com.ua/uk/122735-rechi-scho-lishajutsja-istorii-cherez-valizi-pereselentsiv" },
   { label = "NPR: leaving Ukraine by train (2022)", url = "https://www.npr.org/2022/03/09/1085107118/russia-ukraine-lviv-train-evacuation-checklist" },
 ]
@@ -656,21 +663,21 @@ sources = [
 id = "routes"
 kind = "check"
 title = "A paper map with your routes out marked"
-why = "During Cyclone Gabrielle in 2023, about 90% of cell towers in Gisborne, New Zealand, were down for two days. In the Lahaina fire, 87% of people got no text alert, and one mother drove toward the fire hoping her phone would get a signal."
+why = "During Cyclone Gabrielle in 2023, about 90% of cell towers in Gisborne, New Zealand, were down for two days. In the 2023 wildfire in Lahaina, Hawaii, debris blocked many roads, and people got out on old sugar cane roads. One mother with no cell reception drove toward the fire hoping her phone would get a signal."
 sources = [
   { label = "NZ Telecommunications Forum: Cyclone Gabrielle report", url = "https://www.tcf.org.nz/wp-content/uploads/TEF-Incident-Report-Cyclone-Gabrielle-11-May-2023.pdf" },
   { label = "Hawaii Public Radio: AG report on Lahaina (2024)", url = "https://www.hawaiipublicradio.org/local-news/2024-09-13/attorney-general-report-lahaina-wildfire-investigation" },
-  { label = "CBS News: Lahaina survivor account", url = "http://www.cbsnews.com/news/maui-fire-hawaii-wildfires-survivor-evacuation-attempt/" },
+  { label = "CBS News: Lahaina survivor account", url = "https://www.cbsnews.com/news/maui-fire-hawaii-wildfires-survivor-evacuation-attempt/" },
 ]
 
 [[leave.how.items]]
 id = "tank"
 kind = "habit"
 title = "Keep the tank at least half full"
-why = "After the Colonial Pipeline shutdown in 2021, 65% of North Carolina's gas stations ran dry within five days."
+why = "Gas stations can't pump when the power is out, and Ready.gov says to keep a half tank at all times. After a ransomware attack shut down the Colonial Pipeline in 2021, 65% of North Carolina's gas stations ran dry within five days."
 sources = [
+  { label = "Ready.gov: Evacuation", url = "https://www.ready.gov/evacuation" },
   { label = "CNBC: Colonial Pipeline outages (2021)", url = "https://www.cnbc.com/2021/05/12/gas-outages-hitting-southeast-are-getting-worse-amid-panic-buying.html" },
-  { label = "Estonia: large-scale evacuation guidance", url = "https://www.olevalmis.ee/ulatuslik-evakuatsioon" },
 ]
 
 [[leave.household]]
@@ -694,7 +701,7 @@ title = "Make sure your destinations will take your pets"
 why = "In Katrina, 44% of people who chose to stay said their pets were one reason. Shelters that turned pets away kept people at home."
 sources = [
   { label = "Fritz Institute / Harris Katrina survey (via Faunalytics)", url = "https://faunalytics.org/fritz-institute-harris-interactive-katrina-survey-reveals-inadequate-immediate-relief-provided-to-those-most-vulnerable-recommends-focus-on-community-preparedness-as-2006-hurricane-season-approaches/" },
-  { label = "AJPH-era review: pets in disasters (PMC5551593)", url = "https://pmc.ncbi.nlm.nih.gov/articles/PMC5551593/" },
+  { label = "Am J Public Health 2017: pets in disasters", url = "https://pmc.ncbi.nlm.nih.gov/articles/PMC5551593/" },
 ]
 
 [[leave.household]]
@@ -717,10 +724,10 @@ sources = [
 id = "kids-bag"
 kind = "check"
 title = "A small backpack for each child"
-why = "Poland's and Ukraine's evacuation guides both tell parents to pack a bag for each child, with a contact note, a family photo, and a toy."
+why = "UNICEF's wartime guide for parents in Ukraine says to pack each child a backpack with one or two favorite toys and a photo with their parents, with relatives' phone numbers and the home address written on the back. Poland's evacuation guide says every member of the household needs a bag, children included."
 sources = [
+  { label = "UNICEF Ukraine: safety backpacks", url = "https://www.unicef.org/ukraine/stories/safety-backpacks-and-ways-to-reduce-stress" },
   { label = "Poland: evacuation guidance", url = "https://www.gov.pl/web/poradnikbezpieczenstwa/ewakuacja" },
-  { label = "Ukraine State Emergency Service: evacuation guidance", url = "https://bezpeka.dsns.gov.ua/materials/evakuatsiya-pid-chas-viyny-yak-pidhotuvatysya-i-shcho-obovyazkovo-vzyaty" },
 ]
 
 [[leave.household]]
@@ -732,9 +739,10 @@ heading = "Our baby on the way"
 id = "baby-travel"
 kind = "check"
 title = "Ready-to-use formula, feeding cups, and a sling"
-why = "Ukrainian mothers on the move found it hard to get bottles and safe water for formula. Strollers were left behind on crowded train platforms."
+why = "Mothers interviewed during the war in Ukraine in 2022 said bottles and safe water for mixing formula were hard to find. The CDC calls ready-to-feed formula the safest choice in a disaster. On a crowded evacuation train out of Lviv that year, people left strollers on the platform."
 sources = [
   { label = "Frontiers in Nutrition 2024: infant feeding in Ukraine", url = "https://www.frontiersin.org/journals/nutrition/articles/10.3389/fnut.2024.1225940/full" },
+  { label = "CDC: infant feeding in emergencies", url = "https://www.cdc.gov/infant-feeding-emergencies-toolkit/php/facts.html" },
   { label = "NPR: leaving Ukraine by train (2022)", url = "https://www.npr.org/2022/03/09/1085107118/russia-ukraine-lviv-train-evacuation-checklist" },
 ]
 
@@ -820,7 +828,7 @@ sources = [
 # ---------------------------------------------------------------------------
 
 [home.heat]
-text = "Without power, heat kills as surely as cold. Chicago's 1995 heat wave caused at least 700 excess deaths, and people who lived alone or rarely left home were at higher risk. Europe's 2003 heat wave killed more than 70,000."
+text = "Heat kills too, and air conditioning stops when the power does. Chicago's 1995 heat wave caused at least 700 excess deaths, and people who lived alone or didn't leave home every day were at higher risk. Europe's 2003 heat wave killed more than 70,000."
 sources = [
   { label = "NEJM 1996, Chicago heat wave", url = "https://www.nejm.org/doi/full/10.1056/NEJM199607113350203" },
   { label = "Robine et al. 2008: deaths in Europe's 2003 heat wave", url = "https://pubmed.ncbi.nlm.nih.gov/18241810/" },
@@ -830,13 +838,13 @@ sources = [
 heading = "First days"
 
 [[home.expect.lines]]
-text = "Phones fail within hours as cell towers lose backup power."
+text = "Phones fail within a day as cell towers lose backup power."
 sources = [
   { label = "NZ Telecommunications Forum: Cyclone Gabrielle report", url = "https://www.tcf.org.nz/wp-content/uploads/TEF-Incident-Report-Cyclone-Gabrielle-11-May-2023.pdf" },
 ]
 
 [[home.expect.lines]]
-text = "Card readers and ATMs go down. Cash still works."
+text = "Many card readers and ATMs go down. Keep cash on hand."
 sources = [
   { label = "Banco de Espa\u00f1a: 2025 blackout and payments", url = "https://www.bde.es/f/webbe/GAP/Secciones/Publicaciones/InformesBoletinesRevistas/RevistaEstabilidadFinanciera/25/3_FSR49_Apagon.pdf" },
 ]
@@ -860,8 +868,7 @@ heading = "First weeks"
 [[home.expect.lines]]
 text = "Prescriptions are hard to fill."
 sources = [
-  { label = "UnitedHealth Group: Change Healthcare cyberattack update (2024)", url = "https://www.unitedhealthgroup.com/newsroom/2024/2024-03-07-uhg-update-change-healthcare-cyberattack.html" },
-  { label = "Shanghai chronic patients survey (medRxiv 2022)", url = "https://doi.org/10.1101/2022.10.03.22280646" },
+  { label = "NCPA: pharmacies after the Change Healthcare cyberattack (2024)", url = "https://ncpa.org/newsroom/qam/2024/02/28/ncpa-pushes-relief-after-cyber-attack-leaves-thousands-vulnerable-and" },
 ]
 
 [[home.expect.lines]]
@@ -895,7 +902,7 @@ sources = [
 ]
 
 [[home.expect.lines]]
-text = "Cooking fuel runs out."
+text = "Cooking fuel gets hard to find."
 sources = [
   { label = "Red Cross household survey, Sri Lanka 2022 (n=2,871)", url = "https://www.rwhite.no/articles/2022-wickremesekera-annex.pdf" },
   { label = "UN Women: Gaza women survey (2024)", url = "https://www.unwomen.org/en/news-stories/news/2024/06/at-least-557000-women-in-gaza-are-facing-severe-food-insecurity" },
@@ -910,12 +917,12 @@ sources = [
 [[home.expect.lines]]
 text = "Many people leave, mostly to stay with relatives or friends."
 sources = [
-  { label = "Socialstyrelsen (Sweden) review of the 1998 ice storm", url = "https://www.socialstyrelsen.se/contentassets/3b445e4ef19c4b0aa541dc93f51c98b4/2000-3-9_2000009.pdf" },
+  { label = "Socialstyrelsen (Sweden): review of Canada's 1998 ice storm", url = "https://www.socialstyrelsen.se/contentassets/3b445e4ef19c4b0aa541dc93f51c98b4/2000-3-9_2000009.pdf" },
   { label = "Scientific Reports (2024): Kyiv population from GPS data", url = "https://www.nature.com/articles/s41598-024-59814-w" },
 ]
 
 [[home.kills]]
-text = "missed medicine"
+text = "interrupted medical care"
 sources = [
   { label = "NEJM 2018, Puerto Rico after Maria", url = "https://www.nejm.org/doi/full/10.1056/NEJMsa1803972" },
 ]
@@ -930,6 +937,7 @@ sources = [
 [[home.kills]]
 text = "unsafe heating and cooking indoors"
 sources = [
+  { label = "Texas DSHS: February 2021 winter storm deaths", url = "https://www.dshs.texas.gov/sites/default/files/news/updates/SMOC_FebWinterStorm_MortalitySurvReport_12-30-21.pdf" },
   { label = "Houston CO poisonings in the 2021 freeze (PMC)", url = "https://pmc.ncbi.nlm.nih.gov/articles/PMC11258496/" },
 ]
 

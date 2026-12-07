@@ -113,6 +113,8 @@ def texts_needing_sources(data: dict[str, Any]) -> list[tuple[str, str, list[dic
             out.append((f"stay.{part['id']}.intro", part["intro"], part["intro_sources"]))
     out.append(("stay.never", stay["never"]["why"], stay["never"].get("sources", [])))
     out.append(("leave.warn", leave["warn"], leave.get("warn_sources", [])))
+    if "intro_sources" in leave["when"]:
+        out.append(("leave.when.intro", leave["when"]["intro"], leave["when"]["intro_sources"]))
     out.append(
         ("leave.where.evidence", leave["where"]["evidence"], leave["where"].get("evidence_sources", []))
     )
@@ -239,19 +241,17 @@ class _Notes:
 def _sources_html(
     site: _Site, sources: list[dict[str, str]], links: list[dict[str, str]] | None = None
 ) -> str:
-    parts = [site.ext(src["label"], src["url"]) for src in sources]
-    body = ""
-    if parts:
-        body = "Sources: " + " &middot; ".join(parts)
+    """Tool links on their own line, then the "Sources:" line, so a tool never reads as a source."""
     extra = [
         site.ext(ln["text"], ln["href"], cls="tool-link")
         if ln["href"].startswith(("http://", "https://"))
         else f'<a class="tool-link" href="{_e(site.href(ln["href"]), quote=True)}">{_e(ln["text"])}</a>'
         for ln in (links or [])
     ]
-    if extra:
-        body = (body + " &middot; " if body else "") + " &middot; ".join(extra)
-    return f'<p class="src">{body}</p>' if body else ""
+    tools = f'<p class="src tools">{" &middot; ".join(extra)}</p>' if extra else ""
+    parts = [site.ext(src["label"], src["url"]) for src in sources]
+    cited = f'<p class="src">Sources: {" &middot; ".join(parts)}</p>' if parts else ""
+    return tools + cited
 
 
 def _field_html(field: dict[str, str]) -> str:
@@ -579,7 +579,8 @@ def render_leave_page(plans: dict[str, Any], *, base_path: str = "/", offline: b
     when_html = (
         '<section class="part" id="when"><p class="eyebrow">Part 1</p>'
         f'<h2>{_e(when["heading"])}</h2><p class="intro">{_e(when["intro"])}</p>'
-        '<div class="box-card"><p class="k">Our triggers</p><ol class="trig" id="our-triggers"></ol>'
+        + _sources_html(site, when.get("intro_sources", []))
+        + '<div class="box-card"><p class="k">Our triggers</p><ol class="trig" id="our-triggers"></ol>'
         f"{_agree_html(when['agree'])}</div>"
         '<div class="sug-list" id="suggested"><p class="grp">Triggers to choose from</p>'
         + "".join(sugs)

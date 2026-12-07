@@ -44,6 +44,7 @@ from stormlamp_site.plans import (
 )
 from stormlamp_site.sources import (
     SourceResolver,
+    build_prep_go_bag_sources_html,
     build_public_calc_reference_bars,
     build_public_prep_reference_bars,
     normalize_base_path,
@@ -163,6 +164,7 @@ def _write_offline_zip_bundle(repo_root: Path, zip_path: Path) -> None:
     """Build deterministic `stormlamp-offline.zip`: the two plans and 3 tools, as standalone HTML."""
     icon_b64 = base64.b64encode(STORMLAMP_FAVICON_SVG.encode("utf-8")).decode("ascii")
     inline_icon = f"data:image/svg+xml;base64,{icon_b64}"
+    plans = load_plans(repo_root / "site" / "plans.toml")
 
     # 1. cards.html
     cards_hdr = render_offline_header(
@@ -188,6 +190,7 @@ def _write_offline_zip_bundle(repo_root: Path, zip_path: Path) -> None:
 
     # 2. supply-planner.html (strictly link-free buying specs, zero merchant URLs)
     offline_prep_refs = {
+        "evac": build_prep_go_bag_sources_html(plans, offline=True),
         "water": (
             '<a href="calculators.html#water">Water Chlorination Calculator</a> &middot; '
             '<a href="cards.html">Printable Emergency Cards</a>'
@@ -274,7 +277,6 @@ def _write_offline_zip_bundle(repo_root: Path, zip_path: Path) -> None:
     )
 
     # 4. stay.html and leave.html
-    plans = load_plans(repo_root / "site" / "plans.toml")
     stay_html, _ = inject_csp_and_security_meta(
         render_stay_page(plans, offline=True),
         base_path="/",
@@ -388,7 +390,10 @@ def build_public_site(
     # 3. Public Prep Planner (/prep/)
     prep_raw = render_prep_planner_page(
         nav_html=render_public_nav_links(active="prep", base_path=norm_base),
-        reference_bars=build_public_prep_reference_bars(resolver),
+        reference_bars={
+            **build_public_prep_reference_bars(resolver),
+            "evac": build_prep_go_bag_sources_html(plans),
+        },
         extra_css=PUBLIC_PREP_EXTRA_CSS,
         extra_body_end_html=render_public_prep_body_end_html(prep_resolved, base_path=norm_base),
         export_hint=(

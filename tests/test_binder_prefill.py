@@ -227,7 +227,7 @@ def test_default_cards_lead_with_staying_alive_and_leaving() -> None:
     evac = next(c for c in cards if c.id == "evacuation-grab-and-go")
     text = " ".join([evac.title, evac.first_action, *evac.steps, *evac.never_do]).lower()
     assert "72 hours" not in text and "two routes" not in text
-    assert "a week" in text and "backpack" in text and "leave early" in text
+    assert "a month of medicines" in text and "backpack" in text and "leave early" in text
 
 
 def test_infant_2025_guidelines_water_table_and_diagrams() -> None:

@@ -9,8 +9,10 @@ links. Calculators without an upstream PDF source are handled explicitly.
 from __future__ import annotations
 
 import html
+import re
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from stormlamp.manifest import ManifestArtifact, load_manifest
 
@@ -250,3 +252,59 @@ def build_public_calc_reference_bars(resolver: SourceResolver) -> dict[str, str]
         "canning": sep.join(canning_links),
         "power": sep.join(power_links),
     }
+
+
+# Sources behind the Supply Planner's go bag notes, by their label in `site/plans.toml`.
+# The planner itself stays link-free (it also ships in the air-gapped app), so the public site
+# and the offline bundle pass this list in through the page's reference slots.
+PREP_GO_BAG_SOURCE_LABELS: tuple[str, ...] = (
+    "Human Rights Watch: Mariupol report",
+    "UNICEF Ukraine: safety backpacks",
+    "AJPH 2006: Katrina evacuees in Houston shelters",
+    "Banco de Espa\u00f1a: 2025 blackout and payments",
+    "France 24: Sudanese flee to Egypt (2023)",
+    "Tribun: what displaced Ukrainians regret leaving",
+    "NPR: leaving Ukraine by train (2022)",
+    "Ready.gov: Evacuation",
+    "Otago Daily Times: Christchurch phone data (2011)",
+    "ICRC: information for people affected by the conflict in Ukraine",
+)
+
+
+def _plan_source_urls(node: Any, found: dict[str, str]) -> dict[str, str]:
+    """Collect every `{label, url}` pair in the plans data."""
+    if isinstance(node, dict):
+        if isinstance(node.get("label"), str) and isinstance(node.get("url"), str):
+            found.setdefault(node["label"], node["url"])
+        for value in node.values():
+            _plan_source_urls(value, found)
+    elif isinstance(node, list):
+        for value in node:
+            _plan_source_urls(value, found)
+    return found
+
+
+def build_prep_go_bag_sources_html(plans: dict[str, Any], *, offline: bool = False) -> str:
+    """The folded "Sources" list under the Supply Planner's go bag checklist.
+
+    Offline, each address is shown as text to look up later, as on the plan pages.
+    """
+    urls = _plan_source_urls(plans, {})
+    missing = [label for label in PREP_GO_BAG_SOURCE_LABELS if label not in urls]
+    if missing:
+        raise KeyError(f"Go bag sources not found in site/plans.toml: {missing}")
+    items = []
+    for label in PREP_GO_BAG_SOURCE_LABELS:
+        url = urls[label]
+        if offline:
+            bare = re.sub(r"^https?://(www\.)?", "", url)
+            items.append(f"<li>{html.escape(label)} <span>{html.escape(bare)}</span></li>")
+        else:
+            items.append(
+                f'<li><a href="{html.escape(url, quote=True)}" target="_blank" '
+                f'rel="noopener">{html.escape(label)}</a></li>'
+            )
+    return (
+        f'<details class="sources"><summary>Sources ({len(items)})</summary>'
+        f"<ul>{''.join(items)}</ul></details>"
+    )

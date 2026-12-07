@@ -195,7 +195,7 @@ def test_prep_ui_go_bag_follows_the_evacuation_evidence() -> None:
     # Documents, medicines and cash come first: every official guide lists them.
     order = [evac.index(f'id: "{i}"') for i in ("evac_docs", "evac_meds", "evac_cash", "evac_usb")]
     assert order == sorted(order) and order[0] < evac.index('id: "evac_bag"')
-    assert "Regular medicines for at least a week" in evac
+    assert "A month of regular medicines" in evac
     assert "72-hour" not in evac
     # No source backed these.
     assert "two routes out" not in evac.lower()

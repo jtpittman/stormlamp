@@ -751,7 +751,7 @@ _CSS = """
     margin: 0.55rem 0 0.2rem;
     padding-left: 1.2rem;
   }
-  details.sources li { margin-bottom: 0.3rem; }
+  details.sources li { margin-bottom: 0.3rem; overflow-wrap: anywhere; }
 
   .print-header { display: none; }
 
@@ -1660,39 +1660,43 @@ _SCRIPT = r"""
       },
       {
         id: "evac_meds",
-        title: "Regular medicines for at least a week, with prescriptions & doses written down",
-        qty: "7+ days",
-        note: "Plus spare glasses and hearing-aid batteries. In Ukraine in 2022, a third of " +
-          "households with a chronic illness could not get medicines; a written list helps " +
-          "a doctor elsewhere refill them."
+        title: "A month of regular medicines, with prescriptions & doses written down",
+        qty: "30 days",
+        note: "Plus spare glasses and hearing-aid batteries. After Hurricane Katrina in 2005, " +
+          "about a third of the evacuees in Houston's shelters didn't have the prescription " +
+          "medicines they needed. A written list helps a doctor elsewhere refill them."
       },
       {
         id: "evac_cash",
         title: "Cash in small bills, split between adults",
         qty: "A few days' worth",
-        note: "Card readers and ATMs fail in outages and attacks; in Ukraine in 2022 " +
-          "banks capped withdrawals on the first day."
+        note: "In Spain's 2025 blackout, fewer than 4% of ATMs had backup power. When fighting " +
+          "began in Khartoum in 2023, a bus seat to Egypt went from $115 to $400 while " +
+          "passengers waited for the bus to fill."
       },
       {
         id: "evac_usb",
         title: "USB stick: family photos & scans of documents",
         qty: "1",
-        note: "Photos are what evacuees most often regret leaving behind. Keep paper " +
-          "copies of documents in the bag too."
+        note: "Displaced people from Ukraine's Luhansk region told reporters that photos were " +
+          "what they most regretted leaving behind. Keep paper copies of documents in the " +
+          "bag too."
       },
       {
         id: "evac_bag",
         title: "Sturdy backpack + closed-toe walking shoes",
         qty: peopleCount + " set" + (peopleCount > 1 ? "s" : ""),
-        note: "Wheeled suitcases get abandoned on crowded platforms and rubble (use one " +
-          "only if mobility requires it). Keep sturdy shoes by the bed or door."
+        note: "On a crowded evacuation train out of Lviv in 2022, people left large suitcases " +
+          "on the platform. Ready.gov says to wear sturdy shoes when you evacuate."
       },
       {
         id: "evac_layers",
         title: "Warm layers, rain jacket & spare socks",
         qty: peopleCount + " set" + (peopleCount > 1 ? "s" : ""),
-        note: "Pack for weeks away: people who expected a short trip were away " +
-          "far longer, into the cold."
+        note: "Pack for weeks away. After the 2011 earthquake in Christchurch, New Zealand, " +
+          "most people who left were gone for up to two months. UNICEF's wartime guide for " +
+          "families in Ukraine lists two sets of warm clothing per person, with spare socks " +
+          "and underwear."
       },
       {
         id: "evac_kit",
@@ -1705,7 +1709,7 @@ _SCRIPT = r"""
         title: "Know where you would go, and tell relatives or friends",
         qty: "Plan",
         note: "Relatives, friends or a cabin outside the area. If you drive, keep the " +
-          "tank at least half full; stations ran dry in the first days in Ukraine."
+          "tank at least half full; gas stations can't pump when the power is out."
       }
     ];
     if (p.children > 0 || p.infants > 0) {
@@ -1713,8 +1717,9 @@ _SCRIPT = r"""
         id: "evac_kids",
         title: "Child contact cards & soft infant carrier",
         qty: (p.children + p.infants) + " child" + (p.children + p.infants > 1 ? "ren" : ""),
-        note: "Tuck a name + parent-phone card into each child's pocket; a soft carrier " +
-          "works on stairs and debris where strollers fail."
+        note: "Put a card with each child's name and your phone numbers in their pocket, in " +
+          "case you get separated. On a crowded train out of Lviv in 2022, people left " +
+          "strollers on the platform."
       });
     }
     if (p.dogs > 0 || p.cats > 0) {
@@ -2481,11 +2486,12 @@ def render_prep_planner_page(
       <span class="sec-meta">Packed now, so you can leave in minutes</span>
     </div>
     <div class="note-box info">
-      <strong>Leave early.</strong> &ldquo;If it occurs to you that you need to evacuate, you
-      already should have evacuated.&rdquo; (a retired firefighter) Never delay leaving to gather
-      belongings.
+      <strong>Leave early.</strong> Mariupol's evacuation trains stopped three days after the
+      2022 invasion of Ukraine began, and almost no one got out for the next two weeks. Never
+      delay leaving to gather belongings.
     </div>
     <ul class="checklist" id="list-evac"></ul>
+    {refs.get("evac", "")}
   </section>
 
   <section class="plan-sec" id="sec-power">
