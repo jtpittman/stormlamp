@@ -180,8 +180,22 @@ def test_prep_ui_item_notes_read_as_sentences() -> None:
     assert '"carryable \\u226410 L' not in page
     assert '\\u00d7 2.5\\u20133 gal carryable jugs for stairs "' in page
     assert '\\u00d7 10 L carryable jugs for stairs "' in page
-    # The go-bag note adds to its title instead of describing different items.
-    assert "Also pack at least a 72-hour supply of critical prescriptions" in page
+
+
+
+def test_prep_ui_go_bag_follows_the_evacuation_evidence() -> None:
+    """Sources: centcom research/stormlamp-evacuation-evidence-2026-12-04.md."""
+    page = render_prep_planner_page()
+    evac = page[page.index("const evacItems = [") : page.index('renderChecklist("list-evac"')]
+    # Documents, medicines and cash come first: every official guide lists them.
+    order = [evac.index(f'id: "{i}"') for i in ("evac_docs", "evac_meds", "evac_cash", "evac_usb")]
+    assert order == sorted(order) and order[0] < evac.index('id: "evac_bag"')
+    assert "Regular medicines for at least a week" in evac
+    assert "72-hour" not in evac
+    # No source backed these.
+    assert "two routes out" not in evac.lower()
+    assert "reunion contact" not in evac
+    assert "Leave early." in page
 
 
 def test_prep_ui_phone_nav_links_are_thumb_sized() -> None:

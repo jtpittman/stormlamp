@@ -4,6 +4,44 @@ Self-hosted emergency medical manuals, zero-CDN vector maps, Kiwix encyclopedias
 
 > **Customizing for a household?** Read [`CUSTOMIZE_WITH_AI.md`](CUSTOMIZE_WITH_AI.md) and `.agents/skills/stormlamp-onboard/SKILL.md`. Keep all personal manuals, medications/pet guides, and regional map pins inside `$CORPUS_ROOT` (outside Git).
 
+## Product Focus: Catastrophe Planning First
+
+Stormlamp helps a household live through days to months without normal services: war, a severe pandemic, a cyber attack on infrastructure, or a natural disaster. Order pages, lists and defaults like this:
+
+1. **Staying alive:** water, food, regular medicines, warmth, sanitation, being ready to leave, and power for medical devices.
+2. **Staying informed and in touch:** radio, phone charging, mesh radios.
+3. **Comfort and convenience:** everything else.
+
+Everyday emergencies (CPR, choking, severe bleeding) are a supporting section, not the lead. Keep that material; do not mix it into the order above.
+
+**Recommend what has proven useful to people in similar real catastrophes, and link the evidence.** It may be more than a household would normally keep (weeks of stored water, a packed go bag); what counts is whether it helped when it mattered. Read a source before citing it; a summary of sources is not evidence.
+
+## Writing Copy
+
+Write page copy the way FEMA's family plan forms, the Red Cross, New Zealand's Get Ready plan, and fire-service evacuation guides do: short, direct, and concrete. Readers spot machine-written copy quickly and stop trusting it.
+
+- **American English.** Neighbor, liter, gallons first, °F first ("below 50°F (10°C)"), "cash in small bills", "fill out a form", "agree on a plan" (never "agree a plan").
+- **Oxford comma.** "Power, water, or stores."
+- **Talk to the reader.** Use "you", start instructions with the verb, and use contractions where people would say them. In fill-out plans, write headings in the household's voice: "When we'll leave", "If we can't reach each other".
+- **State the fact once, with its number, place, and year, then the action.** "After the Colonial Pipeline shutdown in 2021, 65% of North Carolina's gas stations ran dry within five days." Put uncertainty in the facts ("hours or days"), not in stacked qualifiers.
+- **No hedging and no reassurance.** Cut lines like "adding one doesn't mean it's happening", "where we go further, we say so", or "it's important to note". Naming the event and linking the source already qualifies a claim. If the evidence supports a reasonable step, say it plainly.
+- **Say who.** Write "Government guides like Ready.gov tell you to store three days to two weeks of supplies", not "official advice stops at two weeks".
+- **Scope every "most".** "Most people stay home" is false for Mariupol. Name the event or drop the claim.
+- **Avoid the usual AI tells:**
+  - "it's X, not Y" or "X rather than Y", unless it rules out a real, common mistake ("Don't wait for an official warning");
+  - inflated words: crucial, key, vital, pivotal, practical, matters, prioritize, dependable, robust;
+  - "-ing" tails such as ", ensuring…";
+  - lists of three used for rhythm;
+  - em dashes used for punch;
+  - wrap-up sentences;
+  - the same sentence length every time.
+- **Don't squeeze out the verbs and objects.** Write "recharge batteries", not "recharge power", and "Backup power keeps tap water running for about 3 days", not "Pumped tap water lasts about 3 days on backup".
+- **Skip metaphors that make the reader decode them.** Avoid "a separate door", "sets the line", or "while the sun holds up".
+- **Vary how evidence is introduced.** If every item runs "In [place] in [year], [percent] [did something]", lead some with the action instead: "Cards stop working when the power goes out. During the 2025 blackout in Spain and Portugal, card payments fell by more than half."
+- **Show sources without crowding the text.** Decide per block, not per page. A claim with one to three sources gets a small "Sources:" line under it. A block that cites four or more sources gets a superscript number on each claim, pointing to a numbered source list at the end of its section, folded by default.
+- **Don't label things "optional" or call household members "add-ons".** Use "Who's at home (pick any)".
+- **Form fields:** short labels ("Who", "Where", "Phone", "How long we can stay"). Show gaps as "Not decided" so they print.
+
 ## 1. Architecture, Isolation & Operating Modes
 
 1. **Decoupled `/v1` inference & first-class operating modes:**

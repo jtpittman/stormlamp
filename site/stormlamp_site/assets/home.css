@@ -1,0 +1,66 @@
+  .wrap { max-width: 1040px; }
+  .hero { background: var(--card); border: 1px solid var(--line); border-left: 4px solid var(--brand);
+    border-radius: var(--radius); padding: 1.4rem 1.4rem 1.2rem; margin-bottom: 1rem; }
+  .hero h2 { margin: 0 0 0.6rem; font-size: 2rem; line-height: 1.15; letter-spacing: -0.02em; max-width: 30ch; }
+  .hero p { margin: 0 0 1rem; max-width: 62ch; color: #3f3c37; font-size: 1.05rem; }
+  .actions { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+  .tools { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.6rem; margin-bottom: 1.2rem; }
+  .tools a { display: block; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
+    padding: 0.7rem 0.85rem; color: var(--ink); text-decoration: none; }
+  .tools a:hover { border-color: var(--accent); }
+  .tools b { display: block; color: var(--accent); }
+  .tools span { font-size: 0.86rem; color: var(--muted); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
+    padding: 1.1rem 1.2rem; margin-bottom: 1rem; scroll-margin-top: 0.75rem; }
+  .card > h2 { margin: 0 0 0.3rem; font-size: 1.35rem; }
+  .card > .intro { margin: 0 0 0.8rem; color: var(--muted); }
+  .q { margin: 0.8rem 0 0; }
+  .q > p:first-child { margin: 0 0 0.4rem; font-weight: 650; }
+  .opts { display: flex; flex-wrap: wrap; gap: 0.45rem; }
+  .opt { font: inherit; font-size: 0.92rem; padding: 0.45rem 0.8rem; border-radius: 999px; cursor: pointer;
+    background: #fff; color: var(--ink); border: 1px solid var(--line-strong); }
+  .opt[aria-pressed="true"] { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .hint { margin: 0.4rem 0 0; font-size: 0.88rem; color: var(--muted); }
+  .src { margin: 0.4rem 0 0; font-size: 0.8rem; color: var(--muted); }
+  .src a { color: var(--muted); }
+  .nw { white-space: nowrap; }
+  sup.fn { font-size: 0.72em; line-height: 0; scroll-margin: 40vh 0; }
+  sup.fn:target { background: var(--subtle); border-radius: 4px; }
+  sup.fn a { display: inline-block; padding: 0.35em 0.12em; line-height: 1;
+    color: var(--accent); text-decoration: none; font-weight: 600; }
+  sup.fn a:hover { text-decoration: underline; }
+  sup.fn a { position: relative; }
+  sup.fn a::after { content: ""; position: absolute; inset: -0.8em -0.4em; }
+  .srclist { margin-top: 0.8rem; font-size: 0.84rem; color: var(--muted); }
+  .srclist summary { cursor: pointer; font-weight: 600; color: var(--accent); }
+  .srclist ol { margin: 0.5rem 0 0; padding-left: 1.6rem; }
+  .srclist li { margin: 0.25rem 0; scroll-margin-top: 1rem; }
+  .srclist li:target { background: var(--subtle); }
+  .srclist a { color: var(--muted); }
+  .srclist a.back { text-decoration: none; color: var(--accent); }
+  .srclist .url { overflow-wrap: anywhere; }
+  .saved { margin: 0.9rem 0 0; font-size: 0.92rem; color: var(--ok); font-weight: 600; min-height: 1.3em; }
+  .cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.9rem; }
+  .cols h3 { margin: 0 0 0.3rem; font-size: 1rem; }
+  .cols ul { margin: 0; padding-left: 1.1rem; font-size: 0.94rem; }
+  .cols li { margin: 0.2rem 0; }
+  .kills { margin-top: 0.9rem; background: var(--danger-bg); border: 1px solid #f3b4b4; border-radius: 8px; padding: 0.7rem 0.9rem; }
+  .worse { margin-top: 0.7rem; background: var(--subtle); border-radius: 8px; padding: 0.7rem 0.9rem; }
+  .kills p, .worse p { margin: 0; }
+  .plans { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.9rem; }
+  .plan { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: var(--radius); padding: 1rem; background: #fcfbf8; }
+  .plan .eyebrow { margin: 0; font-size: 0.75rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--brand); }
+  .plan h3 { margin: 0.1rem 0 0.4rem; font-size: 1.3rem; }
+  .plan > p { margin: 0 0 0.6rem; color: #3f3c37; }
+  .plan ol { margin: 0 0 1rem; padding-left: 1.2rem; }
+  .plan li { margin: 0.35rem 0; }
+  .plan li span { display: block; font-size: 0.9rem; color: var(--muted); }
+  .plan .btn { margin-top: auto; align-self: flex-start; }
+  .upgrade { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.4rem 1rem; margin: 0.4rem 0 0; padding: 0; list-style: none; }
+  .upgrade li { font-size: 0.94rem; padding-left: 1rem; position: relative; }
+  .upgrade li::before { content: "+"; position: absolute; left: 0; color: var(--accent); font-weight: 700; }
+  @media (max-width: 760px) {
+    .hero h2 { font-size: 1.6rem; }
+    .tools { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .cols, .plans, .upgrade { grid-template-columns: minmax(0, 1fr); }
+  }

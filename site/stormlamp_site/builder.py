@@ -1,12 +1,14 @@
 """Public static site generator (`_site/`) for Stormlamp.
 
 Outputs:
-  _site/index.html        — Landing page with prominent 1-click entry to the printable cards
+  _site/index.html        — Home page: what to expect, your situation, the two plans, the tools
+  _site/stay/index.html   — Stay plan, from site/plans.toml
+  _site/leave/index.html  — Leave plan, from site/plans.toml
   _site/binder/index.html — Built strictly from tracked binder/cards.toml (never custom_cards.toml)
   _site/prep/index.html   — Public Supply Planner with collapsed inline gear drawers
   _site/calc/index.html   — Public Emergency Calculators with upstream manifest.toml source links
   _site/gear/index.html        — Hardware & Gear Guide driven by site/gear_catalog.toml
-  _site/stormlamp-offline.zip  — Standalone offline bundle (cards, planner, calculators)
+  _site/stormlamp-offline.zip  — Standalone offline bundle (both plans, cards, planner, calculators)
   _site/favicon.svg            — Inline Stormlamp SVG favicon
   _site/.nojekyll              — GitHub Pages marker
   _site/_headers               — Cloudflare Pages / Netlify security headers with matching CSP hashes
@@ -34,6 +36,12 @@ from stormlamp_site.catalog import (
     load_gear_catalog,
     resolve_catalog_for_surface,
 )
+from stormlamp_site.plans import (
+    load_plans,
+    render_home_page,
+    render_leave_page,
+    render_stay_page,
+)
 from stormlamp_site.sources import (
     SourceResolver,
     build_public_calc_reference_bars,
@@ -44,7 +52,6 @@ from stormlamp_site.templates import (
     PUBLIC_PREP_EXTRA_CSS,
     inject_csp_and_security_meta,
     render_gear_guide_page,
-    render_landing_page,
     render_offline_download_link,
     render_offline_header,
     render_offline_nav_links,
@@ -141,16 +148,19 @@ _OFFLINE_README_TXT = """Stormlamp Offline Bundle
 
 Open any of these files directly in your browser (no internet required):
 
+  - stay.html            Our stay plan: fill it out, then print it
+  - leave.html           Our leave plan: when we'll go, where, and how
   - cards.html           24 printable emergency cards (print before an outage)
   - supply-planner.html  Household water, food, medical, outage & evacuation checklist
   - calculators.html     EPA bleach, WHO ORS, mg/kg dosing, USDA canning, battery & units
 
 Everything runs locally in your browser with zero external requests.
+Sources on the plans are listed by name and web address, to look up when you're online.
 """
 
 
 def _write_offline_zip_bundle(repo_root: Path, zip_path: Path) -> None:
-    """Build deterministic `stormlamp-offline.zip` with 3 standalone zero-CDN HTML tools."""
+    """Build deterministic `stormlamp-offline.zip`: the two plans and 3 tools, as standalone HTML."""
     icon_b64 = base64.b64encode(STORMLAMP_FAVICON_SVG.encode("utf-8")).decode("ascii")
     inline_icon = f"data:image/svg+xml;base64,{icon_b64}"
 
@@ -263,9 +273,26 @@ def _write_offline_zip_bundle(repo_root: Path, zip_path: Path) -> None:
         favicon_href=inline_icon,
     )
 
+    # 4. stay.html and leave.html
+    plans = load_plans(repo_root / "site" / "plans.toml")
+    stay_html, _ = inject_csp_and_security_meta(
+        render_stay_page(plans, offline=True),
+        base_path="/",
+        description="Stormlamp stay plan (offline copy).",
+        favicon_href=inline_icon,
+    )
+    leave_html, _ = inject_csp_and_security_meta(
+        render_leave_page(plans, offline=True),
+        base_path="/",
+        description="Stormlamp leave plan (offline copy).",
+        favicon_href=inline_icon,
+    )
+
     # Guard: offline bundle HTML files must have zero dead /emergency/ or external http(s) hrefs
     external_or_dead_href_re = re.compile(r'href\s*=\s*["\'](?:https?:|/emergency)', re.IGNORECASE)
     offline_pages = {
+        "stormlamp-offline/stay.html": stay_html,
+        "stormlamp-offline/leave.html": leave_html,
         "stormlamp-offline/cards.html": cards_html,
         "stormlamp-offline/supply-planner.html": prep_html,
         "stormlamp-offline/calculators.html": calc_html,
@@ -326,15 +353,25 @@ def build_public_site(
         catalog, surface="gear", affiliate=affiliate, today=today
     )
 
-    # 1. Landing page (/)
-    landing_raw = render_landing_page(base_path=norm_base)
+    # 1. Home page (/), and the stay and leave plans (/stay/, /leave/)
+    plans = load_plans(repo_root / "site" / "plans.toml")
     landing_html, landing_csp = inject_csp_and_security_meta(
-        landing_raw,
+        render_home_page(plans, base_path=norm_base),
         base_path=norm_base,
         description=(
-            "Stormlamp offline emergency tools: printable emergency cards, household supply "
-            "planner, deterministic calculators, and hardware guide."
+            "Prepare your household for months without power, water, or stores: a plan to stay, "
+            "a plan to leave, a supply planner, and printable cards."
         ),
+    )
+    stay_html, stay_csp = inject_csp_and_security_meta(
+        render_stay_page(plans, base_path=norm_base),
+        base_path=norm_base,
+        description="Make your household's plan to stay home through weeks or months without services.",
+    )
+    leave_html, leave_csp = inject_csp_and_security_meta(
+        render_leave_page(plans, base_path=norm_base),
+        base_path=norm_base,
+        description="Make your household's plan to leave: when you'll go, where, and how.",
     )
 
     # 2. Public Binder (/binder/) — tracked binder/cards.toml only
@@ -423,6 +460,8 @@ def build_public_site(
     # Sanity guard: public static pages must never emit dead /emergency/ paths
     page_outputs: dict[str, str] = {
         "index.html": landing_html,
+        "stay/index.html": stay_html,
+        "leave/index.html": leave_html,
         "binder/index.html": binder_html,
         "prep/index.html": prep_html,
         "calc/index.html": calc_html,
@@ -448,6 +487,8 @@ def build_public_site(
     route_csps = {
         "/": landing_csp,
         "/index.html": landing_csp,
+        "/stay/*": stay_csp,
+        "/leave/*": leave_csp,
         "/binder/*": binder_csp,
         "/prep/*": prep_csp,
         "/calc/*": calc_csp,

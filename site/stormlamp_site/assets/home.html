@@ -1,0 +1,93 @@
+  <section class="hero" aria-label="What Stormlamp is for">
+    <h2>Prepare your household for months without power, water, or stores.</h2>
+    <p>Government guides like Ready.gov tell you to store three days to two weeks of supplies. Real breakdowns in
+      modern cities, from Sarajevo to Puerto Rico to Kyiv, lasted months. Everything here is based on what helped
+      the people who lived through them.</p>
+    <div class="actions">
+      <a class="btn primary" href="#situation">Start with your situation</a>
+      <a class="btn" href="#expect">What to expect</a>
+    </div>
+  </section>
+
+  <nav class="tools" id="tools" aria-label="Tools">
+    <a href="{prep}"><b>Supply Planner</b><span>How much, for how long</span></a>
+    <a href="{binder}"><b>Print Cards</b><span>For when screens are dead</span></a>
+    <a href="{calc}"><b>Calculators</b><span>Bleach, battery, and doses</span></a>
+    <a href="{gear}"><b>Gear guide</b><span>What to buy, in order</span></a>
+  </nav>
+
+  <section class="card" id="situation">
+    <h2>Your situation</h2>
+    <p class="intro">Answer four questions to fit the advice to your household. Most of it applies to everyone.</p>
+    {questions}
+    <p class="saved" id="sit-saved" aria-live="polite"></p>
+  </section>
+
+  <section class="card" id="expect">
+    <h2>What to expect</h2>
+    <p class="intro">When the grid goes, the rest follows. The order below held in Mariupol, Caracas, Puerto Rico,
+      and Kyiv.</p>
+    <div class="cols">{expect_cols}</div>
+    <div class="kills"><p><b>What kills people:</b> {kills}</p></div>
+    <div class="worse"><p><b>Planning for worse.</b> These are the worst breakdowns modern cities have lived through
+      so far. This site plans for the same failures lasting longer and reaching more places at once, with less
+      outside help.</p></div>
+    {expect_sources}
+  </section>
+
+  <section class="card" id="plans">
+    <h2>Make two plans: one to stay, one to leave</h2>
+    <p class="intro">You need both. Most of the time you'll stay, but decide now what would make you leave, while the
+      roads are still clear.</p>
+    <div class="plans">
+      <div class="plan">
+        <p class="eyebrow">Plan 1</p><h3>Staying home</h3>
+        <p>There's usually time to find things around the house, so the main job is knowing where they are and
+          checking that they work.</p>
+        <ol>
+          <li>Supplies for the first weeks<span>Water, food, medicines, and cash.</span></li>
+          <li>Keep going for months<span>Refill and haul water, cook without grid power, recharge batteries, and use
+            the toilet without running water.</span></li>
+          <li>People<span>Check daily on anyone frail and alone. Know whose home you would go to.</span></li>
+        </ol>
+        <a class="btn primary" href="{stay}">Make your stay plan</a>
+      </div>
+      <div class="plan">
+        <p class="eyebrow">Plan 2</p><h3>Leaving</h3>
+        <p>The way out can close within days. People who left early found normal traffic. People who waited sat in
+          jams for a day.</p>
+        <ol>
+          <li>When: pick your triggers now<span>Experts saying it's headed your way, an evacuation order, two days
+            without water or sewer, or a home below 50°F.</span></li>
+          <li>Where<span>Relatives or friends outside the area who know you're coming.</span></li>
+          <li>How<span>A half-full tank, documents on you, and a bag by the door.</span></li>
+        </ol>
+        <a class="btn primary" href="{leave}">Make your leave plan</a>
+      </div>
+    </div>
+  </section>
+
+  <section class="card" id="months">
+    <h2>Already prepared for a few weeks? Go from weeks to months.</h2>
+    <ul class="upgrade">
+      <li>A second way to cook, plus stored fuel</li>
+      <li>A way to haul water: cart or wagon</li>
+      <li>Water treatment for refills</li>
+      <li>Medicines for months</li>
+      <li>Offline copies of passwords, two-factor codes, and documents</li>
+      <li>Cash in small bills</li>
+    </ul>
+    <p style="margin:0.8rem 0 0"><a class="btn" href="{stay}#months">See them in the stay plan</a></p>
+  </section>
+
+  <section class="card" id="self-host">
+    <h2>Set up your own offline library</h2>
+    <p class="intro">Run your own offline library at home: medical manuals, maps, and an encyclopedia, with AI search
+      if you want it, on a spare laptop or Raspberry Pi. Any phone on your home Wi-Fi can open it when the internet is
+      down. It takes some setup.</p>
+    <div class="actions">
+      <a class="btn" href="{github}" target="_blank" rel="noopener">How to set it up</a>
+      <a class="btn" href="{gear}#library-host">What hardware you need</a>
+      {download}
+    </div>
+  </section>

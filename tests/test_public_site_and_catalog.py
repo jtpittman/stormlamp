@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import datetime as dt
+import html
 import re
 import shutil
 import subprocess
@@ -576,11 +577,15 @@ def test_public_site_builds_standalone_offline_zip_bundle(tmp_path: Path) -> Non
         names = set(zf.namelist())
         assert names == {
             "stormlamp-offline/README.txt",
+            "stormlamp-offline/stay.html",
+            "stormlamp-offline/leave.html",
             "stormlamp-offline/cards.html",
             "stormlamp-offline/supply-planner.html",
             "stormlamp-offline/calculators.html",
         }
         for html_name in (
+            "stormlamp-offline/stay.html",
+            "stormlamp-offline/leave.html",
             "stormlamp-offline/cards.html",
             "stormlamp-offline/supply-planner.html",
             "stormlamp-offline/calculators.html",
@@ -593,11 +598,47 @@ def test_public_site_builds_standalone_offline_zip_bundle(tmp_path: Path) -> Non
             assert 'href="cards.html"' in content
             assert 'href="supply-planner.html"' in content
             assert 'href="calculators.html"' in content
+            assert 'href="stay.html"' in content
+            assert 'href="leave.html"' in content
+
+
+def test_offline_plans_carry_their_own_situation_questions_and_name_their_sources(
+    tmp_path: Path,
+) -> None:
+    """The zip has no home page, and its pages can't link out, so sources are named in text."""
+    import zipfile
+
+    from stormlamp_site.builder import build_public_site
+    from stormlamp_site.plans import load_plans
+
+    out = tmp_path / "offline-plans-site"
+    build_public_site(
+        repo_root=repo_root(), output_dir=out, base_path="/", env={}, today=dt.date(2026, 12, 3)
+    )
+    plans = load_plans(repo_root() / "site" / "plans.toml")
+    with zipfile.ZipFile(out / "stormlamp-offline.zip") as zf:
+        pages = {n: zf.read(f"stormlamp-offline/{n}").decode("utf-8") for n in ("stay.html", "leave.html")}
+    for name, page in pages.items():
+        assert 'id="sitpick"' in page, name
+        assert page.count('class="opt"') == 14, name
+        assert 'href="/#situation"' not in page, name
+        assert "stormlamp-situation" in page and "dispatchEvent" in page, name
+    stay = plans["stay"]
+    stay_items = [it for part in stay["parts"] for it in part["items"]]
+    stay_items += [it for sec in stay.get("household", []) for it in sec["items"]]
+    stay_urls = {src["url"] for item in stay_items for src in item.get("sources", [])}
+    assert stay_urls
+    for url in stay_urls:
+        bare = re.sub(r"^https?://(www\.)?", "", url)
+        assert html.escape(bare) in pages["stay.html"], url
+    assert 'href="supply-planner.html#sec-evac"' in pages["leave.html"]
 
 
 
 _PUBLIC_PAGES = (
     "index.html",
+    "stay/index.html",
+    "leave/index.html",
     "binder/index.html",
     "prep/index.html",
     "calc/index.html",
@@ -622,8 +663,6 @@ def _build_site_pages(tmp_path: Path) -> dict[str, str]:
 def test_public_pages_do_not_promise_offline_use_without_the_download(tmp_path: Path) -> None:
     """The hosted pages have no service worker, so a reload with no network fails."""
     pages = _build_site_pages(tmp_path)
-    landing = " ".join(pages["index.html"].split())
-    assert "and work offline once downloaded." in landing
     for rel, page in pages.items():
         flat = " ".join(page.split())
         assert "100% offline in your browser" not in flat, rel
@@ -631,16 +670,6 @@ def test_public_pages_do_not_promise_offline_use_without_the_download(tmp_path: 
         assert "in your browser offline" not in flat, rel
         assert "disruption. Works offline. " not in flat, rel
     assert "Works offline once this page is open." in " ".join(pages["prep/index.html"].split())
-
-
-def test_landing_hero_offers_the_offline_download_beside_its_buttons(tmp_path: Path) -> None:
-    landing = _build_site_pages(tmp_path)["index.html"]
-    hero = landing[landing.index('<div class="hero-actions">') : landing.index("</section>")]
-    assert re.search(
-        r'<a class="btn" href="/stormlamp/stormlamp-offline\.zip" download>\s*'
-        r"Download offline copy \(\.zip\)\s*</a>",
-        hero,
-    )
 
 
 def test_every_public_page_footer_links_the_offline_download(tmp_path: Path) -> None:
@@ -673,9 +702,9 @@ def test_public_site_calls_the_cards_one_thing_and_never_zero_watt(tmp_path: Pat
     pages = _build_site_pages(tmp_path)
     for rel, page in pages.items():
         assert not re.search(r"0-watt|zero-watt|0 watts", page, flags=re.I), rel
-    # On the landing page, every link to the cards reads the same.
+    # On the landing page, every link to the cards reads the same (tool tiles add a description).
     labels = {
-        " ".join(re.sub(r"&rarr;|<[^>]+>", "", m.group(1)).split())
+        " ".join(re.sub(r"&rarr;|<span>.*?</span>|<[^>]+>", "", m.group(1)).split())
         for m in re.finditer(
             r'<a\b[^>]*href="/stormlamp/binder/"[^>]*>(.*?)</a>', pages["index.html"], flags=re.S
         )
@@ -683,24 +712,132 @@ def test_public_site_calls_the_cards_one_thing_and_never_zero_watt(tmp_path: Pat
     assert labels == {"Print Cards"}
 
 
-def test_landing_names_both_ways_to_use_stormlamp_up_top_in_plain_words(tmp_path: Path) -> None:
-    landing = _build_site_pages(tmp_path)["index.html"]
-    flat = " ".join(landing.split())
-    hero = flat[flat.index('<section class="hero-panel"') : flat.index("</section>")]
-    # The first thing on the page says there are two ways, then offers each as its own box.
-    assert "There are two ways to use Stormlamp:" in hero
-    assert hero.index("<h3>Use it now, in this browser</h3>") < hero.index(
-        "<h3>Set up your own offline library</h3>"
-    )
-    assert '<a class="btn" href="#self-host">How to set it up</a>' in hero
-    assert 'id="self-host"' in flat and 'id="browser-tools"' in flat
-    # The rest of the page keeps the same two halves, in that order.
-    assert flat.index('id="browser-tools"') < flat.index('class="tool-grid"') < flat.index('id="self-host"')
-    assert flat.index('id="self-host"') < flat.index('class="ladder"') < flat.index('class="code-block"')
+def test_home_page_leads_with_months_and_offers_both_plans(tmp_path: Path) -> None:
+    """Catastrophe planning first: the headline is months, and every household makes both plans."""
+    flat = " ".join(_build_site_pages(tmp_path)["index.html"].split())
+    main = flat[flat.index("<main>") : flat.index("</main>")]
+    assert "Prepare your household for months without power, water, or stores." in main
+    assert "Government guides like Ready.gov tell you to store three days to two weeks" in main
+    # Tools sit right under the headline, before the situation questions.
+    assert main.index('id="tools"') < main.index('id="situation"') < main.index('id="expect"')
+    assert main.index('id="expect"') < main.index('id="plans"') < main.index('id="self-host"')
+    assert "Make two plans: one to stay, one to leave" in main
+    assert 'href="/stormlamp/stay/">Make your stay plan</a>' in main
+    assert 'href="/stormlamp/leave/">Make your leave plan</a>' in main
+    # Situation answers cover weather, home, leaving, and who's at home, with no "optional" labels.
+    for key in ("cold", "hot", "highrise", "no_car", "children", "baby", "pets", "medical", "frail"):
+        assert f'data-v="{key}"' in main, key
+    assert not re.search(r"optional|add-on", main, flags=re.I)
     # No setup jargon in the copy a first-time visitor reads.
-    body = re.sub(r"<pre\b.*?</pre>", "", flat[flat.index("<main>") : flat.index("</main>")])
     for word in ("/v1", ":8081", "MiB", "ZIM", "WAN", "LLM", "Kiwix", "Library Host", "DGX"):
-        assert word not in body, word
+        assert word not in main, word
+
+
+def test_stay_and_leave_plans_are_in_the_nav_before_the_tools(tmp_path: Path) -> None:
+    pages = _build_site_pages(tmp_path)
+    for rel, page in pages.items():
+        nav = page[page.index('<nav class="navlinks"') :]
+        nav = nav[: nav.index("</nav>")]
+        order = [nav.index(f"/stormlamp/{p}/") for p in ("stay", "leave", "prep")]
+        assert order == sorted(order), rel
+
+
+def test_plan_pages_keep_answers_in_the_browser_under_a_strict_csp(tmp_path: Path) -> None:
+    pages = _build_site_pages(tmp_path)
+    for rel in ("index.html", "stay/index.html", "leave/index.html"):
+        page = pages[rel]
+        # One inline script, hashed into the CSP; no inline handlers; no network calls.
+        assert page.count("<script>") == 1, rel
+        assert "connect-src 'none'" in page and "script-src 'sha256-" in page, rel
+        assert not re.search(r"\son(click|change|input|load)=", page), rel
+        assert "fetch(" not in page and "XMLHttpRequest" not in page, rel
+        assert "localStorage" in page, rel
+    leave = pages["leave/index.html"]
+    assert 'id="our-triggers"' in leave and 'data-trigger="experts"' in leave
+    assert "We&#x27;ve talked these over and agreed on them" in leave
+    assert 'data-print' in leave and "Not decided" in leave
+
+
+def test_household_sections_show_only_for_matching_situations(tmp_path: Path) -> None:
+    pages = _build_site_pages(tmp_path)
+    stay, leave = pages["stay/index.html"], pages["leave/index.html"]
+    assert re.search(r'<section class="part" id="h-pets" data-show="pets">', stay)
+    assert re.search(r'<section class="part" id="h-no-car" data-show="no_car">', leave)
+    assert 'data-item="cool" data-show="hot"' in stay
+    assert 'data-item="warm" data-show="cold"' in stay
+
+
+def test_plans_toml_rejects_unknown_situation_answers(tmp_path: Path) -> None:
+    from stormlamp_site.plans import load_plans
+
+    src = (repo_root() / "site" / "plans.toml").read_text("utf-8")
+    bad = tmp_path / "plans.toml"
+    bad.write_text(src.replace('show_if = "pets"', 'show_if = "petz"', 1), "utf-8")
+    with pytest.raises(ValueError, match="petz"):
+        load_plans(bad)
+
+
+def test_every_plan_figure_links_its_source() -> None:
+    """AGENTS.md: recommend what helped in real catastrophes, and link the evidence."""
+    from stormlamp_site.plans import load_plans, texts_needing_sources
+
+    plans = load_plans(repo_root() / "site" / "plans.toml")
+    missing = [name for name, _text, sources in texts_needing_sources(plans) if not sources]
+    assert not missing, f"figures without sources: {missing}"
+    for _name, _text, sources in texts_needing_sources(plans):
+        for src in sources:
+            assert src["url"].startswith(("https://", "http://")), src
+            assert src["label"].strip(), src
+
+
+def test_home_page_claims_show_their_sources(tmp_path: Path) -> None:
+    """Each "What to expect" line and "What kills people" phrase cites its own sources.
+
+    Those blocks cite many sources, so they use numbered notes and a folded list (AGENTS.md).
+    """
+    from stormlamp_site.plans import home_blocks, load_plans
+
+    plans = load_plans(repo_root() / "site" / "plans.toml")
+    blocks = home_blocks(plans)
+    assert all(sources for _name, _text, sources in blocks), blocks
+    noted = [b for b in blocks if b[0] != "home.heat"]
+    urls = {src["url"] for _name, _text, sources in noted for src in sources}
+
+    home = _build_site_pages(tmp_path)["index.html"]
+    expect = home[home.index('id="expect"') : home.index('id="plans"')]
+    assert '<p class="src">' not in expect
+    assert expect.count('<sup class="fn"') == len(noted)
+    assert '<details class="srclist" id="expect-sources">' in expect
+    assert f"<summary>Sources ({len(urls)})</summary>" in expect
+    targets = set(re.findall(r'href="#(expect-src-\d+)"', expect))
+    ids = set(re.findall(r'<li id="(expect-src-\d+)"', expect))
+    assert targets == ids and len(ids) == len(urls)
+    situation = home[home.index('id="situation"') : home.index('id="expect"')]
+    assert 'href="https://www.nejm.org/doi/full/10.1056/NEJM199607113350203"' in situation
+    assert "most of them alone at home" not in home
+
+
+def test_plan_blocks_keep_to_three_sources_for_the_inline_line() -> None:
+    """AGENTS.md: four or more sources on one block call for numbered notes instead."""
+    from stormlamp_site.plans import iter_plan_items, load_plans, texts_needing_sources
+
+    plans = load_plans(repo_root() / "site" / "plans.toml")
+    blocks = [(name, sources) for name, _text, sources in texts_needing_sources(plans)]
+    blocks += [(item.get("id", "?"), item.get("sources", [])) for item in iter_plan_items(plans)]
+    crowded = [(name, len(s)) for name, s in blocks if not name.startswith("home.") and len(s) > 3]
+    assert not crowded, crowded
+
+
+def test_plan_copy_follows_the_style_rules() -> None:
+    """AGENTS.md "Writing Copy": American English, no reassurance lines, no em dashes."""
+    text = (repo_root() / "site" / "plans.toml").read_text("utf-8")
+    copy = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
+    for word in ("neighbour", "litre", "organis", "colour", "centre", "petrol", "rubbish", "portaloo"):
+        assert word not in copy.lower(), word
+    assert "\u2014" not in copy
+    assert "doesn't mean" not in copy and "does not mean" not in copy
+    assert "agree them" not in copy and "fill in your" not in copy.lower()
+    assert not re.search(r"\b(optional|add-on|crucial|vital|pivotal|robust)\b", copy, flags=re.I)
 
 
 def test_gear_page_puts_prep_gear_first_and_folds_the_rest(tmp_path: Path) -> None:

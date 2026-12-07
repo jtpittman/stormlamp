@@ -1683,38 +1683,60 @@ _SCRIPT = r"""
     // 6. Optional 5-Minute Evacuation (Grab-and-Go Bag)
     const evacItems = [
       {
+        id: "evac_docs",
+        title: "Original IDs, passports & property papers, worn on your body",
+        qty: "1 pouch per adult",
+        note: "In a flat pouch under your clothes. Bags get lost or left behind; what " +
+          "you wear stays with you."
+      },
+      {
+        id: "evac_meds",
+        title: "Regular medicines for at least a week, with prescriptions & doses written down",
+        qty: "7+ days",
+        note: "Plus spare glasses and hearing-aid batteries. In Ukraine in 2022, a third of " +
+          "households with a chronic illness could not get medicines; a written list helps " +
+          "a doctor elsewhere refill them."
+      },
+      {
+        id: "evac_cash",
+        title: "Cash in small notes, split between adults",
+        qty: "A few days' worth",
+        note: "Card readers and ATMs fail in outages and attacks; in Ukraine in 2022 " +
+          "banks capped withdrawals on the first day."
+      },
+      {
+        id: "evac_usb",
+        title: "USB stick: family photos & scans of documents",
+        qty: "1",
+        note: "Photos are what evacuees most often regret leaving behind. Keep paper " +
+          "copies of documents in the bag too."
+      },
+      {
         id: "evac_bag",
         title: "Sturdy backpack + closed-toe walking shoes",
         qty: peopleCount + " set" + (peopleCount > 1 ? "s" : ""),
-        note: "Backpack keeps hands free on stairs, rain, or debris (use a wheeled bag if " +
-          "mobility requires it). Keep sturdy shoes by the bed or door."
+        note: "Wheeled suitcases get abandoned on crowded platforms and rubble (use one " +
+          "only if mobility requires it). Keep sturdy shoes by the bed or door."
       },
       {
         id: "evac_layers",
-        title: "Off-season warm layer, rain jacket & wool socks",
+        title: "Warm layers, rain jacket & spare socks",
         qty: peopleCount + " set" + (peopleCount > 1 ? "s" : ""),
-        note: "Warm-weather evacuations often stretch into cold nights or rain."
-      },
-      {
-        id: "evac_docs",
-        title: "Waterproof pouch: IDs, cash, Rx list & family contacts",
-        qty: "1 on-body pouch",
-        note: "Keep on your person with small bills and a written reunion spot, plus " +
-          "encrypted or photo copies on your phone/cloud."
+        note: "Pack for weeks, not days: people who expected a short trip were away " +
+          "far longer, into the cold."
       },
       {
         id: "evac_kit",
         title: "Headlamp, charged power bank/cable, water & quick snacks",
         qty: "Per bag",
-        note: "Also pack at least a 72-hour supply of critical prescriptions, spare " +
-          "eyeglasses, and a whistle."
+        note: "Also a whistle and a paper list of phone numbers, in case the phone dies."
       },
       {
         id: "evac_route",
-        title: "Keep car tank \u2265 \u00bd full (or know your walk/transit route)",
-        qty: "Habit",
-        note: "Roads gridlock and fuel stations empty fast. Pick two routes out and an " +
-          "out-of-area reunion contact."
+        title: "Know where you would go, and tell relatives or friends",
+        qty: "Plan",
+        note: "Relatives, friends or a cabin outside the area. If you drive, keep the " +
+          "tank at least half full; stations ran dry in the first days in Ukraine."
       }
     ];
     if (p.children > 0 || p.infants > 0) {
@@ -2477,8 +2499,9 @@ def render_prep_planner_page(
       </span>
     </summary>
     <div class="note-box info">
-      <strong>Prepare beforehand:</strong> Never delay leaving to gather belongings. When open,
-      these items are included in your printout and copied checklist.
+      <strong>Leave early.</strong> &ldquo;If it occurs to you that you need to evacuate, you
+      already should have evacuated.&rdquo; (a retired firefighter) Never delay leaving to gather
+      belongings. When open, these items are included in your printout and copied checklist.
     </div>
     <ul class="checklist" id="list-evac"></ul>
   </details>
