@@ -228,3 +228,30 @@ def test_default_cards_lead_with_staying_alive_and_leaving() -> None:
     text = " ".join([evac.title, evac.first_action, *evac.steps, *evac.never_do]).lower()
     assert "72 hours" not in text and "two routes" not in text
     assert "a week" in text and "backpack" in text and "leave early" in text
+
+
+def test_infant_2025_guidelines_water_table_and_diagrams() -> None:
+    modules, cards = load_binder_modules_and_cards(repo_root() / "binder")
+    page = render_interactive_binder_html(modules, cards)
+
+    # October 2025 AHA/AAP BLS update: 2-finger infant technique removed; C1/C2 include <1 yr inline.
+    assert "2 fingers" not in page.lower() and "two-finger" not in page.lower()
+    by_id = {c.id: c for c in cards}
+    assert "HEEL OF 1 HAND" in " ".join(by_id["infant-choking"].steps)
+    assert "2 THUMBS" in " ".join(by_id["infant-cpr"].steps)
+    assert "HEEL OF 1 HAND" in " ".join(by_id["infant-cpr"].steps)
+    assert any("INFANT UNDER 1 YEAR:" in s for s in by_id["cpr-aed"].steps)
+    assert any("INFANT UNDER 1 YEAR:" in s for s in by_id["choking"].steps)
+
+    # B1 unified 4-column water/ORS table + apartment sanitation.
+    b1 = by_id["water-ors"]
+    assert len(b1.table_headers) == 4
+    b1_table = " ".join(" ".join(r) for r in b1.table_rows)
+    assert "7.5%\u20138.25%" in b1_table and "5,000 ft" in b1_table and "<50\u00b0F / 10\u00b0C" in b1_table
+    assert "double-bag in heavy trash bags" in " ".join(b1.steps)
+
+    # C2 and H1 carry monochrome inline SVG diagrams, hidden in compact 2-up mode.
+    assert page.count('class="card-diagram"') == 2
+    assert "GAS OFF: Bar CROSSWISE (+) to pipe" in page
+    assert "body.layout-half .card-diagram { display: none; }" in page
+    assert 'WRITE IN BEFORE POSTING<span class="screen-only"> (OR PRE-FILL ABOVE)</span>:' in page

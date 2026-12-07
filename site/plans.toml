@@ -48,6 +48,7 @@ sources = [
 id = "food"
 kind = "check"
 title = "Long-lasting food you already eat"
+target = "Store shelf-stable food you already eat, plus a manual can opener."
 why = "During Shanghai's two-month lockdown in 2022, nearly 70% of residents surveyed didn't have enough food or worried about running out. People who had a week of food, water, and medicine at home were less likely to run short."
 sources = [
   { label = "Shanghai lockdown food insecurity survey (2023)", url = "https://www.tandfonline.com/doi/full/10.1080/17441692.2023.2246066" },
@@ -57,7 +58,9 @@ sources = [
 id = "medicine"
 kind = "check"
 title = "Our regular medicine"
+target = "Keep extra refills on hand, and write down each medicine and dose."
 why = "Refills can be hard to get when pharmacies close. When Shanghai locked down, older patients with a chronic illness mostly had only a couple of weeks' supply, and 1 in 6 stopped taking theirs. After Hurricane Maria, a third of Puerto Rico's 4,645 excess deaths came from interrupted medical care."
+fields = [{ id = "meds_where", label = "Medicines and doses", placeholder = "For example: lisinopril 10 mg daily, kitchen cabinet" }]
 sources = [
   { label = "Shanghai chronic patients survey (medRxiv 2022)", url = "https://doi.org/10.1101/2022.10.03.22280646" },
   { label = "NEJM 2018, Puerto Rico after Maria", url = "https://www.nejm.org/doi/full/10.1056/NEJMsa1803972" },
@@ -67,6 +70,7 @@ sources = [
 id = "cash"
 kind = "check"
 title = "Cash in small bills"
+target = "Keep $1, $5, $10, and $20 bills at home for when card readers fail."
 why = "Cards stop working when the power goes out. During the 2025 blackout in Spain and Portugal, card payments fell by more than half. In Khartoum in 2023, banks closed on the first day of fighting. In Gaza, after the last ATM stopped working, brokers charged 40 to 54% to turn a bank balance into cash."
 sources = [
   { label = "Banco de Espa\u00f1a: 2025 blackout and payments", url = "https://www.bde.es/f/webbe/GAP/Secciones/Publicaciones/InformesBoletinesRevistas/RevistaEstabilidadFinanciera/25/3_FSR49_Apagon.pdf" },
@@ -78,7 +82,9 @@ sources = [
 id = "light-radio"
 kind = "check"
 title = "Charged power banks, a flashlight, and a battery-powered radio"
+target = "Keep headlamps or flashlights, spare batteries, charged power banks, and an AM/FM or weather radio."
 why = "Over almost two years of grid attacks in Ukraine, 41% of people bought something to charge their devices, such as power banks or solar panels. In Sendai after the 2011 tsunami, 84% of residents got their news by radio. Almost everyone who owned a flashlight, a radio, or a camping stove said it helped."
+fields = [{ id = "gear_where", label = "Flashlights, shutoffs, and radio", placeholder = "For example: hall drawer; gas wrench by meter; 88.5 FM" }]
 sources = [
   { label = "Suspilne / Info Sapiens survey on Ukrainian winter prep (2023)", url = "https://suspilne.media/598469-suspilne-doslidilo-ak-ukrainci-gotuutsa-do-zimi-so-vidomo/" },
   { label = "Sendai city post-quake residents survey (2011)", url = "https://www.city.sendai.jp/kekaku/kurashi/anzen/saigaitaisaku/kanren/documents/houkokusyo3.pdf" },
@@ -88,6 +94,7 @@ sources = [
 id = "paper-list"
 kind = "check"
 title = "A paper list of phone numbers and addresses"
+target = "Write down family, neighbor, doctor, and out-of-area phone numbers on paper."
 why = "For when your phone is dead or you can't get to your contacts online."
 sources = []
 
@@ -95,6 +102,7 @@ sources = []
 id = "offline-copies"
 kind = "check"
 title = "Offline copies of passwords, two-factor backup codes, and documents"
+target = "Print two-factor backup codes and ID copies, or save them on a USB drive."
 why = "Keep them on paper or a USB drive at home. If cloud services go down, your password manager and scanned documents go with them."
 sources = []
 
@@ -114,6 +122,7 @@ id = "cart"
 group = "Water"
 kind = "check"
 title = "A cart or wagon, and water containers"
+target = "Keep a folding wagon or hand truck and sturdy 2.5 to 7 gallon jugs you can lift."
 why = "During the siege of Sarajevo, one family built a cart to haul 50 gallons (200 liters) a day, and waited 10 to 12 hours to fill its containers."
 sources = [
   { label = "FAMA Collection: Sarajevo siege account", url = "https://famacollection.org/eng/macro-story/ms-02" },
@@ -124,9 +133,23 @@ id = "washing-water"
 group = "Water"
 kind = "check"
 title = "Water for washing and flushing"
+target = "Keep buckets with lids, and fill the bathtub as soon as a major outage or storm starts."
 why = "It takes 10 to 100 times as much as drinking water. After Japan's 2024 Noto earthquake, drinking water was delivered early, but the water mains took five months to come back. Keep buckets and a way to catch rain, and fill the bathtub when trouble starts."
 sources = [
   { label = "AJUMP report on the 2024 Noto earthquake", url = "https://contents.wota.co.jp/hubfs/report/ajump-summary-report-en.pdf" },
+]
+
+[[stay.parts.items]]
+id = "apartment-water"
+group = "Water"
+kind = "check"
+show_if = "apartment"
+title = "Carryable water jugs, bathtub storage, and outdoor trash bags"
+target = "Use 2.5 to 3 gallon jugs you can carry up stairs, fill the bathtub early, and never run camp stoves indoors."
+why = "Upper-floor water pressure and trash pickup can stop in a long outage, and large drums don't go up stairs. Keep jugs you can carry by hand, and stock heavy trash bags for toilet waste until pickup resumes. In Houston during the 2021 freeze, 6 in 10 people treated for carbon monoxide poisoning had brought a charcoal grill inside; use camp stoves and grills outdoors only."
+sources = [
+  { label = "UN Human Rights Monitoring Mission in Ukraine: attacks on energy (2024)", url = "https://ukraine.ohchr.org/sites/default/files/2024-09/ENG%20Attacks%20on%20Ukraine%E2%80%99s%20Energy%20Infrastructure-%20%20Harm%20to%20the%20Civilian%20Population.pdf" },
+  { label = "Houston CO poisonings in the 2021 freeze (PMC)", url = "https://pmc.ncbi.nlm.nih.gov/articles/PMC11258496/" },
 ]
 
 [[stay.parts.items]]
@@ -135,6 +158,7 @@ group = "Water"
 kind = "check"
 show_if = "highrise"
 title = "Extra stored water, and a plan for the stairs"
+target = "Store extra drinking water inside your unit, and agree on who can carry jugs up stairs."
 why = "When the power was cut in Ukraine, UN monitors found that high-rise residents without their own generator lost water and sewer service. Elevators stop too. In Mariupol in 2022, 40% of the small pumping stations that lift water to upper floors were damaged. Store more water than you would in a house, and decide now who will carry water up and help people down."
 sources = [
   { label = "UN Human Rights Monitoring Mission in Ukraine: attacks on energy (2024)", url = "https://ukraine.ohchr.org/sites/default/files/2024-09/ENG%20Attacks%20on%20Ukraine%E2%80%99s%20Energy%20Infrastructure-%20%20Harm%20to%20the%20Civilian%20Population.pdf" },
@@ -146,6 +170,7 @@ id = "treat-water"
 group = "Water"
 kind = "check"
 title = "A way to treat water"
+target = "Boil 1 full minute (3 minutes above 5,000 ft), or add unscented household bleach and wait 30 minutes."
 why = "A filter, or bleach at the right dose. When 12 of Khartoum's 13 water stations were destroyed in Sudan's war, people drank straight from the Nile. Cholera killed more than 1,000."
 links = [{ text = "Bleach calculator", href = "calc/" }]
 sources = [
@@ -158,6 +183,7 @@ id = "cooking"
 group = "Cooking"
 kind = "check"
 title = "A second way to cook, and fuel for it"
+target = "Keep a camp stove and spare fuel canisters, and use fuel stoves outdoors only."
 why = "In Sri Lanka's 2022 crisis, gas, kerosene, and electric cooking all failed at once, and 78% of households had a harder time getting cooking fuel. In Gaza, 69% of women surveyed were cooking on wood or trash. An electric cooker on a battery works only while the battery stays charged. Keep another way to cook that doesn't need electricity."
 sources = [
   { label = "Red Cross household survey, Sri Lanka 2022 (n=2,871)", url = "https://www.rwhite.no/articles/2022-wickremesekera-annex.pdf" },
@@ -170,6 +196,7 @@ id = "battery-solar"
 group = "Power"
 kind = "check"
 title = "A battery and solar panels, tested together"
+target = "Test your power station and solar panels together before an outage."
 why = "In a survey of 502 households in Puerto Rico after Hurricane Maria, those with solar panels had 18 to 23% lower odds of extreme lasting harm, and those with a generator 27 to 39% lower. Generators helped more, but only while fuel kept coming."
 links = [{ text = "What will my battery run?", href = "calc/" }]
 fields = [{ id = "battery_runs", label = "What we'll run on it", placeholder = "For example: fridge, phones, lights, and a fan" }]
@@ -183,6 +210,7 @@ id = "toilet"
 group = "Toilets and washing"
 kind = "check"
 title = "A bucket toilet: bags, cat litter or sawdust, and a lid"
+target = "Line a 5-gallon bucket with heavy trash bags, add cat litter or sawdust after each use, and keep a tight lid."
 why = "Plan for this to last months. After the 2011 earthquake in Christchurch, New Zealand, 30,000 homes used chemical toilets or porta-potties on the street for about six months. In Sendai, half the people who stayed home said water for the toilet and bath was hard to get."
 sources = [
   { label = "RNZ: Christchurch chemical toilets (2011)", url = "https://www.rnz.co.nz/news/emergencies_national/83524/relief-in-sight-for-eastern-suburbs-residents" },
@@ -195,6 +223,7 @@ group = "Staying warm"
 kind = "check"
 show_if = "cold"
 title = "Warm layers and a sleeping bag or down comforter for everyone, and one room you can keep warm"
+target = "Pick one small inner room to insulate, with warm layers and sleeping bags for everyone."
 why = "In the 2021 Texas freeze, 64% of the 246 deaths were from hypothermia, and 68% of those were people 60 or older. Dress in warm layers, indoors too. In Kyiv's blackout winters, families slept in sleeping bags, under down comforters, or in tents pitched inside the apartment, with hot-water bottles heated on camping stoves."
 sources = [
   { label = "Texas DSHS: February 2021 winter storm deaths", url = "https://www.dshs.texas.gov/sites/default/files/news/updates/SMOC_FebWinterStorm_MortalitySurvReport_12-30-21.pdf" },
@@ -208,6 +237,7 @@ group = "Staying cool"
 kind = "check"
 show_if = "hot"
 title = "A cool room, a battery fan, and somewhere cooler to go"
+target = "Use the coolest ground-floor or shaded room, wet skin with a battery fan, and know a cooler place nearby."
 why = "In British Columbia's 2021 heat dome, 98% of the 619 people who died were indoors, and only 7% had air conditioning. In France in 2003, light clothing and cooling down with cool showers, fans, or misting protected people."
 sources = [
   { label = "BC Coroners Service: 2021 heat dome death review", url = "https://www2.gov.bc.ca/assets/gov/birth-adoption-death-marriage-and-divorce/deaths/coroners-service/death-review-panel/extreme%5Fheat%5Fdeath%5Freview%5Fpanel%5Freport.pdf" },

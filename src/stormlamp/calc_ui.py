@@ -468,18 +468,22 @@ _CSS = (
     color: var(--muted);
     text-align: center;
   }
-  /* Phones: the jump links stay in view as one row that scrolls sideways. Wrapped onto
-     three rows they would cover too much of the screen, which is why this bar used to be
-     unpinned here, leaving a very long page with no way back to the section list. */
+  /* Phones: keep all six plain-English jump links visible in two compact rows so
+     nothing clips off-screen to the right. */
   @media (max-width: 640px) {
     .jump-bar {
       top: 0;
-      flex-wrap: nowrap;
-      overflow-x: auto;
+      flex-wrap: wrap;
+      gap: 0.24rem;
+      padding: 0.35rem 0.4rem;
       border-radius: 0 0 var(--radius) var(--radius);
     }
-    .jump-link { flex: 0 0 auto; white-space: nowrap; }
-    section.calc-card { scroll-margin-top: 3.6rem; }
+    .jump-link {
+      min-height: 30px;
+      padding: 0.18rem 0.42rem;
+      font-size: 0.74rem;
+    }
+    section.calc-card { scroll-margin-top: 5.2rem; }
   }
   @media (max-width: 560px) {
     section.calc-card { padding: 0.8rem 0.85rem; }
@@ -740,7 +744,7 @@ _ENGINE_JS = """(function (root) {
     ];
     if (coldWater) {
       warnings.unshift(
-        "Very cold water (< 10\u00b0C / 50\u00b0F): EPA doubles the bleach dose for " +
+        "Very cold water (< 50\u00b0F / 10\u00b0C): EPA doubles the bleach dose for " +
           "very cold water. Wait 60 minutes (conservative cold-water margin; EPA " +
           "baseline is 30 min)."
       );
@@ -1281,8 +1285,8 @@ _ENGINE_JS = """(function (root) {
       if (tempC < -50.0 - EPS || tempC > 80.0 + EPS) {
         return {
           ok: false,
-          error: "Ambient battery temperature must be between -50\u00b0C and 80\u00b0C " +
-            "(-58\u00b0F to 176\u00b0F)."
+          error: "Ambient battery temperature must be between -58\u00b0F and 176\u00b0F " +
+            "(-50\u00b0C to 80\u00b0C)."
         };
       }
     }
@@ -1329,20 +1333,20 @@ _ENGINE_JS = """(function (root) {
     var warnings = [];
     if (freezeLockout) {
       warnings.push(
-        "DO NOT CHARGE LiFePO4 AT OR BELOW 0\u00b0C (32\u00b0F): Charging cold " +
+        "DO NOT CHARGE LiFePO4 AT OR BELOW 32\u00b0F (0\u00b0C): Charging cold " +
           "LiFePO4 cells (from wall AC, generator, or solar) causes permanent lithium " +
           "plating and fire risk. Effective solar input has been forced to 0 Wh/day until " +
-          "cells warm above 5\u00b0C."
+          "cells warm above 41\u00b0F (5\u00b0C)."
       );
     } else if (tempC !== null && tempC <= 5.0 + EPS) {
       warnings.push(
-        "NEAR-FREEZING CAUTION (<= 5\u00b0C / 41\u00b0F): Confirm internal cell core " +
+        "NEAR-FREEZING CAUTION (<= 41\u00b0F / 5\u00b0C): Confirm internal cell core " +
           "temperature is above your BMS/manufacturer charge cutoff before wall or solar charging."
       );
     } else if (solarTemperatureUnconfirmed) {
       warnings.push(
         "BATTERY TEMPERATURE UNCONFIRMED: Charging estimate assumes cells are " +
-          "safely above 0\u00b0C (32\u00b0F). Never charge LiFePO4 (wall AC or solar) at or below freezing."
+          "safely above 32\u00b0F (0\u00b0C). Never charge LiFePO4 (wall AC or solar) at or below freezing."
       );
     }
     if (usableWh <= 0) {
@@ -1464,17 +1468,17 @@ _ENGINE_JS = """(function (root) {
 
     var clinicalNote = null;
     if (tempC <= 0.0 + EPS) {
-      clinicalNote = "<= 0.0\u00b0C (32.0\u00b0F): Freezing / LiFePO4 DO NOT CHARGE cutoff.";
+      clinicalNote = "<= 32.0\u00b0F (0.0\u00b0C): Freezing / LiFePO4 DO NOT CHARGE cutoff.";
     } else if (tempC < 10.0 - EPS) {
-      clinicalNote = "< 10.0\u00b0C (50.0\u00b0F): Very cold water (EPA double bleach dose, 60 min wait).";
+      clinicalNote = "< 50.0\u00b0F (10.0\u00b0C): Very cold water (EPA double bleach dose, 60 min wait).";
     } else if (tempC >= 25.0 && tempC < 35.0 - EPS) {
-      clinicalNote = "< 35.0\u00b0C (95.0\u00b0F): Hypothermia threshold if measuring body temperature.";
+      clinicalNote = "< 95.0\u00b0F (35.0\u00b0C): Hypothermia threshold if measuring body temperature.";
     } else if (tempC >= 35.0 - EPS && tempC < 38.0 - EPS) {
-      clinicalNote = "35.0\u201337.9\u00b0C (95.0\u2013100.3\u00b0F): Normal human body temperature range.";
+      clinicalNote = "95.0\u2013100.3\u00b0F (35.0\u201337.9\u00b0C): Normal human body temperature range.";
     } else if (tempC >= 38.0 - EPS && tempC <= 45.0 + EPS) {
-      clinicalNote = ">= 38.0\u00b0C (100.4\u00b0F): Fever threshold if measuring body temperature.";
+      clinicalNote = ">= 100.4\u00b0F (38.0\u00b0C): Fever threshold if measuring body temperature.";
     } else if (tempC >= 100.0 - EPS) {
-      clinicalNote = ">= 100.0\u00b0C (212.0\u00b0F): Water boiling point at sea level.";
+      clinicalNote = ">= 212.0\u00b0F (100.0\u00b0C): Water boiling point at sea level.";
     }
 
     return {
@@ -2074,7 +2078,7 @@ _UI_JS = """(function () {
         byId("pwr-sun-h").value + " sun hours/day"
       : (tempText !== ""
         ? "Battery temperature entered; no solar panels"
-        : "Add solar panels or battery temperature (optional)");
+        : "Add solar panels or battery temperature");
 
     var out = byId("pwr-result");
     if (!res.ok) {
@@ -2089,18 +2093,18 @@ _UI_JS = """(function () {
     if (res.freezeLockout) {
       out.appendChild(
         el("div", { "class": "callout-danger", role: "alert" }, [
-          el("strong", null, "DO NOT CHARGE LiFePO4 AT OR BELOW 0\u00b0C (32\u00b0F)! "),
+          el("strong", null, "DO NOT CHARGE LiFePO4 AT OR BELOW 32\u00b0F (0\u00b0C)! "),
           "Solar charging has been set to 0 Wh/day in this autonomy estimate. " +
             "Disconnect ALL chargers (wall AC, generator, and solar) until battery " +
-            "cells warm above 5\u00b0C (41\u00b0F)."
+            "cells warm above 41\u00b0F (5\u00b0C)."
         ])
       );
     } else if (res.solarTemperatureUnconfirmed) {
       out.appendChild(
         el("div", { "class": "callout-warn", role: "alert" }, [
           el("strong", null, "SOLAR TEMPERATURE UNCONFIRMED: "),
-          "Enter ambient battery temperature to verify freeze lockout. Solar harvest " +
-            "assumes LiFePO4 cells are safely above 0\u00b0C (32\u00b0F)."
+          "Enter battery temperature to verify freeze lockout. Solar harvest " +
+            "assumes LiFePO4 cells are safely above 32\u00b0F (0\u00b0C)."
         ])
       );
     }
@@ -2631,12 +2635,12 @@ def render_calculators_page(
   </noscript>
 
   <nav class="jump-bar" aria-label="Calculator jump links">
-    <a class="jump-link" href="#water">1. Water Bleach</a>
-    <a class="jump-link" href="#ors">2. WHO ORS</a>
-    <a class="jump-link" href="#dosing">3. mg/kg Dosing</a>
-    <a class="jump-link" href="#canning">4. Canning &amp; Boil</a>
-    <a class="jump-link" href="#power">5. LiFePO4 Power</a>
-    <a class="jump-link" href="#units">6. Unit Converter</a>
+    <a class="jump-link" href="#water">1. Bleach for Water</a>
+    <a class="jump-link" href="#ors">2. Dehydration Drink</a>
+    <a class="jump-link" href="#dosing">3. Child Dose</a>
+    <a class="jump-link" href="#canning">4. Canning</a>
+    <a class="jump-link" href="#power">5. Battery Runtime</a>
+    <a class="jump-link" href="#units">6. Units</a>
   </nav>
 
   <!-- 1. Water Chlorination -->
@@ -2678,7 +2682,7 @@ def render_calculators_page(
       </label>
       <label class="check-label">
         <input id="water-cold" type="checkbox">
-        <span>Very cold water &lt;10&deg;C / 50&deg;F (EPA doubles dose; 60 min conservative wait)</span>
+        <span>Very cold water &lt;50&deg;F / 10&deg;C (EPA doubles dose; 60 min conservative wait)</span>
       </label>
     </div>
 
@@ -2773,13 +2777,13 @@ def render_calculators_page(
 
     <div class="form-grid">
       <div class="field">
-        <label for="dose-susp-mg">Liquid Strength on the Bottle (optional)</label>
+        <label for="dose-susp-mg">Liquid Strength on the Bottle</label>
         <div class="input-row strength-row">
           <input id="dose-susp-mg" type="number" min="0.1" step="any"
             placeholder="e.g. 160" inputmode="decimal" aria-label="Strength: milligrams">
           <span class="unit-word">mg per</span>
           <input id="dose-susp-ml" type="number" min="0.1" step="any"
-            placeholder="e.g. 5" inputmode="decimal" aria-label="Per this many millilitres">
+            placeholder="e.g. 5" inputmode="decimal" aria-label="Per this many milliliters">
           <span class="unit-word">mL</span>
         </div>
         <span class="hint">Printed on the label, for example &ldquo;160 mg per 5 mL&rdquo;.</span>
@@ -2801,7 +2805,7 @@ def render_calculators_page(
       <button type="button" class="chip-btn" id="dose-susp-clear">Clear Liquid</button>
     </div>
 
-    <div class="group-label">Optional safety limits, from the label or manual</div>
+    <div class="group-label">Safety limits from the label or manual</div>
     <div class="form-grid">
       <div class="field">
         <label for="dose-max-single">Max Single Dose (mg)</label>
@@ -2980,30 +2984,30 @@ def render_calculators_page(
       </div>
     </details>
     <details class="adv-fields" id="pwr-adv-solar">
-      <summary id="pwr-adv-solar-sum">Add solar panels or battery temperature (optional)</summary>
+      <summary id="pwr-adv-solar-sum">Add solar panels or battery temperature</summary>
       <div class="form-grid">
         <div class="field">
-          <label for="pwr-solar-w">Solar Panel Array (Watts, optional)</label>
+          <label for="pwr-solar-w">Solar Panel Array (Watts)</label>
           <input id="pwr-solar-w" type="number" min="0" step="any" value="0"
             inputmode="decimal">
         </div>
         <div class="field">
-          <label for="pwr-sun-h">Peak Sun Hours / Day (0&ndash;16, optional)</label>
+          <label for="pwr-sun-h">Peak Sun Hours / Day (0&ndash;16)</label>
           <input id="pwr-sun-h" type="number" min="0" max="16" step="any" value="4"
             inputmode="decimal">
         </div>
         <div class="field">
-          <label for="pwr-derate">Solar Derate % (10&ndash;100%, default 75%)</label>
+          <label for="pwr-derate">Real-world solar efficiency % (75% is typical)</label>
           <input id="pwr-derate" type="number" min="10" max="100" step="1" value="75"
             inputmode="decimal">
         </div>
         <div class="field">
-          <label for="pwr-temp">Ambient Battery Temp (optional)</label>
+          <label for="pwr-temp">Battery Temperature</label>
           <div class="input-row">
-            <input id="pwr-temp" type="number" step="any" placeholder="e.g. 20 or -5">
-            <select id="pwr-temp-unit" aria-label="Ambient temperature unit">
-              <option value="C" selected>&deg;C</option>
-              <option value="F">&deg;F</option>
+            <input id="pwr-temp" type="number" step="any" placeholder="e.g. 68 or 20">
+            <select id="pwr-temp-unit" aria-label="Battery temperature unit">
+              <option value="F" selected>&deg;F</option>
+              <option value="C">&deg;C</option>
             </select>
           </div>
         </div>
@@ -3054,30 +3058,30 @@ def render_calculators_page(
       <thead>
         <tr>
           <th>Clinical / Field Threshold</th>
-          <th>Celsius</th>
           <th>Fahrenheit</th>
+          <th>Celsius</th>
         </tr>
       </thead>
       <tbody>
         <tr>
           <td>LiFePO4 Charge Cutoff (DO NOT CHARGE)</td>
-          <td>&le; 0.0 &deg;C</td>
           <td>&le; 32.0 &deg;F</td>
+          <td>&le; 0.0 &deg;C</td>
         </tr>
         <tr>
           <td>Cold Water Disinfection (EPA double dose, 60 min wait)</td>
-          <td>&lt; 10.0 &deg;C</td>
           <td>&lt; 50.0 &deg;F</td>
+          <td>&lt; 10.0 &deg;C</td>
         </tr>
         <tr>
           <td>Hypothermia Threshold</td>
-          <td>&lt; 35.0 &deg;C</td>
           <td>&lt; 95.0 &deg;F</td>
+          <td>&lt; 35.0 &deg;C</td>
         </tr>
         <tr>
           <td>Fever Threshold</td>
-          <td>&ge; 38.0 &deg;C</td>
           <td>&ge; 100.4 &deg;F</td>
+          <td>&ge; 38.0 &deg;C</td>
         </tr>
       </tbody>
     </table>

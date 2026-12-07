@@ -223,3 +223,10 @@ def test_prep_ui_clear_checks_asks_before_wiping() -> None:
     assert "confirm(" not in page
     assert 'showToast("Nothing is checked yet.");' in handler
     assert ".btn[hidden] { display: none; }" in page
+
+
+def test_prep_ui_syncs_with_situation_and_omits_optional_labels() -> None:
+    page = render_prep_planner_page()
+    assert 'localStorage.getItem("stormlamp-situation")' in page
+    assert 'localStorage.setItem("stormlamp-situation"' in page
+    assert "(optional)" not in page.lower()

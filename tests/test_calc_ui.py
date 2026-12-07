@@ -64,13 +64,13 @@ def test_render_html_structure_and_zero_cdn() -> None:
     assert "font-size: 16px" in page
     assert "@media print" in page
     assert "@media (max-width: 640px)" in page
-    # The jump bar stays pinned on phones, as one sideways-scrolling row.
+    # The jump bar stays pinned on phones and wraps into two compact rows instead of clipping.
     assert ".jump-bar { position: static; }" not in page
-    phone_css = page.split("no way back to the section list. */")[1]
+    phone_css = page.split("nothing clips off-screen to the right. */")[1]
     phone_css = phone_css.split("@media (max-width: 560px)")[0]
     assert phone_css.lstrip().startswith("@media (max-width: 640px) {")
-    assert "flex-wrap: nowrap;" in phone_css and "overflow-x: auto;" in phone_css
-    assert ".jump-link { flex: 0 0 auto; white-space: nowrap; }" in phone_css
+    assert "flex-wrap: wrap;" in phone_css
+    assert "overflow-x: auto;" not in phone_css
     assert "LIFE-SAFETY VERIFICATION REQUIRED" not in page
     assert "Check the prescribed dose and the concentration on the bottle." in page
     assert "Use a tested recipe for your food and jar size." in page
@@ -1140,7 +1140,7 @@ def test_dosing_form_order_and_single_strength_row() -> None:
         dosing.index('id="dose-mgkg"'),
         dosing.index('id="dose-susp-mg"'),
         dosing.index('id="dose-susp-ml"'),
-        dosing.index("Optional safety limits, from the label or manual"),
+        dosing.index("Safety limits from the label or manual"),
         dosing.index('id="dose-max-single"'),
         dosing.index('id="dose-per-day"'),
         dosing.index('id="dose-max-daily"'),
@@ -1211,3 +1211,30 @@ def test_battery_answer_sits_near_the_inputs_and_solar_tiles_need_solar() -> Non
     assert ui_js.index('"Runtime Without Solar"') < ui_js.index('statTile("Usable Reserve"')
     # A rejected value inside a folded group unfolds it.
     assert 'byId("pwr-adv-battery").open = true;' in ui_js
+
+
+def test_calc_plain_english_jump_bar_fahrenheit_battery_and_no_optional_labels() -> None:
+    page = render_calculators_page()
+
+    jump = page.split('<nav class="jump-bar"')[1].split("</nav>")[0]
+    labels = re.findall(r'<a class="jump-link" href="#\w+">(.*?)</a>', jump)
+    assert labels == [
+        "1. Bleach for Water",
+        "2. Dehydration Drink",
+        "3. Child Dose",
+        "4. Canning",
+        "5. Battery Runtime",
+        "6. Units",
+    ]
+
+    temp_select = page.split('<select id="pwr-temp-unit"')[1].split("</select>")[0]
+    assert '<option value="F" selected>&deg;F</option>' in temp_select
+    assert '<option value="C">&deg;C</option>' in temp_select
+    assert "selected" not in temp_select.split('value="C"')[1]
+
+    solar_fold = page.split('<details class="adv-fields" id="pwr-adv-solar">')[1].split("</details>")[0]
+    assert "Real-world solar efficiency % (75% is typical)" in solar_fold
+    assert "Solar Derate %" not in page
+    assert "DO NOT CHARGE LiFePO4 AT OR BELOW 32\u00b0F (0\u00b0C)" in page
+    assert "(optional)" not in page.lower()
+    assert "Optional safety limits" not in page

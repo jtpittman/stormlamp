@@ -229,6 +229,63 @@ def _bold_lead_phrase(step_text: str) -> str:
     return f"<strong>{lead}</strong>{rest}"
 
 
+_CARD_DIAGRAMS: dict[str, str] = {
+    "choking": (
+        '<div class="card-diagram" role="img" aria-label="Choking body positions: '
+        'bend forward for 5 back blows, fist above navel for 5 inward-up thrusts, '
+        'and infant face-down along forearm for 5 back blows and heel-of-1-hand chest thrusts">'
+        '<div class="diag-box">'
+        '<svg width="96" height="44" viewBox="0 0 96 44" aria-hidden="true">'
+        '<circle cx="32" cy="14" r="5" fill="none" stroke="#000" stroke-width="2.2"/>'
+        '<path d="M32 19 L32 39 M24 26 L32 21" stroke="#000" stroke-width="2.2" fill="none"/>'
+        '<circle cx="62" cy="18" r="5" fill="none" stroke="#000" stroke-width="2.2"/>'
+        '<path d="M58 21 L44 28 L44 40" stroke="#000" stroke-width="2.2" fill="none"/>'
+        '<path d="M37 14 L46 21 M46 16 L47 22 L41 22" stroke="#000" stroke-width="2" fill="none"/>'
+        "</svg>"
+        '<span class="diag-cap">1. BEND FORWARD:<br>5 FIRM BACK BLOWS</span></div>'
+        '<div class="diag-box">'
+        '<svg width="96" height="44" viewBox="0 0 96 44" aria-hidden="true">'
+        '<circle cx="42" cy="11" r="4.8" fill="none" stroke="#000" stroke-width="2.2"/>'
+        '<circle cx="53" cy="12" r="4.8" fill="none" stroke="#000" stroke-width="2.2"/>'
+        '<rect x="40" y="18" width="16" height="21" rx="4" fill="none" stroke="#000" stroke-width="2.2"/>'
+        '<circle cx="51" cy="29" r="3" fill="#000"/>'
+        '<path d="M59 33 L52 26 M52 31 L52 26 L57 26" stroke="#000" stroke-width="2" fill="none"/>'
+        "</svg>"
+        '<span class="diag-cap">2. FIST ABOVE NAVEL:<br>5 INWARD-UP THRUSTS</span></div>'
+        '<div class="diag-box">'
+        '<svg width="96" height="44" viewBox="0 0 96 44" aria-hidden="true">'
+        '<path d="M20 20 L74 33" stroke="#000" stroke-width="3" stroke-linecap="round"/>'
+        '<ellipse cx="48" cy="23" rx="13" ry="5" transform="rotate(14 48 23)" '
+        'fill="#fff" stroke="#000" stroke-width="2.2"/>'
+        '<circle cx="65" cy="28" r="4.5" fill="#fff" stroke="#000" stroke-width="2.2"/>'
+        '<path d="M47 7 L47 16 M43 13 L47 17 L51 13" stroke="#000" stroke-width="2.2" fill="none"/>'
+        "</svg>"
+        '<span class="diag-cap">INFANT &lt;1 YR: FACE-DOWN<br>5 BACK BLOWS + 1-HAND CHEST</span></div>'
+        "</div>"
+    ),
+    "fire-gas-co": (
+        '<div class="card-diagram" role="img" aria-label="Gas meter valve: parallel to pipe is ON, '
+        'turn 1/4 turn with wrench until flat bar is crosswise (+) to pipe for OFF">'
+        '<div class="diag-box">'
+        '<svg width="110" height="42" viewBox="0 0 110 42" aria-hidden="true">'
+        '<rect x="48" y="3" width="14" height="36" fill="#fff" stroke="#000" stroke-width="2.2"/>'
+        '<rect x="41" y="12" width="28" height="18" rx="2" fill="#fff" stroke="#000" stroke-width="2.2"/>'
+        '<rect x="52" y="7" width="6" height="28" fill="#000"/>'
+        "</svg>"
+        '<span class="diag-cap">GAS ON: Bar in line with pipe</span></div>'
+        '<div class="diag-mid">1/4 TURN<br>WITH WRENCH<br><span aria-hidden="true">&#8594;</span></div>'
+        '<div class="diag-box">'
+        '<svg width="110" height="42" viewBox="0 0 110 42" aria-hidden="true">'
+        '<rect x="48" y="3" width="14" height="36" fill="#fff" stroke="#000" stroke-width="2.2"/>'
+        '<rect x="41" y="12" width="28" height="18" rx="2" fill="#fff" stroke="#000" stroke-width="2.2"/>'
+        '<rect x="35" y="18" width="40" height="6" fill="#000"/>'
+        "</svg>"
+        '<span class="diag-cap">GAS OFF: Bar CROSSWISE (+) to pipe</span></div>'
+        "</div>"
+    ),
+}
+
+
 def lint_binder_cards(cards: list[GoldenMinuteCard]) -> list[str]:
     """Validate cognitive-load limits on built-in printable emergency cards."""
     issues: list[str] = []
@@ -325,11 +382,19 @@ def render_interactive_binder_html(
 
         table_block = ""
         if card.table_headers and card.table_rows:
+            ncol = len(card.table_headers)
             ths = "".join(f"<th>{html.escape(h)}</th>" for h in card.table_headers)
-            trs = "".join(
-                "<tr>" + "".join(f"<td>{html.escape(cell)}</td>" for cell in row) + "</tr>"
-                for row in card.table_rows
-            )
+            tr_parts: list[str] = []
+            for row in card.table_rows:
+                span = ncol - len(row) + 1 if 1 < len(row) < ncol else 1
+                tds = "".join(
+                    f'<td colspan="{span}">{html.escape(cell)}</td>'
+                    if idx == 1 and span > 1
+                    else f"<td>{html.escape(cell)}</td>"
+                    for idx, cell in enumerate(row)
+                )
+                tr_parts.append(f"<tr>{tds}</tr>")
+            trs = "".join(tr_parts)
             table_block = (
                 '<table class="ref-table">'
                 f"<thead><tr>{ths}</tr></thead><tbody>{trs}</tbody></table>"
@@ -358,12 +423,15 @@ def render_interactive_binder_html(
                 "</div>"
             )
 
+        diagram_block = _CARD_DIAGRAMS.get(card.id, "")
+
         fill_block = ""
         if card.fill_in_fields:
             boxes = "".join(_fill_item_html(flbl) for flbl in card.fill_in_fields)
             fill_block = (
                 '<div class="fill-grid">'
-                '<div class="fill-hdr">WRITE IN BEFORE POSTING (OR PRE-FILL ABOVE):</div>'
+                '<div class="fill-hdr">WRITE IN BEFORE POSTING'
+                '<span class="screen-only"> (OR PRE-FILL ABOVE)</span>:</div>'
                 f"{boxes}</div>"
             )
 
@@ -391,6 +459,7 @@ def render_interactive_binder_html(
             f"{html.escape(card.first_action)}</div>"
             f"{table_block}"
             f"{steps_block}"
+            f"{diagram_block}"
             f"{dont_block}"
             f"{fill_block}"
             f'<footer class="card-ftr">'
@@ -680,6 +749,32 @@ def render_interactive_binder_html(
   .packet-index {{ columns: 2; column-gap: 1rem; list-style: none; padding: 0; font-size: .83em; }}
   .packet-index li {{ break-inside: avoid; margin-bottom: .2em; }}
   .step-list li {{ margin-bottom: 0.34rem; }}
+  .card-diagram {{
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 0.45rem;
+    margin: 0.35rem 0 0.45rem;
+    text-align: center;
+  }}
+  .card-diagram .diag-box {{
+    border: 1.5px solid #000000;
+    padding: 0.25rem 0.3rem;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+  }}
+  .card-diagram .diag-mid {{
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    font-weight: 900;
+    font-size: 0.76rem;
+    line-height: 1.2;
+  }}
+  .card-diagram svg {{ display: block; margin: 0 auto 0.14rem; }}
+  .card-diagram .diag-cap {{ font-size: 0.71rem; font-weight: 800; line-height: 1.18; }}
   .dont-box {{
     border: 2.5px dashed #000000;
     padding: 0.4rem 0.65rem;
@@ -742,6 +837,7 @@ def render_interactive_binder_html(
   body.layout-half .step-list {{ font-size: 0.84rem; }}
   body.layout-half .dont-box {{ font-size: 0.8rem; }}
   body.layout-half .fill-val {{ min-height: 6mm; }}
+  body.layout-half .card-diagram {{ display: none; }}
 
   @media (max-width: 640px) {{
     .binder-shell {{ padding: 0.6rem 0.6rem 0 0.6rem; }}
@@ -752,6 +848,10 @@ def render_interactive_binder_html(
   @media screen and (max-width: 640px) {{
     .card-hdr {{ flex-wrap: wrap; }}
     .hdr-right {{ flex-shrink: 1; min-width: 0; }}
+    .ref-table {{ font-size: 0.78rem; }}
+    .ref-table th, .ref-table td {{ padding: 0.22rem 0.28rem; }}
+    .card-diagram {{ gap: 0.25rem; }}
+    .card-diagram svg {{ max-width: 100%; height: auto; }}
   }}
 
   @media print {{

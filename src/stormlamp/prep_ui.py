@@ -1585,7 +1585,7 @@ _SCRIPT = r"""
       },
       {
         id: "router_ups",
-        title: "Mini-UPS for home router/modem & backup comms (optional)",
+        title: "Mini-UPS for home router/modem & backup comms",
         qty: "12V / USB-C",
         note: "Keeps fiber internet online during blackouts if your ISP stays powered " +
           "(check plug/voltage). Check if your phone supports satellite SOS; cheap " +
@@ -1832,10 +1832,40 @@ _SCRIPT = r"""
         foodModeOverride: state.foodModeOverride,
         checked: state.checked
       }));
+      const sit = JSON.parse(localStorage.getItem("stormlamp-situation") || "null") || {};
+      sit.counts = { adults: state.adults, children: state.children, dogs: state.dogs };
+      if (sit.home) {
+        if (state.dwelling === "house") sit.home = "house";
+        else if (state.dwelling === "apartment" && sit.home === "house") sit.home = "apartment";
+      }
+      localStorage.setItem("stormlamp-situation", JSON.stringify(sit));
     } catch (_) {}
   }
 
   function restoreState() {
+    try {
+      const sitRaw = localStorage.getItem("stormlamp-situation");
+      if (sitRaw) {
+        const sit = JSON.parse(sitRaw);
+        if (sit && typeof sit === "object") {
+          const hh = Array.isArray(sit.household) ? sit.household : [];
+          const wx = Array.isArray(sit.weather) ? sit.weather : [];
+          const c = (sit.counts && typeof sit.counts === "object") ? sit.counts : {};
+          if (Number.isInteger(c.adults) && c.adults >= 1 && c.adults <= 20) state.adults = c.adults;
+          if (Number.isInteger(c.children) && c.children >= 0 && c.children <= 20) {
+            state.children = c.children;
+          } else if (hh.indexOf("children") >= 0) state.children = 1;
+          if (Number.isInteger(c.dogs) && c.dogs >= 0 && c.dogs <= 10) state.dogs = c.dogs;
+          else if (hh.indexOf("pets") >= 0) state.dogs = 1;
+          if (sit.home === "apartment" || sit.home === "highrise") state.dwelling = "apartment";
+          else if (sit.home === "house") state.dwelling = "house";
+          if (hh.indexOf("baby") >= 0) state.pregnantOrNursing = true;
+          if (hh.indexOf("medical") >= 0) state.meds.add("daily_rx_meds");
+          if (wx.indexOf("cold") >= 0) state.conds.add("extreme_cold");
+          if (wx.indexOf("hot") >= 0) state.conds.add("extreme_heat");
+        }
+      }
+    } catch (_) {}
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (!raw) return;
@@ -2328,7 +2358,7 @@ def render_prep_planner_page(
           </div>
         </div>
         <div class="drawer-group">
-          <div class="drawer-group-title">Off-grid cooking &amp; backup power (optional)</div>
+          <div class="drawer-group-title">Off-grid cooking &amp; backup power</div>
           <div class="chip-row">
             <button type="button" class="chip" data-gear="gas_range">Gas stove (match-lit)</button>
             <button type="button" class="chip" data-gear="outdoor_stove">Camp stove / grill</button>
@@ -2351,7 +2381,7 @@ def render_prep_planner_page(
           </div>
         </div>
         <div class="drawer-group">
-          <div class="drawer-group-title">Conditions to plan for (optional)</div>
+          <div class="drawer-group-title">Conditions to plan for</div>
           <div class="chip-row">
             <button type="button" class="chip" data-cond="extreme_cold">Extreme cold</button>
             <button type="button" class="chip" data-cond="extreme_heat">Extreme heat</button>

@@ -284,7 +284,7 @@ def _item_html(site: _Site, item: dict[str, Any], *, group_tag: str = "") -> str
     title = f'<p class="t" id="t-{iid}">{_e(item["title"])}</p>'
     if kind == "check":
         title = f'<label class="t" id="t-{iid}" for="k-{iid}">{_e(item["title"])}</label>'
-    target = f'<p>{_e(item["target"])}</p>' if item.get("target") else ""
+    target = f'<p class="act">{_e(item["target"])}</p>' if item.get("target") else ""
     why = f'<p class="w">{_e(item["why"])}</p>' if item.get("why") else ""
     fields = "".join(_field_html(f) for f in item.get("fields", []))
     agree = _agree_html(item["agree"]) if item.get("agree") else ""
@@ -314,6 +314,21 @@ def situation_questions_html(plans: dict[str, Any], site: _Site) -> str:
             f'<div class="q" role="group" aria-label="{_e(label, quote=True)}"><p>{_e(label)}</p>'
             f'<div class="opts">{buttons}</div>{hint}</div>'
         )
+    questions.append(
+        '<div class="q" role="group" aria-label="5. How many of you?">'
+        '<p>5. How many of you? <span class="q-sub">(sets food &amp; water totals)</span></p>'
+        '<div class="cnt-row">'
+        '<label class="cnt-box"><span>Adults</span>'
+        '<input type="number" min="1" max="20" value="2" inputmode="numeric" data-cnt="adults">'
+        "</label>"
+        '<label class="cnt-box"><span>Kids</span>'
+        '<input type="number" min="0" max="20" value="0" inputmode="numeric" data-cnt="children">'
+        "</label>"
+        '<label class="cnt-box"><span>Dogs</span>'
+        '<input type="number" min="0" max="10" value="0" inputmode="numeric" data-cnt="dogs">'
+        "</label>"
+        "</div></div>"
+    )
     return "".join(questions)
 
 
@@ -322,7 +337,7 @@ def _situation_bar(plans: dict[str, Any], site: _Site) -> str:
     if site.offline:
         change = ""
         picker = (
-            '<details class="sitpick screen-only" id="sitpick"><summary>Answer the four questions</summary>'
+            '<details class="sitpick screen-only" id="sitpick"><summary>Answer the five questions</summary>'
             + situation_questions_html(plans, site)
             + '<p class="saved" id="sit-saved" role="status"></p></details>'
         )
@@ -332,7 +347,7 @@ def _situation_bar(plans: dict[str, Any], site: _Site) -> str:
     return (
         '<div class="sitbar screen-only" id="sitbar">'
         '<span class="sit-none">'
-        "Answer four questions about your household to see the parts that fit it.</span>"
+        "Answer five questions about your household to see the parts that fit it.</span>"
         '<span class="sit-some">Shown for: <span id="sit-chips"></span></span>'
         f"{change}"
         '<button type="button" class="linkbtn" id="show-all" aria-pressed="false">'
@@ -405,12 +420,11 @@ def _toc(title: str, entries: list[tuple[str, str]], other: tuple[str, str]) -> 
         f'<span class="st" data-status="{_e(sid, quote=True)}"></span></a>'
         for sid, label in entries
     )
-    jump = "".join(f'<a href="#{_e(sid, quote=True)}">{_e(label)}</a>' for sid, label in entries)
     return (
         f'<nav class="toc" aria-label="{_e(title)}"><h2>{_e(title)}</h2>{links}'
         '<button type="button" class="btn primary" data-print>Print or save your plan as PDF</button>'
         f'<a class="btn" href="{_e(other[1], quote=True)}">{_e(other[0])}</a></nav>',
-        f'<details class="jump"><summary>Jump to a section</summary>{jump}</details>',
+        f'<details class="jump"><summary>Jump to a section</summary>{links}</details>',
     )
 
 
@@ -547,7 +561,8 @@ def render_leave_page(plans: dict[str, Any], *, base_path: str = "/", offline: b
         + "".join(sugs)
         + '<div class="sug"><div><p class="t">Something else</p>'
         '<div class="row"><input type="text" id="own-trigger" aria-label="Write your own trigger" '
-        'placeholder="For example: the bridge we use is closed"></div></div>'
+        'placeholder="For example: the bridge we use is closed"></div>'
+        '<p class="own-msg screen-only" id="own-trigger-msg" role="status" aria-live="polite"></p></div>'
         '<button type="button" class="btn small" id="own-trigger-add">Add</button></div></div>'
         + "".join(templates)
         + "</section>"
@@ -584,9 +599,35 @@ def render_leave_page(plans: dict[str, Any], *, base_path: str = "/", offline: b
     )
 
     how = lv["how"]
+    routes_card = (
+        '<div class="box-card"><p class="k">Our routes and transport</p>'
+        + _field_html(
+            {
+                "id": "travel_how",
+                "label": "How we'll travel",
+                "placeholder": "For example: our car, or ride with Sam",
+            }
+        )
+        + _field_html(
+            {
+                "id": "route_main",
+                "label": "Main route out",
+                "placeholder": "Primary highway or road toward our hosts",
+            }
+        )
+        + _field_html(
+            {
+                "id": "route_backup",
+                "label": "Backup route (no highway)",
+                "placeholder": "Surface roads if the main highway jams",
+            }
+        )
+        + "</div>"
+    )
     how_html = (
         '<section class="part" id="how"><p class="eyebrow">Part 3</p>'
         f'<h2>{_e(how["heading"])}</h2><p class="intro">{_e(how["intro"])}</p>'
+        + routes_card
         + "".join(_item_html(site, it) for it in how["items"])
         + '<div class="box-card"><p class="k">If we can\'t reach each other</p>'
         + _field_html(

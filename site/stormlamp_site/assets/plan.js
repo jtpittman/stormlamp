@@ -71,6 +71,19 @@
     }
     var btn = document.getElementById('show-all');
     if (btn) { btn.textContent = showAll ? 'Show only my sections' : 'Show every section'; btn.setAttribute('aria-pressed', String(showAll)); }
+    var waterInp = document.getElementById('f-water_amount');
+    if (waterInp) {
+      var prep = load('stormlamp_prep_v2');
+      var c = (sit && sit.counts) || prep;
+      if (c && Number.isInteger(c.adults)) {
+        var eaters = Math.max(1, c.adults) + (c.children || 0);
+        var perDay = eaters * (p.indexOf('hot') !== -1 ? 1.5 : 1.0)
+          + (p.indexOf('baby') !== -1 ? 0.25 : 0)
+          + ((c.dogs || 0) * 45 + ((prep && prep.cats) || 0) * 10) / 128;
+        var gal14 = Math.ceil(perDay * 14);
+        waterInp.placeholder = 'For example: ' + gal14 + ' gallons (14 days for us)';
+      }
+    }
     progress();
   }
 
@@ -166,7 +179,16 @@
       list.appendChild(li0);
       var paper = document.createElement('li');
       paper.className = 'print-only write-trigger';
-      paper.textContent = 'We’ll leave when…';
+      var lead = document.createElement('p'); lead.className = 'wt-lead';
+      lead.textContent = 'We’ll leave when…';
+      paper.appendChild(lead);
+      [1, 2, 3].forEach(function (num) {
+        var ln = document.createElement('div'); ln.className = 'wt-line'; ln.textContent = num + '.';
+        paper.appendChild(ln);
+      });
+      var ex = document.createElement('p'); ex.className = 'wt-ex';
+      ex.textContent = 'Examples: officials order evacuation · two days without water or sewer · home below 50°F (10°C) · power out more than two weeks.';
+      paper.appendChild(ex);
       list.appendChild(paper);
     }
     bindInputs(list);
@@ -189,14 +211,25 @@
     });
   });
   var own = document.getElementById('own-trigger'), ownBtn = document.getElementById('own-trigger-add');
+  var ownMsg = document.getElementById('own-trigger-msg'), ownTimer = null;
   if (own && ownBtn) {
     var addOwn = function () {
       var v = own.value.trim(); if (!v) return;
       state.custom.push(v); own.value = ''; saveTriggers('custom');
+      if (ownMsg) {
+        ownMsg.textContent = 'Added to Our triggers above ✓';
+        if (ownTimer) clearTimeout(ownTimer);
+        ownTimer = setTimeout(function () { ownMsg.textContent = ''; }, 3000);
+      }
     };
     ownBtn.addEventListener('click', addOwn);
     own.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); addOwn(); } });
   }
+  document.querySelectorAll('.jump a').forEach(function (a) {
+    a.addEventListener('click', function () {
+      var d = a.closest('details'); if (d) d.open = false;
+    });
+  });
 
   // The offline copy has the situation questions on this page; they announce each change.
   document.addEventListener('stormlamp-situation', function (e) { sit = e.detail; applySituation(); });

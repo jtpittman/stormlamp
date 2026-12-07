@@ -757,7 +757,7 @@ def test_plan_pages_keep_answers_in_the_browser_under_a_strict_csp(tmp_path: Pat
     assert "We&#x27;ve talked these over and agreed on them" in leave
     assert 'data-print' in leave and "Not decided" in leave
     assert "first_agreed" not in leave and "second_agreed" not in leave
-    assert "We’ll leave when…" in leave
+    assert "We\u2019ll leave when\u2026" in leave
     assert "At least 1 gallon per person per day." in pages["stay/index.html"]
     assert "Includes blank planning forms" in leave
 
@@ -947,3 +947,28 @@ def test_gear_page_puts_survival_needs_before_communications_and_first_aid(tmp_p
     # Computer advice sits with the library computer, not at the top of the page.
     assert 'class="lead-own"' not in prep
     assert flat.index('class="lead-own"') > flat.index('<section id="library-host">')
+
+
+def test_ux_review_home_headcounts_apartment_item_and_leave_routes(tmp_path: Path) -> None:
+    pages = _build_site_pages(tmp_path)
+    home = pages["index.html"]
+    stay = pages["stay/index.html"]
+    leave = pages["leave/index.html"]
+
+    sit = home[home.index('id="situation"') : home.index('id="expect"')]
+    assert "5. How many of you?" in sit
+    for cnt in ("adults", "children", "dogs"):
+        assert f'data-cnt="{cnt}"' in sit
+    assert 'href="/stormlamp/stay/">Make your stay plan &rarr;</a>' in sit
+    assert 'id="sit-saved"' not in sit
+
+    assert 'data-item="apartment-water" data-show="apartment"' in stay
+    assert 'class="act"' in stay
+    assert 'data-f="meds_where"' in stay and 'data-f="gear_where"' in stay
+    jump = stay[stay.index('<details class="jump">') : stay.index("</details>")]
+    assert 'data-status="first-weeks"' in jump and 'data-status="h-baby"' in jump
+
+    assert "Our routes and transport" in leave
+    for fid in ("travel_how", "route_main", "route_backup"):
+        assert f'data-f="{fid}"' in leave
+    assert "wt-line" in leave and "wt-ex" in leave
