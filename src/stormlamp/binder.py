@@ -22,26 +22,26 @@ from stormlamp.manifest import BinderModule, GoldenMinuteCard, load_binder_modul
 from stormlamp.ui_theme import BASE_THEME_CSS, render_site_header
 
 PRESET_MODULES: dict[str, tuple[str, tuple[str, ...]]] = {
-    "starter": ("Default Core (9 cards)", ("core", "home", "grid", "local")),
+    "starter": ("Default set (10 cards)", ("core", "home", "grid", "evac", "local")),
     "family": (
         "Family w/ Infant & Kids",
-        ("core", "home", "grid", "infant", "medical", "local"),
+        ("core", "home", "grid", "evac", "infant", "medical", "local"),
     ),
     "expecting": (
         "Expecting / Birth",
-        ("core", "home", "grid", "infant", "birth", "local"),
+        ("core", "home", "grid", "evac", "infant", "birth", "local"),
     ),
     "apartment": (
         "Apartment / High-Rise",
-        ("core", "home", "grid", "housing", "climate", "local"),
+        ("core", "home", "grid", "evac", "housing", "climate", "local"),
     ),
     "offgrid": (
         "Rural / Off-Grid Power",
-        ("core", "home", "grid", "power", "climate", "local"),
+        ("core", "home", "grid", "evac", "power", "climate", "local"),
     ),
     "pets": (
         "Household w/ Pets",
-        ("core", "home", "grid", "pets", "local"),
+        ("core", "home", "grid", "evac", "pets", "local"),
     ),
     "all": (
         "All Modules (24 cards)",

@@ -31,7 +31,9 @@ def test_prep_ui_zero_cdn_csp_and_structure() -> None:
     assert "Sanitation &amp; Water-Savers" in page
     assert "Health &amp; Household Medical" in page
     assert 'id="sec-evac"' in page
-    assert "5-Minute Evacuation (Grab-and-Go Bag)" in page
+    assert "<h2>5. Go bag</h2>" in page
+    assert "Optional" not in page[page.index('id="sec-evac"') : page.index('id="sec-power"')]
+    assert page.index('id="sec-health"') < page.index('id="sec-evac"') < page.index('id="sec-power"')
     assert "ABC fire extinguisher or fire blanket" in page
     assert "Mini-UPS for home router/modem" in page
     assert "Heavy plastic sheeting, wide duct tape" in page
@@ -142,11 +144,12 @@ def test_python_and_js_math_parity() -> None:
         assert js_res["totalFoodLb"] == py_res["food"]["total_weight_lb"]
 
 
-def test_prep_ui_remembers_whether_grab_and_go_is_open() -> None:
+def test_prep_ui_go_bag_is_a_regular_section_in_every_printout() -> None:
+    """The go bag is part of the plan, not a folded extra that drops out of the printout."""
     page = render_prep_planner_page()
-    assert "evacOpen: !!(evacDetails && evacDetails.open)" in page
-    assert 'typeof saved.evacOpen === "boolean") evacDetails.open = saved.evacOpen' in page
-    assert 'addEventListener("toggle", function () { render(); saveState(); })' in page
+    assert '<section class="plan-sec" id="sec-evac">' in page
+    assert 'renderChecklist("list-evac", "evac", evacItems);' in page
+    assert "details.grab-sec" not in page and "evacOpen" not in page
 
 
 def test_prep_ui_notes_follow_the_unit_switch() -> None:

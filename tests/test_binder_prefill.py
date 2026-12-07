@@ -37,7 +37,7 @@ def test_prefill_never_fills_lookalike_labels() -> None:
     for label in (
         "Known Household Allergies",
         "Designated Shelter Room in Our Home",
-        "Primary & Alternate Evacuation Routes",
+        "Where We'll Meet if We Can't Reach Each Other",
         "Midwife / OB Emergency #",
         "Electric Utility Emergency #",
         "Local Emergency Repeater (Freq / Offset / Tone)",
@@ -121,7 +121,7 @@ def test_presets_add_modules_and_only_the_reset_replaces() -> None:
     assert page.count('class="preset-btn"') == len(PRESET_MODULES) - 1
     assert 'class="preset-btn" data-preset="starter"' not in page
     assert page.count('class="preset-reset" data-preset="starter"') == 1
-    assert "Reset to Default Core (9 cards)</button>" in page
+    assert "Reset to Default set (10 cards)</button>" in page
 
     add_handler = page.split("document.querySelectorAll('.preset-btn')) {\n    btn.addEventListener")[1]
     add_handler = add_handler.split("saveState();")[0]
@@ -200,3 +200,31 @@ def test_builder_has_no_group_badges_and_repeats_the_print_button() -> None:
     assert "printSelectedBtn.disabled = visible === 0;" in page
     # It never reaches paper: the whole builder bar is screen-only.
     assert ".screen-only, .builder-bar, .binder-shell { display: none !important; }" in page
+
+
+def test_default_cards_lead_with_staying_alive_and_leaving() -> None:
+    """AGENTS.md: staying alive and being ready to leave come first; first aid supports them."""
+    from pathlib import Path
+
+    from stormlamp.manifest import load_binder_modules_and_cards
+
+    root = Path(__file__).resolve().parents[1]
+    modules, cards = load_binder_modules_and_cards(root / "binder")
+    on = {m.id for m in modules if m.default_on}
+    defaults = [c.id for c in cards if c.default_selected or c.module in on]
+    assert defaults == [
+        "household-emergency-sheet",
+        "water-ors",
+        "fire-gas-co",
+        "downed-lines-electrical",
+        "evacuation-grab-and-go",
+        "cpr-aed",
+        "choking",
+        "severe-bleeding",
+        "burns-scalds",
+        "poisoning",
+    ]
+    evac = next(c for c in cards if c.id == "evacuation-grab-and-go")
+    text = " ".join([evac.title, evac.first_action, *evac.steps, *evac.never_do]).lower()
+    assert "72 hours" not in text and "two routes" not in text
+    assert "a week" in text and "backpack" in text and "leave early" in text

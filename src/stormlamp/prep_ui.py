@@ -731,40 +731,6 @@ _CSS = """
     min-height: 1.2em;
   }
 
-  details.grab-sec {
-    background: var(--card);
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
-    padding: 0.9rem 1.1rem;
-    margin-bottom: 0.85rem;
-  }
-  details.grab-sec summary {
-    list-style: none;
-    cursor: pointer;
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 0.5rem;
-    flex-wrap: wrap;
-  }
-  details.grab-sec summary::-webkit-details-marker { display: none; }
-  details.grab-sec[open] summary {
-    padding-bottom: 0.55rem;
-    margin-bottom: 0.65rem;
-    border-bottom: 1px solid var(--line);
-  }
-  details.grab-sec summary h2 {
-    margin: 0;
-    font-size: 1.05rem;
-    font-weight: 700;
-    color: var(--ink);
-  }
-  details.grab-sec .grab-chev {
-    font-size: 0.8rem;
-    color: var(--muted);
-    margin-left: 0.35rem;
-  }
-  details.grab-sec[open] .grab-chev { display: inline-block; transform: rotate(180deg); }
 
   details.sources {
     background: var(--card);
@@ -789,7 +755,7 @@ _CSS = """
 
   @media (max-width: 680px) {
     .wrap { padding: 0.65rem; }
-    header.site-hdr, .setup-card, .summary-strip, section.plan-sec, details.grab-sec, .export-card {
+    header.site-hdr, .setup-card, .summary-strip, section.plan-sec, .export-card {
       padding: 0.8rem 0.85rem;
     }
     h1 { font-size: 1.22rem; }
@@ -825,7 +791,7 @@ _CSS = """
     body { background: #ffffff; padding: 0; font-size: 10pt; color: #000000; }
     .wrap { max-width: none; padding: 0; }
     header.site-hdr, .setup-card, .mini-actions, .mode-toggle, .ref-links,
-    .export-card, details.sources, details.grab-sec:not([open]), li.gear-drawer-row, .public-print-hide {
+    .export-card, details.sources, li.gear-drawer-row, .public-print-hide {
       display: none !important;
     }
     .print-header {
@@ -845,14 +811,13 @@ _CSS = """
     .summary-strip .stat:nth-child(3) { display: none; }
     .summary-strip .stat:nth-child(2) { border-right: 0; }
     .stat-v { font-size: 12pt; }
-    section.plan-sec, details.grab-sec[open] {
+    section.plan-sec {
       border: 1px solid #bbbbbb;
       padding: 0.55rem 0.7rem;
       margin-bottom: 0.5rem;
       break-inside: avoid;
     }
-    .sec-head h2, details.grab-sec summary h2 { font-size: 11.5pt; }
-    details.grab-sec .grab-chev { display: none; }
+    .sec-head h2 { font-size: 11.5pt; }
     li.check-item { padding: 0.28rem 0; }
     .note-box { padding: 0.35rem 0.55rem; margin-bottom: 0.4rem; font-size: 9pt; }
   }
@@ -1699,7 +1664,7 @@ _SCRIPT = r"""
       },
       {
         id: "evac_cash",
-        title: "Cash in small notes, split between adults",
+        title: "Cash in small bills, split between adults",
         qty: "A few days' worth",
         note: "Card readers and ATMs fail in outages and attacks; in Ukraine in 2022 " +
           "banks capped withdrawals on the first day."
@@ -1722,7 +1687,7 @@ _SCRIPT = r"""
         id: "evac_layers",
         title: "Warm layers, rain jacket & spare socks",
         qty: peopleCount + " set" + (peopleCount > 1 ? "s" : ""),
-        note: "Pack for weeks, not days: people who expected a short trip were away " +
+        note: "Pack for weeks away: people who expected a short trip were away " +
           "far longer, into the cold."
       },
       {
@@ -1756,8 +1721,7 @@ _SCRIPT = r"""
         note: "Keep carriers accessible near the exit along with vet/microchip records."
       });
     }
-    const evacEl = document.getElementById("sec-evac");
-    renderChecklist("list-evac", "evac", evacItems, !!(evacEl && evacEl.open));
+    renderChecklist("list-evac", "evac", evacItems);
 
     updateProgress();
   }
@@ -1774,7 +1738,7 @@ _SCRIPT = r"""
         ") | Food ~" + fmtWt(p.totalFoodLb, 0) + " (" + fmtNum(p.dailyKcal, 0) + " kcal/day)",
       ""
     ];
-    document.querySelectorAll("section.plan-sec, details.grab-sec[open]").forEach(function (sec) {
+    document.querySelectorAll("section.plan-sec").forEach(function (sec) {
       const h = sec.querySelector("h2");
       if (h) lines.push(h.textContent.toUpperCase());
       sec.querySelectorAll("li.check-item").forEach(function (li) {
@@ -1862,8 +1826,7 @@ _SCRIPT = r"""
         meds: Array.from(state.meds),
         conds: Array.from(state.conds),
         foodModeOverride: state.foodModeOverride,
-        checked: state.checked,
-        evacOpen: !!(evacDetails && evacDetails.open)
+        checked: state.checked
       }));
     } catch (_) {}
   }
@@ -1893,15 +1856,7 @@ _SCRIPT = r"""
         state.foodModeOverride = saved.foodModeOverride;
       }
       if (saved.checked && typeof saved.checked === "object") state.checked = saved.checked;
-      // Reopen the grab-and-go section if it was open, so its ticks and the "ready" count
-      // look the same after a reload instead of appearing lost.
-      if (evacDetails && typeof saved.evacOpen === "boolean") evacDetails.open = saved.evacOpen;
     } catch (_) {}
-  }
-
-  const evacDetails = document.getElementById("sec-evac");
-  if (evacDetails) {
-    evacDetails.addEventListener("toggle", function () { render(); saveState(); });
   }
 
   // Event bindings
@@ -2052,10 +2007,10 @@ _SCRIPT = r"""
   window.StormlampPrep.rerender = render;
 
   restoreState();
-  // A link straight to the Grab-and-Go list (#sec-evac) opens it, whatever was saved.
-  if (window.location.hash === "#sec-evac" && evacDetails) evacDetails.open = true;
   render();
-  if (window.location.hash === "#sec-evac" && evacDetails) evacDetails.scrollIntoView();
+  // The checklists are drawn by script, so a link to a section (#sec-evac) lands after they exist.
+  const hashTarget = window.location.hash && document.getElementById(window.location.hash.slice(1));
+  if (hashTarget) hashTarget.scrollIntoView();
 })();
 """
 
@@ -2478,9 +2433,22 @@ def render_prep_planner_page(
     </div>
   </section>
 
+  <section class="plan-sec" id="sec-evac">
+    <div class="sec-head">
+      <h2>5. Go bag</h2>
+      <span class="sec-meta">Packed now, so you can leave in minutes</span>
+    </div>
+    <div class="note-box info">
+      <strong>Leave early.</strong> &ldquo;If it occurs to you that you need to evacuate, you
+      already should have evacuated.&rdquo; (a retired firefighter) Never delay leaving to gather
+      belongings.
+    </div>
+    <ul class="checklist" id="list-evac"></ul>
+  </section>
+
   <section class="plan-sec" id="sec-power">
     <div class="sec-head">
-      <h2>5. Power, Light &amp; Comms</h2>
+      <h2>6. Power, Light &amp; Comms</h2>
       <span class="sec-meta">Outage essentials</span>
     </div>
     <div id="power-notes"></div>
@@ -2491,20 +2459,6 @@ def render_prep_planner_page(
     </div>
   </section>
 
-  <details class="grab-sec" id="sec-evac">
-    <summary>
-      <h2>6. 5-Minute Evacuation (Grab-and-Go Bag)</h2>
-      <span class="sec-meta">
-        Optional &middot; Pack before you need it<span class="grab-chev">&#9660;</span>
-      </span>
-    </summary>
-    <div class="note-box info">
-      <strong>Leave early.</strong> &ldquo;If it occurs to you that you need to evacuate, you
-      already should have evacuated.&rdquo; (a retired firefighter) Never delay leaving to gather
-      belongings. When open, these items are included in your printout and copied checklist.
-    </div>
-    <ul class="checklist" id="list-evac"></ul>
-  </details>
 
   <section class="export-card" aria-label="Export and chat handoff">
     <div>

@@ -598,7 +598,7 @@ _GEAR_CSS = (
     font-size: 0.89rem;
     color: var(--ink);
   }
-  .lead-own h2 {
+  .lead-own h3 {
     margin: 0 0 0.3rem;
     font-size: 1.05rem;
     color: var(--ok);
@@ -832,6 +832,18 @@ _GEAR_CSS = (
   }
   .go-bag-box a { color: var(--accent); font-weight: 700; }
   .first-100 { border-left-color: var(--ok); }
+  .start-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.6rem;
+    margin-bottom: 0.6rem; }
+  .start-pair > div { margin-bottom: 0; }
+  .weeks-months { border: 1px solid var(--line); border-left: 4px solid var(--accent);
+    border-radius: var(--radius); background: var(--card); padding: 0.75rem 1rem;
+    font-size: 0.9rem; scroll-margin-top: 1rem; }
+  .weeks-months h3 { margin: 0 0 0.35rem; font-size: 1rem; }
+  .weeks-months p { margin: 0.3rem 0 0; }
+  .weeks-months ul { margin: 0.4rem 0 0; padding-left: 1.1rem; }
+  .weeks-months li { margin: 0.2rem 0; }
+  .weeks-months a { color: var(--accent); font-weight: 600; }
+  @media (max-width: 760px) { .start-pair { grid-template-columns: minmax(0, 1fr); } }
   .first-100 h3 { margin: 0 0 0.35rem; font-size: 1rem; }
   .first-100 ul { margin: 0 0 0.5rem; padding: 0; list-style: none; max-width: 30rem; }
   .first-100 li {
@@ -1149,6 +1161,19 @@ def _render_gear_item_card(item: ResolvedItem, *, order_no: int = 0, heading: st
     )
 
 
+# Shown at the top of the library-computer section, not the page: buying supplies comes first.
+_LEAD_OWN_HTML = """  <div class="lead-own" aria-label="Start with hardware you already own">
+    <h3>Start with what you already own</h3>
+    <p>
+      Check your closet before buying a computer. An old laptop (with a built-in battery and
+      screen), a spare Raspberry Pi, an existing NAS, or a used $80&ndash;$150 office mini-PC
+      (Lenovo Tiny, Dell OptiPlex Micro, HP EliteDesk) runs the full offline library, maps, and
+      encyclopedia. Spend on water, light, and phone power before buying a computer for AI.
+    </p>
+  </div>
+"""
+
+
 def render_gear_guide_page(
     resolved: ResolvedSurfaceCatalog,
     *,
@@ -1159,8 +1184,8 @@ def render_gear_guide_page(
     hdr = render_public_header(
         title="Hardware & Gear Guide",
         subtitle=(
-            "What to buy first, what to run the offline library on, and how to keep it "
-            "powered, starting with what you already own."
+            "What to buy for the first weeks, what to add to last for months, and what to run "
+            "the offline library on."
         ),
         active="gear",
         base_path=b,
@@ -1277,7 +1302,7 @@ def render_gear_guide_page(
         '  <div class="go-bag-box">\n'
         "    <strong>Start with your go bag.</strong> If you may have to leave in a hurry, most "
         "of what you need is not gear: documents, cash, medicines, food and a plan. Use the "
-        f'<a href="{html.escape(b + "prep/#sec-evac", quote=True)}">Grab-and-Go checklist</a> '
+        f'<a href="{html.escape(b + "prep/#sec-evac", quote=True)}">go bag list</a> '
         "in the Supply Planner and print the "
         f'<a href="{html.escape(b + "binder/#card-evacuation-grab-and-go", quote=True)}">'
         "5-minute evacuation card</a>.\n"
@@ -1287,7 +1312,7 @@ def render_gear_guide_page(
     # prices go stale and do not belong beside affiliate links.
     first_100_html = (
         '  <div class="first-100" id="first-100">\n'
-        "    <h3>Your first $100</h3>\n"
+        "    <h3>Starting out: your first $100</h3>\n"
         "    <ul>\n"
         "      <li>Two 5&ndash;7 gallon water jugs <span>$30&ndash;40</span></li>\n"
         "      <li>Plain bleach and a dropper <span>$5</span></li>\n"
@@ -1300,6 +1325,32 @@ def render_gear_guide_page(
         "before you buy.</p>\n"
         "  </div>\n"
     )
+    def _item_link(item_id: str, text: str) -> str:
+        if item_id not in by_id:
+            raise ValueError(f"Gear page links to missing catalog item {item_id!r}")
+        return f'<a href="#item-{html.escape(item_id, quote=True)}">{html.escape(text)}</a>'
+
+    stay_months = html.escape(b + "stay/#months", quote=True)
+    months_html = (
+        '  <div class="weeks-months" id="weeks-to-months">\n'
+        "    <h3>Already have a few weeks? Add what lasts for months</h3>\n"
+        "    <p>In long breakdowns, stored supplies run down and power comes and goes. These "
+        "are what people relied on, in the order of the stay plan.</p>\n"
+        "    <ul>\n"
+        "      <li>A cart or wagon and containers for hauling water, and "
+        + _item_link("water_treatment", "a filter and bleach")
+        + " to treat it</li>\n"
+        "      <li>A second way to cook that doesn't need electricity, with stored fuel. "
+        "Use it outdoors only.</li>\n"
+        "      <li>" + _item_link("battery_station", "A battery that solar can refill") + "</li>\n"
+        "      <li>A bucket toilet: heavy bags, absorbent, and a lid</li>\n"
+        "      <li>" + _item_link("co_smoke", "Battery carbon monoxide alarms") + "</li>\n"
+        "      <li>" + _item_link("cold_gear", "Warm sleeping gear") + " for cold winters, or a "
+        "battery fan for hot summers</li>\n"
+        "    </ul>\n"
+        f'    <p><a href="{stay_months}">Why these, with the evidence, in the stay plan</a></p>\n'
+        "  </div>\n"
+    )
     prep_section_html = (
         '<section id="durable-prep">\n'
         '  <div class="section-hdr">\n'
@@ -1307,7 +1358,7 @@ def render_gear_guide_page(
         "    <p>Any version of these is better than none. Tap an item to see what makes a "
         "good one and where to buy it.</p>\n"
         "  </div>\n"
-        f"{go_bag_html}{first_100_html}"
+        f'{go_bag_html}<div class="start-pair">{first_100_html}{months_html}</div>\n'
         + "\n".join(prep_parts)
         + "\n</section>"
     )
@@ -1362,12 +1413,14 @@ def render_gear_guide_page(
                 "</details>"
             )
             continue
+        own = _LEAD_OWN_HTML if sec_key == "library_host" else ""
         rendered_sections.append(
             f'<section id="{html.escape(anchor_id, quote=True)}">\n'
             '  <div class="section-hdr">\n'
             f"    <h2>{html.escape(heading)}</h2>\n"
             f"    <p>{html.escape(desc)}</p>\n"
             "  </div>\n"
+            f"{own}"
             f"  {cards}\n"
             "</section>"
         )
@@ -1385,21 +1438,11 @@ def render_gear_guide_page(
   {hdr}
 
   <main>
-  <section class="lead-own" aria-label="Start with hardware you already own">
-    <h2>Start with what you already own (or a used mini-PC)</h2>
-    <p>
-      Do not buy new hardware before checking your closet. An old laptop (with a built-in battery
-      and screen), a spare Raspberry Pi, an existing NAS, or a used $80&ndash;$150 corporate 1L
-      mini-PC (Lenovo Tiny / Dell OptiPlex Micro / HP EliteDesk) runs Stormlamp's full offline
-      library, maps and encyclopedia effortlessly. Spend your budget on a go bag, water, light
-      and phone power before buying a computer for AI.
-    </p>
-  </section>
-
 {disclosure_block}
   <nav class="jump-bar" aria-label="Gear guide sections">
     <a class="jump-link" href="#durable-prep">Prep gear</a>
-    <a class="jump-link" href="#first-100">First $100</a>
+    <a class="jump-link" href="#first-100">Starting out</a>
+    <a class="jump-link" href="#weeks-to-months">Weeks to months</a>
     <a class="jump-link" href="#power-ups">Backup power</a>
     <a class="jump-link" href="#library-host">Library computer</a>
     <a class="jump-link" href="#storage">Storage</a>

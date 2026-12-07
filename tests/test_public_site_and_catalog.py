@@ -846,16 +846,17 @@ def test_gear_page_puts_prep_gear_first_and_folds_the_rest(tmp_path: Path) -> No
     main = flat[flat.index("<main>") : flat.index("</main>")]
     # Order follows the page's own advice: prep gear, then computers, AI last.
     order = [
-        'class="lead-own"',
         'id="durable-prep"',
         'class="go-bag-box"',
         'id="first-100"',
+        'id="weeks-to-months"',
         'id="prep-core"',
         'id="prep-conflict"',
         'id="prep-pandemic"',
         'id="power-ups"',
         'id="prep-fuel"',
         'id="library-host"',
+        'class="lead-own"',
         'id="storage"',
         'id="inference-server"',
         'id="setup-details"',
@@ -927,11 +928,20 @@ def test_gear_page_groups_prep_gear_as_core_then_add_ons_by_scenario(tmp_path: P
     assert "shutoff wrench" not in pages["prep/index.html"].lower()
     # The go bag leads, and it points at the checklist and the card rather than at gear.
     go_bag = prep[prep.index('class="go-bag-box"') : prep.index('id="first-100"')]
-    assert 'href="/stormlamp/prep/#sec-evac">Grab-and-Go checklist</a>' in go_bag
+    assert 'href="/stormlamp/prep/#sec-evac">go bag list</a>' in go_bag
     assert 'href="/stormlamp/binder/#card-evacuation-grab-and-go">5-minute evacuation card</a>' in go_bag
     assert 'id="sec-evac"' in pages["prep/index.html"]
-    assert 'window.location.hash === "#sec-evac" && evacDetails' in pages["prep/index.html"]
+    assert "hashTarget.scrollIntoView()" in pages["prep/index.html"]
     # Rough prices live only in the first-$100 box; no item row carries one.
-    box = prep[prep.index('id="first-100"') : prep.index('id="prep-core"')]
-    assert "Your first $100" in box and "Rough US prices" in box
+    box = prep[prep.index('id="first-100"') : prep.index('id="weeks-to-months"')]
+    assert "Starting out: your first $100" in box and "Rough US prices" in box
     assert not re.search(r"\$\d", prep[prep.index('id="prep-core"') :])
+    # The next step for a household that already has a few weeks links to the stay plan and
+    # to catalog items that exist on the page.
+    months = prep[prep.index('id="weeks-to-months"') : prep.index('id="prep-core"')]
+    assert 'href="/stormlamp/stay/#months"' in months
+    for target in re.findall(r'href="#(item-[\w-]+)"', months):
+        assert f'id="{target}"' in prep, target
+    # Computer advice sits with the library computer, not at the top of the page.
+    assert 'class="lead-own"' not in prep
+    assert flat.index('class="lead-own"') > flat.index('<section id="library-host">')

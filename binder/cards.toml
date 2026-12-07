@@ -2,7 +2,7 @@ schema_version = 2
 
 # ==============================================================================
 # Stormlamp Zero-Watt Printable Prep Cards (3-Model Consensus Catalog)
-# - Default ON: `core`, `home`, `grid` (9 universal household cards)
+# - Default ON: `core`, `home`, `grid`, `evac` (10 cards for every household)
 # - Opt-In Modules: `infant`, `birth`, `medical`, `housing`, `power`, `climate`, `pets`
 # - Private household additions: `$CORPUS_ROOT/binder/custom_cards.toml` (`id = "local-..."`)
 # ==============================================================================
@@ -20,6 +20,11 @@ default_on = true
 [[modules]]
 id = "grid"
 label = "Grid-Down Water & Dehydration (ORS)"
+default_on = true
+
+[[modules]]
+id = "evac"
+label = "Leaving Fast (Go Bag & Reunion Plan)"
 default_on = true
 
 [[modules]]
@@ -57,13 +62,9 @@ id = "pets"
 label = "Dogs & Cats"
 default_on = false
 
-[[modules]]
-id = "evac"
-label = "5-Minute Evacuation (Grab-and-Go)"
-default_on = false
-
 # ------------------------------------------------------------------------------
-# DEFAULT ON: CORE LIFE-SAVING + FRIDGE SHEET (6 cards)
+# DEFAULT SET (10 cards): household sheet, safe water, fire & CO, downed lines,
+# leaving fast, then first aid. Staying alive and being ready to leave come first.
 # ------------------------------------------------------------------------------
 
 [[cards]]
@@ -99,6 +100,123 @@ fill_in_fields = [
 ]
 sources = ["fema-food-water-emergency"]
 deeper_refs = ["Offline maps & hospitals: http://stormlamp.local:8081/maps"]
+
+[[cards]]
+id = "water-ors"
+code = "B1"
+module = "grid"
+category = "water_food_safety"
+urgency = "immediate"
+default_selected = true
+placement = "Kitchen / Pantry"
+title = "Safe Drinking Water (Boil / Bleach) & Oral Rehydration (ORS)"
+use_when = "Tap water boil-notice/outage, or diarrhea/vomiting dehydration when pharmacies are closed."
+first_action = "FILTER CLOUDY WATER through clean cloth/coffee filter FIRST, then boil or chlorinate."
+summary = "Exact EPA boiling times, plain unscented bleach drop counts, and WHO 1-liter sugar-salt ORS recipe."
+table_headers = ["Method / Bleach %", "Exact Amount & Wait Time"]
+table_rows = [
+    ["Rolling Boil", "1 full min (3 min above 6,500 ft / 2,000 m)"],
+    ["5%–6% Plain Bleach", "2 drops / Liter (8 drops / US gal) -> wait 30 min"],
+    ["8.25% Plain Bleach", "6 drops / US gal (double if cloudy) -> wait 30 min"],
+    ["WHO 1-Liter ORS", "1 L safe water + 6 level tsp sugar + 1/2 level tsp salt"],
+]
+steps = [
+    "BLEACH SMELL CHECK: Use ONLY plain unscented household liquid bleach. Stir and wait 30 min (60 min if icy cold); water should have a faint chlorine smell.",
+    "WHO ORS TASTE CHECK: Dissolve 6 level tsp white sugar + 1/2 level tsp salt in 1 Liter safe water. Taste before giving — must be NO saltier than tears. Give small sips after each loose stool.",
+    "TWO-BUCKET SANITATION: Line two buckets (separate urine from solid waste; cover solids with ash/sawdust); bury human waste >=100 ft (30 m) downhill from water sources.",
+]
+never_do = [
+    "DO NOT use scented, splashless, or color-safe bleach, and NEVER mix bleach with ammonia/vinegar.",
+    "DO NOT exceed 1/2 level tsp salt per Liter in ORS, and NEVER give honey to infants <12 months.",
+]
+fill_in_fields = ["Stored Water & Unscented Bleach Location"]
+sources = ["epa-emergency-water", "fema-food-water-emergency", "who-pocket-pediatrics"]
+deeper_refs = ["Full EPA/WHO water & pediatric tables: [epa-emergency-water], [who-pocket-pediatrics]"]
+
+[[cards]]
+id = "fire-gas-co"
+code = "H1"
+module = "home"
+category = "water_food_safety"
+urgency = "critical_60s"
+default_selected = true
+placement = "Exit Door / Utility Area"
+title = "Home Fire, Natural Gas Smell & Carbon Monoxide (CO)"
+use_when = "Smoke/fire, rotten-egg gas odor or hissing pipe, CO alarm beeping, or sudden household headaches/nausea."
+first_action = "GET EVERYONE OUTDOORS TO FRESH AIR IMMEDIATELY — do not stop for belongings."
+summary = "Zero-spark gas evacuation, outdoor generator standoff, grease/battery fire rules, and gas shutoff."
+steps = [
+    "ROTTEN-EGG GAS SMELL: Walk straight outside WITHOUT touching light switches, phones, garage openers, or appliances. Only if meter is safely outdoors, turn main gas valve 1/4 turn with wrench until lug is CROSSWISE to pipe.",
+    "CARBON MONOXIDE (CO): Move everyone to fresh air if alarm sounds or multiple people feel dizzy/nauseated. Place portable generators >=20 feet (6 m) outdoors with exhaust pointed away from all windows/eaves.",
+    "SMOKE / HOUSE FIRE: Crawl low under smoke, feel closed doors with back of hand before opening, close doors behind you, meet at outdoor rally spot.",
+    "GREASE OR LITHIUM BATTERY FIRE: Grease pan -> slide metal lid over pan & turn burner off (NEVER throw water!). Swelling/smoking lithium battery -> evacuate room immediately, close door, call fire dept.",
+]
+never_do = [
+    "DO NOT flip ANY electrical switch, unplug cords, or strike flames if you smell gas.",
+    "DO NOT run a generator in a house, basement, or garage — even with garage door wide open.",
+]
+fill_in_fields = ["Gas Meter & Wrench Location", "Outdoor Family Meeting Point"]
+sources = ["fema-food-water-emergency"]
+deeper_refs = ["Post-disaster utility safety: [fema-food-water-emergency]"]
+
+[[cards]]
+id = "downed-lines-electrical"
+code = "H2"
+module = "home"
+category = "comms_power"
+urgency = "critical_60s"
+default_selected = true
+placement = "Breaker Panel / Glovebox"
+title = "Downed Power Lines, Car on Wire & Electrical Shock"
+use_when = "Storm-downed wire on ground/car, or person frozen to a live household circuit."
+first_action = "DO NOT TOUCH PERSON OR WIRE — keep everyone >=35 ft (10 m) back and kill power first."
+summary = "35-foot downed-wire standoff, jumping clear of a burning energized car, and breaker shutoff."
+steps = [
+    "DOWNED OUTDOOR POWER LINE: Stay >=35 feet (10 meters) away — farther on wet ground or if sparking. Assume EVERY fallen wire (even silent) is energized and lethal.",
+    "WIRE ON YOUR VEHICLE: STAY INSIDE CAR and warn others to stay 35 ft back. ONLY if vehicle catches fire: open door without touching metal frame, JUMP CLEAR with BOTH feet landing together (never touch car and ground at once), and SHUFFLE away keeping feet pressed together.",
+    "INDOOR ELECTRICAL SHOCK: Shut off main breaker or unplug cord FIRST before touching victim. Once power is confirmed off, check breathing and start CPR + AED (Card C1) if needed.",
+]
+never_do = [
+    "DO NOT try to push a high-voltage wire off a victim or car with a wooden broomstick, branch, or rope.",
+    "DO NOT step out of a wire-contacted vehicle with one foot on the ground and hand on the door.",
+]
+fill_in_fields = ["Main Electrical Breaker Location", "Electric Utility Emergency #"]
+sources = ["fema-food-water-emergency"]
+deeper_refs = ["Storm electrical hazards: [fema-food-water-emergency]"]
+
+[[cards]]
+id = "evacuation-grab-and-go"
+code = "E1"
+module = "evac"
+category = "comms_power"
+urgency = "immediate"
+default_selected = true
+placement = "Inside Front Closet / Go-Bag"
+title = "Leaving Fast: Go Bag Checklist & Reunion Plan"
+use_when = "An evacuation order, a fire or flood heading your way, or one of your household's triggers to leave is met."
+first_action = "LEAVE EARLY: when a trigger is met or an order comes, go. Never delay to gather belongings."
+summary = "Documents on your body, a week of medicines, cash, a backpack, warm layers, and where you'll meet."
+steps = [
+    "DOCUMENTS ON YOUR BODY: IDs, passports, and property papers in a waterproof pouch you wear, not in the bag.",
+    "MEDICINES FOR AT LEAST A WEEK: with names and doses written down, plus spare glasses.",
+    "CASH IN SMALL BILLS: split between adults. Card readers and ATMs may be down.",
+    "BACKPACK & CLOSED-TOE SHOES: wheeled suitcases break and get left behind on crowded platforms.",
+    "WARM LAYER, RAIN JACKET & SPARE SOCKS: pack for weeks away, not days.",
+    "KIDS & PETS: a card in each child's pocket with names and phone numbers; leash or crate pets with vet records.",
+    "PAPER MAP & FUEL: your routes out marked on a paper map; keep the tank at least half full.",
+]
+never_do = [
+    "DO NOT wait for the crowd: once roads jam or trains stop, there may be no way out.",
+    "DO NOT count on phones to find each other: agree on a meeting place and an out-of-area contact now.",
+]
+fill_in_fields = [
+    "Our Triggers to Leave",
+    "Where We'll Go (First & Second Choice)",
+    "Where We'll Meet if We Can't Reach Each Other",
+    "Out-of-Area Contact",
+]
+sources = ["fema-food-water-emergency"]
+deeper_refs = ["Evacuation & shelter basics: [fema-food-water-emergency]"]
 
 [[cards]]
 id = "cpr-aed"
@@ -232,93 +350,6 @@ never_do = [
 fill_in_fields = ["Poison Control # (US: 1-800-222-1222)", "Nearest 24/7 ER"]
 sources = ["who-pocket-pediatrics", "msf-clinical-guidelines"]
 deeper_refs = ["Specific antidotes & toxidromes: [msf-clinical-guidelines], [who-pocket-pediatrics]"]
-
-# ------------------------------------------------------------------------------
-# DEFAULT ON: HOME HAZARDS & GRID-DOWN WATER (3 cards)
-# ------------------------------------------------------------------------------
-
-[[cards]]
-id = "fire-gas-co"
-code = "H1"
-module = "home"
-category = "water_food_safety"
-urgency = "critical_60s"
-default_selected = true
-placement = "Exit Door / Utility Area"
-title = "Home Fire, Natural Gas Smell & Carbon Monoxide (CO)"
-use_when = "Smoke/fire, rotten-egg gas odor or hissing pipe, CO alarm beeping, or sudden household headaches/nausea."
-first_action = "GET EVERYONE OUTDOORS TO FRESH AIR IMMEDIATELY — do not stop for belongings."
-summary = "Zero-spark gas evacuation, outdoor generator standoff, grease/battery fire rules, and gas shutoff."
-steps = [
-    "ROTTEN-EGG GAS SMELL: Walk straight outside WITHOUT touching light switches, phones, garage openers, or appliances. Only if meter is safely outdoors, turn main gas valve 1/4 turn with wrench until lug is CROSSWISE to pipe.",
-    "CARBON MONOXIDE (CO): Move everyone to fresh air if alarm sounds or multiple people feel dizzy/nauseated. Place portable generators >=20 feet (6 m) outdoors with exhaust pointed away from all windows/eaves.",
-    "SMOKE / HOUSE FIRE: Crawl low under smoke, feel closed doors with back of hand before opening, close doors behind you, meet at outdoor rally spot.",
-    "GREASE OR LITHIUM BATTERY FIRE: Grease pan -> slide metal lid over pan & turn burner off (NEVER throw water!). Swelling/smoking lithium battery -> evacuate room immediately, close door, call fire dept.",
-]
-never_do = [
-    "DO NOT flip ANY electrical switch, unplug cords, or strike flames if you smell gas.",
-    "DO NOT run a generator in a house, basement, or garage — even with garage door wide open.",
-]
-fill_in_fields = ["Gas Meter & Wrench Location", "Outdoor Family Meeting Point"]
-sources = ["fema-food-water-emergency"]
-deeper_refs = ["Post-disaster utility safety: [fema-food-water-emergency]"]
-
-[[cards]]
-id = "downed-lines-electrical"
-code = "H2"
-module = "home"
-category = "comms_power"
-urgency = "critical_60s"
-default_selected = true
-placement = "Breaker Panel / Glovebox"
-title = "Downed Power Lines, Car on Wire & Electrical Shock"
-use_when = "Storm-downed wire on ground/car, or person frozen to a live household circuit."
-first_action = "DO NOT TOUCH PERSON OR WIRE — keep everyone >=35 ft (10 m) back and kill power first."
-summary = "35-foot downed-wire standoff, jumping clear of a burning energized car, and breaker shutoff."
-steps = [
-    "DOWNED OUTDOOR POWER LINE: Stay >=35 feet (10 meters) away — farther on wet ground or if sparking. Assume EVERY fallen wire (even silent) is energized and lethal.",
-    "WIRE ON YOUR VEHICLE: STAY INSIDE CAR and warn others to stay 35 ft back. ONLY if vehicle catches fire: open door without touching metal frame, JUMP CLEAR with BOTH feet landing together (never touch car and ground at once), and SHUFFLE away keeping feet pressed together.",
-    "INDOOR ELECTRICAL SHOCK: Shut off main breaker or unplug cord FIRST before touching victim. Once power is confirmed off, check breathing and start CPR + AED (Card C1) if needed.",
-]
-never_do = [
-    "DO NOT try to push a high-voltage wire off a victim or car with a wooden broomstick, branch, or rope.",
-    "DO NOT step out of a wire-contacted vehicle with one foot on the ground and hand on the door.",
-]
-fill_in_fields = ["Main Electrical Breaker Location", "Electric Utility Emergency #"]
-sources = ["fema-food-water-emergency"]
-deeper_refs = ["Storm electrical hazards: [fema-food-water-emergency]"]
-
-[[cards]]
-id = "water-ors"
-code = "B1"
-module = "grid"
-category = "water_food_safety"
-urgency = "immediate"
-default_selected = true
-placement = "Kitchen / Pantry"
-title = "Safe Drinking Water (Boil / Bleach) & Oral Rehydration (ORS)"
-use_when = "Tap water boil-notice/outage, or diarrhea/vomiting dehydration when pharmacies are closed."
-first_action = "FILTER CLOUDY WATER through clean cloth/coffee filter FIRST, then boil or chlorinate."
-summary = "Exact EPA boiling times, plain unscented bleach drop counts, and WHO 1-liter sugar-salt ORS recipe."
-table_headers = ["Method / Bleach %", "Exact Amount & Wait Time"]
-table_rows = [
-    ["Rolling Boil", "1 full min (3 min above 6,500 ft / 2,000 m)"],
-    ["5%–6% Plain Bleach", "2 drops / Liter (8 drops / US gal) -> wait 30 min"],
-    ["8.25% Plain Bleach", "6 drops / US gal (double if cloudy) -> wait 30 min"],
-    ["WHO 1-Liter ORS", "1 L safe water + 6 level tsp sugar + 1/2 level tsp salt"],
-]
-steps = [
-    "BLEACH SMELL CHECK: Use ONLY plain unscented household liquid bleach. Stir and wait 30 min (60 min if icy cold); water should have a faint chlorine smell.",
-    "WHO ORS TASTE CHECK: Dissolve 6 level tsp white sugar + 1/2 level tsp salt in 1 Liter safe water. Taste before giving — must be NO saltier than tears. Give small sips after each loose stool.",
-    "TWO-BUCKET SANITATION: Line two buckets (separate urine from solid waste; cover solids with ash/sawdust); bury human waste >=100 ft (30 m) downhill from water sources.",
-]
-never_do = [
-    "DO NOT use scented, splashless, or color-safe bleach, and NEVER mix bleach with ammonia/vinegar.",
-    "DO NOT exceed 1/2 level tsp salt per Liter in ORS, and NEVER give honey to infants <12 months.",
-]
-fill_in_fields = ["Stored Water & Unscented Bleach Location"]
-sources = ["epa-emergency-water", "fema-food-water-emergency", "who-pocket-pediatrics"]
-deeper_refs = ["Full EPA/WHO water & pediatric tables: [epa-emergency-water], [who-pocket-pediatrics]"]
 
 # ------------------------------------------------------------------------------
 # OPT-IN MODULE: INFANT UNDER 1 YEAR (2 cards)
@@ -711,39 +742,3 @@ never_do = [
 fill_in_fields = ["24/7 Emergency Vet Hospital & Phone #", "ASPCA Animal Poison # (888-426-4435)"]
 sources = ["fema-food-water-emergency"]
 deeper_refs = ["Veterinary references in Kiwix: /kiwix/ (wikivet)"]
-
-# ------------------------------------------------------------------------------
-# OPT-IN MODULE: 5-MINUTE EVACUATION / GRAB-AND-GO (1 card)
-# ------------------------------------------------------------------------------
-
-[[cards]]
-id = "evacuation-grab-and-go"
-code = "E1"
-module = "evac"
-category = "comms_power"
-urgency = "immediate"
-default_selected = false
-placement = "Inside Front Closet / Go-Bag"
-title = "5-Minute Evacuation: Grab-and-Go Checklist & Reunion Plan"
-use_when = "Wildfire, flood, gas leak, structural danger, or sudden evacuation order forces you to leave immediately."
-first_action = "LEAVE IMMEDIATELY WHEN ORDERED — grab pre-packed bag & shoes only if safe; never delay for belongings."
-summary = "Pre-packed backpack essentials, on-body ID/cash pouch, shoes/warm layer, pets/kids, and family reunion plan."
-steps = [
-    "GRAB PRE-PACKED BACKPACK & SHOES: Put on sturdy closed-toe walking shoes and grab your backpack (hands-free for stairs or debris).",
-    "KEEP ON-BODY WATERPROOF POUCH: IDs/passports, small-bill cash, written medication list, and printed family phone numbers & meeting spot.",
-    "TAKE MEDS & GLASSES: Grab at least 72 hours of critical prescriptions, spare eyeglasses, headlamp, power bank, water bottle, and snacks.",
-    "PACK ONE WARM / RAIN LAYER: Even in summer, pack a warm layer, wool socks, and rain shell — evacuations often stretch into cold nights.",
-    "KIDS & PETS FIRST: Put a name/parent-phone card in each child's pocket (use a soft carrier for infants); leash/crate pets with vet records.",
-    "LEAVE EARLY & FOLLOW TWO ROUTES: Keep car tank >= 1/2 full (or use pre-planned walk/transit route) and head to your designated reunion spot.",
-]
-never_do = [
-    "DO NOT delay evacuation to pack valuables, laptops, or extra luggage — minutes decide whether roads are still open.",
-    "DO NOT rely on cell service to pick a meeting point after splitting up — agree on your reunion spot now.",
-]
-fill_in_fields = [
-    "Primary & Alternate Evacuation Routes",
-    "Local & Out-of-Area Family Reunion Spot",
-    "Out-of-Area Family Check-In Contact",
-]
-sources = ["fema-food-water-emergency"]
-deeper_refs = ["Evacuation & shelter basics: [fema-food-water-emergency]"]
