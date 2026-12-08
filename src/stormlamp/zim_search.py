@@ -799,7 +799,8 @@ class ZimCorpusManager:
             domain_mult = 1.0 if zim_id else _zim_domain_multiplier(z_domain, query_domains)
             for entry_path, title, raw_score in arch.search(query, limit=per_archive):
                 t_bonus = _title_relevance_bonus(query, title, focused_core, extra_tokens)
-                combined = max(0.01, (raw_score + t_bonus) * domain_mult)
+                qa_factor = 0.88 if ".stackexchange." in cur_zim_id.lower() else 1.0
+                combined = max(0.01, (raw_score + t_bonus) * domain_mult * qa_factor)
                 candidates.append((combined, cur_zim_id, arch, entry_path, title))
 
         candidates.sort(key=lambda item: (-item[0], item[1], item[3]))
@@ -831,7 +832,8 @@ class ZimCorpusManager:
                 )
             except Exception:
                 md_text = ""
-            snippet = " ".join(md_text.split())[:360]
+            clean_md = re.sub(r"(?:^|\s)##+\s*", " ", md_text)
+            snippet = " ".join(clean_md.split())[:360]
             collected.append(
                 ZimHit(
                     zim_id=zim_id,

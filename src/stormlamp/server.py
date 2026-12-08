@@ -1761,40 +1761,48 @@ _READER_TRIM_JS = r"""
         if (!ctx) return null;
         ctx.drawImage(img, 0, 0, cw, ch);
         const data = ctx.getImageData(0, 0, cw, ch).data;
-        const xPad = Math.max(2, Math.round(cw * 0.02));
-        const yPad = Math.max(2, Math.round(ch * 0.025));
-        let minX = cw, maxX = -1, minY = ch, maxY = -1;
+        const xPad = Math.max(3, Math.round(cw * 0.018));
+        const yPad = Math.max(4, Math.round(ch * 0.03));
+        const colInk = new Int32Array(cw);
+        const rowInk = new Int32Array(ch);
         for (let y = yPad; y < ch - yPad; y++) {
-          let rowInk = 0;
           for (let x = xPad; x < cw - xPad; x++) {
             const idx = (y * cw + x) * 4;
             if (data[idx + 3] > 32) {
               const lum = 0.299 * data[idx] + 0.587 * data[idx + 1] + 0.114 * data[idx + 2];
-              if (lum < 234) {
-                rowInk++;
-                if (x < minX) minX = x;
-                if (x > maxX) maxX = x;
+              if (lum < 215) {
+                colInk[x]++;
+                rowInk[y]++;
               }
             }
           }
-          if (rowInk >= 2) {
+        }
+        let minX = cw, maxX = -1, minY = ch, maxY = -1;
+        for (let x = xPad; x < cw - xPad; x++) {
+          if (colInk[x] >= 2) {
+            if (x < minX) minX = x;
+            if (x > maxX) maxX = x;
+          }
+        }
+        for (let y = yPad; y < ch - yPad; y++) {
+          if (rowInk[y] >= 2) {
             if (y < minY) minY = y;
             if (y > maxY) maxY = y;
           }
         }
         if (maxX <= minX) {
-          bounds = { left: 0.08, right: 0.92, top: 0.04, bottom: 0.96 };
+          bounds = { left: 0.0, right: 1.0, top: 0.0, bottom: 1.0 };
           return bounds;
         }
         bounds = {
-          left: Math.max(0, (minX / cw) - 0.026),
-          right: Math.min(1, ((maxX + 1) / cw) + 0.026),
+          left: Math.max(0, (minX / cw) - 0.024),
+          right: Math.min(1, ((maxX + 1) / cw) + 0.024),
           top: minY < maxY ? Math.max(0, (minY / ch) - 0.022) : 0,
           bottom: minY < maxY ? Math.min(1, ((maxY + 1) / ch) + 0.022) : 1
         };
         return bounds;
       } catch (err) {
-        bounds = { left: 0.11, right: 0.89, top: 0.04, bottom: 0.96 };
+        bounds = { left: 0.05, right: 0.95, top: 0.03, bottom: 0.97 };
         return bounds;
       }
     };
@@ -1803,6 +1811,8 @@ _READER_TRIM_JS = r"""
       trimBtn.classList.toggle('btn-primary', enabled);
       trimBtn.textContent = enabled ? 'Full Page' : 'Trim Margins';
       viewport.classList.toggle('trimmed', enabled);
+      const frameEl = viewport.closest('.scan-frame');
+      if (frameEl) frameEl.classList.toggle('trimmed', enabled);
       if (!enabled) {
         img.style.width = '';
         img.style.maxWidth = '';
@@ -1814,7 +1824,7 @@ _READER_TRIM_JS = r"""
       const b = measureInkBounds();
       if (!b) return;
       const spanW = Math.max(0.1, b.right - b.left);
-      const zoom = Math.min(1.62, Math.max(1.18, 1.0 / spanW));
+      const zoom = Math.min(1.65, Math.max(1.0, 1.0 / spanW));
       const winFrac = 1.0 / zoom;
       const center = (b.left + b.right) * 0.5;
       const cropLeft = Math.max(0, Math.min(1 - winFrac, center - winFrac * 0.5));
@@ -7744,6 +7754,7 @@ def create_app(
   .scan-viewport.trimmed img {{
     margin-left: 0;
     margin-right: 0;
+    border-color: transparent;
   }}
   details.extracted {{
     background: var(--card);
@@ -7792,6 +7803,7 @@ def create_app(
     .reader-bar {{ order: 1; }}
     .jump-note {{ order: 1; margin: 0 0 0.6rem; }}
     .scan-frame {{ order: 2; margin-bottom: 0.6rem; padding: 0.4rem; }}
+    .scan-frame.trimmed {{ padding: 0.35rem 0.15rem; }}
     .callout-warn {{ order: 3; margin-bottom: 0.6rem; }}
     .doc-search {{ order: 4; }}
     details.extracted {{ order: 5; margin-bottom: 0.6rem; }}
