@@ -42,6 +42,14 @@ Write page copy the way FEMA's family plan forms, the Red Cross, New Zealand's G
 - **Don't label things "optional" or call household members "add-ons".** Use "Who's at home (pick any)".
 - **Form fields:** short labels ("Who", "Where", "Phone", "How long we can stay"). Show gaps as "Not decided" so they print.
 
+## Review, Walkthrough & Branch Workflow
+
+- **Propose before editing pages:** For page layout and content design, describe what you plan to change and talk it through before editing files.
+- **Decisions one at a time:** When walking through multiple suggested copy or design changes, present them one by one (current text next to suggested text with the reason) rather than handing over a long list at once.
+- **General-household defaults:** Design page defaults for a general household; keep situation-specific needs (pregnancy, infants, pets, specialized medical gear) as selectable options rather than the default focus.
+- **Real-browser walkthroughs:** UX reviews and site walkthroughs must drive a real browser (Playwright or equivalent) — click through pages, fill and toggle form inputs, open folded sections, and capture step screenshots. Reading HTML plus static renders is not a walkthrough.
+- **Work on `main` & respect remotes:** Work directly on `main` rather than creating or leaving the checkout on feature branches. Push to `origin` by default; push to `public` (which deploys the live site) only when explicitly asked, and never bypass the push guard.
+
 ## 1. Architecture, Isolation & Operating Modes
 
 1. **Decoupled `/v1` inference & first-class operating modes:**
