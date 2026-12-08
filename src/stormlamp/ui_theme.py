@@ -492,7 +492,7 @@ def render_section_subnav(*, active: str) -> str:
         norm = active
         entries = (
             ("chat", "/emergency/chat", "AI Chat"),
-            ("admin", "/emergency/admin", "Profiles & Appliance"),
+            ("admin", "/emergency/admin", "Settings & Admin"),
         )
         label = "AI Chat and appliance settings"
         prefix = "Chat:"

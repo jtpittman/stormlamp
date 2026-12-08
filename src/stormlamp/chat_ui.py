@@ -1,4 +1,4 @@
-"""Zero-CDN native AI Chat (/emergency/chat) and Profiles & Appliance (/emergency/admin) UI.
+"""Zero-CDN native AI Chat (/emergency/chat) and Settings & Admin (/emergency/admin) UI.
 
 Integrates directly with Stormlamp's warm-stone theme, shared site header, server-synced
 SQLite household profiles and chat threads, streaming SSE `/emergency/chat/api/completions`,
@@ -2316,9 +2316,9 @@ _ADMIN_JS = r"""
 
 
 def render_admin_page(*, show_ai_chat: bool = True, requires_passcode: bool = False) -> str:
-    """Render the zero-CDN Profiles & Appliance admin page (`/emergency/admin`)."""
+    """Render the zero-CDN Settings & Admin page (`/emergency/admin`)."""
     site_hdr = render_site_header(
-        title="Profiles & Appliance",
+        title="Settings & Admin",
         subtitle=(
             "Manage household chat profiles, default AI model, offline corpus storage, "
             "and uploaded manuals."
@@ -2342,7 +2342,7 @@ def render_admin_page(*, show_ai_chat: bool = True, requires_passcode: bool = Fa
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="icon" type="image/svg+xml" href="/emergency/favicon.svg">
-  <title>Profiles &amp; Appliance | Stormlamp</title>
+  <title>Settings &amp; Admin | Stormlamp</title>
   <style>
 {BASE_THEME_CSS}
 {_ADMIN_CSS}

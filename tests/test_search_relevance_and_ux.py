@@ -278,7 +278,7 @@ def test_search_scopes_reader_jump_manuals_filter_and_favicon(sample_clinical_co
     assert "Content-Security-Policy" in chat_resp.headers
     assert "connect-src 'self'" in chat_resp.headers["Content-Security-Policy"]
     assert 'aria-current="page">AI Chat</a>' in chat_resp.text
-    assert 'href="/emergency/admin">Profiles &amp; Appliance</a>' in chat_resp.text
+    assert 'href="/emergency/admin">Settings &amp; Admin</a>' in chat_resp.text
 
     cfg_none = load_settings(overrides={"CORPUS_ROOT": str(sample_clinical_corpus), "LLM_MODE": "none"})
     tc_none = TestClient(create_app(cfg_none, embedder=embedder))
