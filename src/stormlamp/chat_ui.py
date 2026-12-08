@@ -904,23 +904,35 @@ _CHAT_JS = r"""
     }
   }
 
+  const SOURCES_DRAWER_RE = new RegExp(
+    "<details[^>]*>\\s*<summary>(" +
+      "\\s*(?:<strong>)?\\s*Sources\\s*(?:&amp;|&)\\s*Original Manual Pages" +
+      "[^<]*(?:<\\/strong>)?[^<]*" +
+      ")<\\/summary>([\\s\\S]*?)<\\/details>",
+    "gi"
+  );
+
   function sanitizeMainMarkdownHtmlTags(md) {
-    return String(md || "")
-      .replace(
-        /<details>\s*<summary>[\s\S]*?Sources\s*(?:&amp;|&)\s*Original Manual Pages[\s\S]*?<\/details>/gi,
-        ""
-      )
-      .replace(/<\/?(?:details|summary)\b[^>]*>/gi, "")
+    let out = String(md || "");
+    if (out.indexOf("<") === -1) return out.trimEnd();
+    if (out.toLowerCase().indexOf("</details>") !== -1) {
+      SOURCES_DRAWER_RE.lastIndex = 0;
+      out = out.replace(SOURCES_DRAWER_RE, "");
+    }
+    return out
+      .replace(/<\/?(?:details|summary|strong)\b[^>]*>/gi, "")
       .trimEnd();
   }
 
   function splitSourcesDrawer(rawMd) {
     const text = String(rawMd || "");
-    const drawerRe =
-      /<details[^>]*>\s*<summary>[\s\S]*?Sources[\s\S]{1,8}?Original Manual Pages[\s\S]*?<\/details>/gi;
+    if (text.toLowerCase().indexOf("</details>") === -1) {
+      return { mainMd: sanitizeMainMarkdownHtmlTags(text), drawerBody: "", drawerTitle: "" };
+    }
+    SOURCES_DRAWER_RE.lastIndex = 0;
     let lastMatch = null;
     let cur;
-    while ((cur = drawerRe.exec(text)) !== null) {
+    while ((cur = SOURCES_DRAWER_RE.exec(text)) !== null) {
       lastMatch = cur;
     }
     if (!lastMatch || lastMatch.index === undefined) {
@@ -929,13 +941,16 @@ _CHAT_JS = r"""
     const before = text.slice(0, lastMatch.index);
     const after = text.slice(lastMatch.index + lastMatch[0].length);
     const mainMd = sanitizeMainMarkdownHtmlTags(before + (after.trim() ? "\n\n" + after : ""));
-    const tail = lastMatch[0];
-    const sumMatch = tail.match(/<summary>([\s\S]*?)<\/summary>/i);
-    const drawerTitle = sumMatch
-      ? sumMatch[1].replace(/<[^>]+>/g, "").replace(/&amp;/g, "&").trim()
-      : "Sources & Original Manual Pages";
-    const afterSum = tail.replace(/^[\s\S]*?<\/summary>\s*/i, "").replace(/<\/details>\s*$/i, "");
-    return { mainMd: mainMd, drawerBody: afterSum.trim(), drawerTitle: drawerTitle };
+    const drawerTitle =
+      String(lastMatch[1] || "")
+        .replace(/<[^>]+>/g, "")
+        .replace(/&amp;/g, "&")
+        .trim() || "Sources & Original Manual Pages";
+    return {
+      mainMd: mainMd,
+      drawerBody: String(lastMatch[2] || "").trim(),
+      drawerTitle: drawerTitle
+    };
   }
 
   function splitTableRow(line) {
@@ -1003,12 +1018,14 @@ _CHAT_JS = r"""
         container.appendChild(tbl);
         continue;
       }
-      const hMatch = trimmed.match(/^(#{1,4})\s+(.+)$/);
+      const hMatch = trimmed.match(/^(#{1,6})(?:\s+(.*))?$/);
       if (hMatch) {
-        const tag = hMatch[1].length <= 2 ? "h3" : "h4";
-        const hEl = document.createElement(tag);
-        appendInlineMarkdown(hEl, hMatch[2]);
-        container.appendChild(hEl);
+        if (hMatch[2] && hMatch[2].trim()) {
+          const tag = hMatch[1].length <= 2 ? "h3" : "h4";
+          const hEl = document.createElement(tag);
+          appendInlineMarkdown(hEl, hMatch[2].trim());
+          container.appendChild(hEl);
+        }
         i += 1;
         continue;
       }
@@ -1061,6 +1078,10 @@ _CHAT_JS = r"""
         )
       ) {
         pLines.push(lines[i].trim());
+        i += 1;
+      }
+      if (!pLines.length) {
+        pLines.push(trimmed);
         i += 1;
       }
       const p = document.createElement("p");
