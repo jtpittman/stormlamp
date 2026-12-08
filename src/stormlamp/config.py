@@ -91,6 +91,8 @@ class StormlampSettings:
     models_embed_root: Path
     manifest_path: Path
     binder_dir: Path
+    plans_path: Path
+    gear_path: Path
     eval_cases_path: Path
     llm_mode: str
     openai_base_url: str
@@ -277,6 +279,8 @@ def load_settings(
 
     manifest_path = Path(get_str("STORMLAMP_MANIFEST", str(root / "manifest.toml"))).resolve()
     binder_dir = Path(get_str("STORMLAMP_BINDER_DIR", str(root / "binder"))).resolve()
+    plans_path = Path(get_str("STORMLAMP_PLANS", str(root / "plans" / "plans.toml"))).resolve()
+    gear_path = Path(get_str("STORMLAMP_GEAR", str(root / "gear" / "gear.toml"))).resolve()
     eval_cases_path = Path(
         get_str("STORMLAMP_EVAL_CASES", str(root / "evals" / "emergency_cases.toml"))
     ).resolve()
@@ -286,6 +290,8 @@ def load_settings(
         models_embed_root=Path(get_str("MODELS_EMBED_ROOT", str(DEFAULT_MODELS_EMBED_ROOT))).resolve(),
         manifest_path=manifest_path,
         binder_dir=binder_dir,
+        plans_path=plans_path,
+        gear_path=gear_path,
         eval_cases_path=eval_cases_path,
         llm_mode=llm_mode,
         openai_base_url=base_url,

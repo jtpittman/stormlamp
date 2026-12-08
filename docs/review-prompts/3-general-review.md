@@ -7,7 +7,7 @@ You are a senior product engineer seeing Stormlamp for the first time. Review it
 Stormlamp is a free, open-source website that helps a household prepare to live through weeks to months without normal services: war, a severe pandemic, a cyber attack on infrastructure, or a natural disaster. It plans for failures that are worse and last longer than any recorded event, and it backs its advice with evidence from real events such as Ukraine, Gaza, Sarajevo, Puerto Rico after Hurricane Maria, and the Texas freeze.
 
 - Live site: https://jtpittman.github.io/stormlamp/
-- Source: https://github.com/jtpittman/stormlamp. Page copy and sources for the home page and both plans are in `site/plans.toml`. The product's priorities are in `AGENTS.md` under "Product Focus", and its copy rules under "Writing Copy".
+- Source: https://github.com/jtpittman/stormlamp. Page copy and sources for the home page and both plans are in `plans/plans.toml`. The product's priorities are in `AGENTS.md` under "Product Focus", and its copy rules under "Writing Copy".
 
 Pages:
 

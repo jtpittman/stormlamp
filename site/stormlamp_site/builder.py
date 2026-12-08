@@ -2,12 +2,12 @@
 
 Outputs:
   _site/index.html        — Home page: what to expect, your situation, the two plans, the tools
-  _site/stay/index.html   — Stay plan, from site/plans.toml
-  _site/leave/index.html  — Leave plan, from site/plans.toml
+  _site/stay/index.html   — Stay plan, from plans/plans.toml
+  _site/leave/index.html  — Leave plan, from plans/plans.toml
   _site/binder/index.html — Built strictly from tracked binder/cards.toml (never custom_cards.toml)
   _site/prep/index.html   — Public Supply Planner with collapsed inline gear drawers
   _site/calc/index.html   — Public Emergency Calculators with upstream manifest.toml source links
-  _site/gear/index.html        — Hardware & Gear Guide driven by site/gear_catalog.toml
+  _site/gear/index.html        — Hardware & Gear Guide: gear/gear.toml plus site/gear_catalog.toml
   _site/stormlamp-offline.zip  — Standalone offline bundle (both plans, cards, planner, calculators)
   _site/favicon.svg            — Inline Stormlamp SVG favicon
   _site/.nojekyll              — GitHub Pages marker
@@ -164,7 +164,7 @@ def _write_offline_zip_bundle(repo_root: Path, zip_path: Path) -> None:
     """Build deterministic `stormlamp-offline.zip`: the two plans and 3 tools, as standalone HTML."""
     icon_b64 = base64.b64encode(STORMLAMP_FAVICON_SVG.encode("utf-8")).decode("ascii")
     inline_icon = f"data:image/svg+xml;base64,{icon_b64}"
-    plans = load_plans(repo_root / "site" / "plans.toml")
+    plans = load_plans(repo_root / "plans" / "plans.toml")
 
     # 1. cards.html
     cards_hdr = render_offline_header(
@@ -344,7 +344,12 @@ def build_public_site(
     """Build the complete static Stormlamp public web suite into `output_dir`."""
     norm_base = normalize_base_path(base_path)
     cat_file = catalog_path if catalog_path is not None else (repo_root / "site" / "gear_catalog.toml")
-    catalog, lint = load_gear_catalog(cat_file, today=today, strict_freshness=False)
+    catalog, lint = load_gear_catalog(
+        cat_file,
+        specs_path=repo_root / "gear" / "gear.toml",
+        today=today,
+        strict_freshness=False,
+    )
     affiliate = AffiliateConfig.from_env(env)
     resolver = SourceResolver(repo_root / "manifest.toml", base_path=norm_base)
 
@@ -356,7 +361,7 @@ def build_public_site(
     )
 
     # 1. Home page (/), and the stay and leave plans (/stay/, /leave/)
-    plans = load_plans(repo_root / "site" / "plans.toml")
+    plans = load_plans(repo_root / "plans" / "plans.toml")
     landing_html, landing_csp = inject_csp_and_security_meta(
         render_home_page(plans, base_path=norm_base),
         base_path=norm_base,

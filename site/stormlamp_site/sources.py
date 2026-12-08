@@ -254,7 +254,7 @@ def build_public_calc_reference_bars(resolver: SourceResolver) -> dict[str, str]
     }
 
 
-# Sources behind the Supply Planner's go bag notes, by their label in `site/plans.toml`.
+# Sources behind the Supply Planner's go bag notes, by their label in `plans/plans.toml`.
 # The planner itself stays link-free (it also ships in the air-gapped app), so the public site
 # and the offline bundle pass this list in through the page's reference slots.
 PREP_GO_BAG_SOURCE_LABELS: tuple[str, ...] = (
@@ -292,7 +292,7 @@ def build_prep_go_bag_sources_html(plans: dict[str, Any], *, offline: bool = Fal
     urls = _plan_source_urls(plans, {})
     missing = [label for label in PREP_GO_BAG_SOURCE_LABELS if label not in urls]
     if missing:
-        raise KeyError(f"Go bag sources not found in site/plans.toml: {missing}")
+        raise KeyError(f"Go bag sources not found in plans/plans.toml: {missing}")
     items = []
     for label in PREP_GO_BAG_SOURCE_LABELS:
         url = urls[label]

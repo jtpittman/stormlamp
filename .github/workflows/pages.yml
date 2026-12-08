@@ -5,10 +5,15 @@ on:
     branches: [main]
     paths:
       - "site/**"
+      - "plans/**"
+      - "gear/**"
       - "binder/cards.toml"
       - "binder/golden-minute-binder.html"
       - "manifest.toml"
       - "src/stormlamp/binder.py"
+      - "src/stormlamp/plans.py"
+      - "src/stormlamp/gear.py"
+      - "src/stormlamp/static/plans/**"
       - "src/stormlamp/prep_specs.py"
       - "src/stormlamp/prep_ui.py"
       - "src/stormlamp/calc_ui.py"

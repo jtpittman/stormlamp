@@ -7,7 +7,7 @@ You are a fact-checker. Every factual claim on Stormlamp's home page, stay plan,
 Stormlamp is a free, open-source website that helps a household prepare to live through weeks to months without normal services: war, a severe pandemic, a cyber attack on infrastructure, or a natural disaster. It plans for failures that are worse and last longer than any recorded event, and it backs its advice with evidence from real events such as Ukraine, Gaza, Sarajevo, Puerto Rico after Hurricane Maria, and the Texas freeze.
 
 - Live site: https://jtpittman.github.io/stormlamp/
-- Source: https://github.com/jtpittman/stormlamp. Page copy and sources for the home page and both plans are in `site/plans.toml`. The product's priorities are in `AGENTS.md` under "Product Focus", and its copy rules under "Writing Copy".
+- Source: https://github.com/jtpittman/stormlamp. Page copy and sources for the home page and both plans are in `plans/plans.toml`. The product's priorities are in `AGENTS.md` under "Product Focus", and its copy rules under "Writing Copy".
 
 Pages:
 
@@ -33,7 +33,7 @@ The readers are ordinary households, often on a phone, sometimes stressed. Some 
 
 ## What to check
 
-**Which claims.** List them from `site/plans.toml`, then confirm in the browser that each one appears on the page as written and that its source link opens the right document. Cover:
+**Which claims.** List them from `plans/plans.toml`, then confirm in the browser that each one appears on the page as written and that its source link opens the right document. Cover:
 - the "What to expect" numbered notes on the home page;
 - every item on `/stay/` and `/leave/`, including the sections that appear only for some households (pick every situation option to reveal them);
 - the go bag on `/prep/` and the "Leaving Fast" card on `/binder/`.

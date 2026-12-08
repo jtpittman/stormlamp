@@ -12,8 +12,7 @@
   <nav class="tools" id="tools" aria-label="Tools">
     <a href="{prep}"><b>Supply Planner</b><span>How much, for how long</span></a>
     <a href="{binder}"><b>Print Cards</b><span>For when screens are dead</span></a>
-    <a href="{calc}"><b>Calculators</b><span>Bleach, battery, and doses</span></a>
-    <a href="{gear}"><b>Gear guide</b><span>What to buy, in order</span></a>
+    <a href="{calc}"><b>Calculators</b><span>Bleach, battery, and doses</span></a>{gear_tile}
   </nav>
 
   <section class="card" id="situation">
@@ -78,15 +77,4 @@
     </ul>
     <p style="margin:0.8rem 0 0"><a class="btn" href="{stay}#months">See them in the stay plan</a></p>
   </section>
-
-  <section class="card" id="self-host">
-    <h2>Set up your own offline library</h2>
-    <p class="intro">Run your own offline library at home: medical manuals, maps, and an encyclopedia, with AI search
-      if you want it, on a spare laptop or Raspberry Pi. Any phone on your home Wi-Fi can open it when the internet is
-      down. It takes some setup.</p>
-    <div class="actions">
-      <a class="btn" href="{github}" target="_blank" rel="noopener">How to set it up</a>
-      <a class="btn" href="{gear}#library-host">What hardware you need</a>
-      {download}
-    </div>
-  </section>
+{self_host}

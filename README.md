@@ -102,6 +102,7 @@ Edit `.env` to point `LLM_BASE_URL` at any OpenAI-compatible `/v1` endpoint:
 #### Open Your Appliance
 
 - **Plain-HTTP emergency library (any phone/tablet):** `http://127.0.0.1:8081/emergency` (or `http://<lan-ip>:8081/emergency`)
+- **Household plan, stay plan, leave plan & gear guide:** `http://127.0.0.1:8081/emergency/plan`, `/emergency/stay`, `/emergency/leave` & `/emergency/gear`
 - **Household supply planner & offline calculators:** `http://127.0.0.1:8081/emergency/prep` & `http://127.0.0.1:8081/emergency/calc`
 - **Customize & print prep cards:** `http://127.0.0.1:8081/emergency/binder`
 - **Offline vector maps & distance/azimuth ruler:** `http://127.0.0.1:8081/maps`

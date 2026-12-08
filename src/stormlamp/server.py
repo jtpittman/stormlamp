@@ -46,6 +46,7 @@ from stormlamp.calc_ui import render_calculators_page
 from stormlamp.calculators import CALCULATOR_TOOL_SCHEMA, run_calculator
 from stormlamp.config import OffgridSettings, load_settings
 from stormlamp.fetcher import VerificationError
+from stormlamp.gear import load_gear_items, render_gear_page
 from stormlamp.ingest import (
     custom_doc_id_for_path,
     delete_custom_document,
@@ -78,6 +79,13 @@ from stormlamp.maps import (
     load_map_gazetteer,
     lookup_offline_map_landmarks,
     resolve_bundled_maps_static_dir,
+)
+from stormlamp.plans import (
+    app_plan_site,
+    load_plans,
+    render_home_page,
+    render_leave_page,
+    render_stay_page,
 )
 from stormlamp.prep_planner import PREP_PLANNER_TOOL_SCHEMA, run_prep_planner
 from stormlamp.prep_ui import render_prep_planner_page
@@ -5007,6 +5015,59 @@ def create_app(
             indexed_doc_ids=indexed_ids,
             show_ai_chat=_has_ai_chat_route(request),
         )
+        return _html_response_with_csp(html_doc)
+
+    def _load_plan_content() -> dict[str, Any]:
+        # Read on each request, like the print cards, so an edit shows without a restart.
+        try:
+            return load_plans(cfg.plans_path)
+        except FileNotFoundError as exc:
+            raise HTTPException(
+                status_code=503,
+                detail=(
+                    f"The plan pages need {cfg.plans_path}, and it is missing. Restore "
+                    "plans/plans.toml from the repository, or set STORMLAMP_PLANS to its path."
+                ),
+            ) from exc
+
+    @app.get("/emergency/plan", response_class=HTMLResponse, include_in_schema=False)
+    def emergency_plan_home(request: Request) -> HTMLResponse:
+        html_doc = render_home_page(
+            _load_plan_content(),
+            app_plan_site(show_ai_chat=_has_ai_chat_route(request)),
+            page_title="Plan | Stormlamp",
+            header_title="Plan",
+            header_subtitle="Answer five questions, then make a plan to stay and a plan to leave.",
+        )
+        return _html_response_with_csp(html_doc)
+
+    @app.get("/emergency/stay", response_class=HTMLResponse, include_in_schema=False)
+    def emergency_stay_plan(request: Request) -> HTMLResponse:
+        html_doc = render_stay_page(
+            _load_plan_content(), app_plan_site(show_ai_chat=_has_ai_chat_route(request))
+        )
+        return _html_response_with_csp(html_doc)
+
+    @app.get("/emergency/leave", response_class=HTMLResponse, include_in_schema=False)
+    def emergency_leave_plan(request: Request) -> HTMLResponse:
+        html_doc = render_leave_page(
+            _load_plan_content(), app_plan_site(show_ai_chat=_has_ai_chat_route(request))
+        )
+        return _html_response_with_csp(html_doc)
+
+    @app.get("/emergency/gear", response_class=HTMLResponse, include_in_schema=False)
+    def emergency_gear_guide(request: Request) -> HTMLResponse:
+        try:
+            items = load_gear_items(cfg.gear_path)
+        except FileNotFoundError as exc:
+            raise HTTPException(
+                status_code=503,
+                detail=(
+                    f"The Gear page needs {cfg.gear_path}, and it is missing. Restore "
+                    "gear/gear.toml from the repository, or set STORMLAMP_GEAR to its path."
+                ),
+            ) from exc
+        html_doc = render_gear_page(items, app_plan_site(show_ai_chat=_has_ai_chat_route(request)))
         return _html_response_with_csp(html_doc)
 
     @app.get("/emergency/prep", response_class=HTMLResponse, include_in_schema=False)

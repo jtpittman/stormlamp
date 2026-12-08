@@ -1,0 +1,508 @@
+# Stormlamp gear: what to buy and what to look for
+# ==============================================================================
+# One list for every copy of Stormlamp. The self-hosted app's Gear page shows it
+# as written. The hosted site adds current products to it from
+# site/gear_catalog.toml, which the app never ships.
+#
+# - No shop names, product links, or prices here. This file is copied into the
+#   Docker image.
+# - Say what makes a good one: sizes, ratings, certifications, and what to avoid.
+# - `buy_locally_note` is shown under a component when no product is listed.
+# ==============================================================================
+
+schema_version = 1
+
+# ------------------------------------------------------------------------------
+# DURABLE PREP ITEMS (shown in the Supply Planner and on the Gear page)
+# Commodity grocery/household items are intentionally omitted.
+# ------------------------------------------------------------------------------
+
+[[items]]
+id = "water_treatment"
+surfaces = ["prep", "gear"]
+prep_item_id = "water_treatment"
+gear_section = "durable_prep"
+title = "Water Filter & Bleach"
+risk_class = "life_safety"
+summary = "A water filter, plus plain unscented bleach and a dropper to disinfect water."
+chain_of_custody_note = "Buy water filters strictly from the manufacturer or authorized outdoor dealers so hollow-fiber membranes arrive with intact factory seals, lot traceability, and warranty support."
+specs = [
+  "Hollow-fiber or ceramic filter rated <=0.2 micron absolute (removes bacteria and Cryptosporidium/Giardia cysts) or NSF/ANSI 53 cyst-certified.",
+  "Backflushable design with standard 28 mm bottle/bag threads; protect wet filters from freezing (freezing cracks fibers silently).",
+  "Pair with plain unscented household bleach (5.25-8.25% NaOCl, <1 year old) + 1 mL dropper for viral inactivation.",
+]
+
+[[items.components]]
+id = "microfilter"
+name = "Hollow-Fiber Squeeze / Gravity Microfilter"
+spec = "<=0.2 micron absolute, backflushable, standard bottle threads"
+
+[[items.components]]
+id = "bleach_dropper"
+name = "Plain Unscented Bleach (5.25-8.25% NaOCl) & Dropper"
+spec = "Regular unscented liquid NaOCl (no splashless/scents/gel) + 1 mL dropper"
+buy_locally_note = "Buy fresh plain unscented household bleach at a local grocery or hardware store (check manufacture date; degrades after ~1 year) plus a 1 mL dropper from any pharmacy."
+
+# ------------------------------------------------------------------------------
+
+[[items]]
+id = "stored_water"
+surfaces = ["prep", "gear"]
+prep_item_id = "stored_water"
+gear_section = "durable_prep"
+title = "Water Storage Containers"
+risk_class = "standard"
+summary = "Sturdy food-safe jugs or drums, in a size your household can lift and store."
+specs = [
+  "Food-grade HDPE (recycling #2), BPA-free, stored out of direct sunlight to prevent algae.",
+  "5-7 gal rigid jugs (42-58 lb full) for houses/garages, or carryable <=10 L (2.5-3 gal) jugs / stackable bricks for stairs and apartments.",
+  "55-gal drums for 30+ day storage require a bung wrench and dedicated manual siphon pump.",
+]
+
+[[items.components]]
+id = "rigid_jug"
+name = "Rigid 7-Gallon Food-Grade Water Container"
+spec = "BPA-free HDPE #2, integrated carry handle and ventable spigot"
+
+[[items.components]]
+id = "bathtub_bladder"
+name = "Apartment Option: Food-Grade Bathtub Water Bladder"
+spec = "Single-use BPA-free food-grade LDPE liner (60-100 gal) + hand siphon"
+buy_locally_note = "Optional pre-storm backup for apartments while tap water still flows; store flat next to your tub and fill ahead of incoming storms."
+
+# ------------------------------------------------------------------------------
+
+[[items]]
+id = "n95_masks"
+surfaces = ["prep", "gear"]
+prep_item_id = "n95_masks"
+gear_section = "durable_prep"
+title = "N95 Masks"
+risk_class = "life_safety"
+summary = "Close-fitting N95 masks for airborne illness. They also filter smoke and dust."
+chain_of_custody_note = "Source NIOSH-approved N95 respirators strictly from authorized industrial or medical distributors so every box carries verifiable NIOSH TC-84A approval numbers, manufacturer lot codes, and fresh elastic straps."
+specs = [
+  "NIOSH-approved N95 only (TC-84A-XXXX printed on each respirator; dual head straps, never ear loops).",
+  "Moldable metal nose clip with interior foam pad for a reliable nose-bridge seal.",
+  "Try one on before an emergency to check seal; store unopened boxes cool, dry, and out of UV light.",
+]
+
+[[items.components]]
+id = "niosh_n95"
+name = "NIOSH-Approved Particulate N95 Respirators (Box of 20)"
+spec = "NIOSH TC-84A certified, dual headband straps, foam nose bridge"
+
+# ------------------------------------------------------------------------------
+
+[[items]]
+id = "wound_care"
+surfaces = ["prep", "gear"]
+prep_item_id = "wound_care"
+gear_section = "durable_prep"
+title = "Wound Care & Bleeding Control"
+risk_class = "life_safety"
+summary = "Everyday first-aid basics from a pharmacy, plus a tourniquet and pressure bandage for serious bleeding."
+chain_of_custody_note = "Purchase tourniquets, hemostatic agents, and sterile trauma dressings strictly from the manufacturer or authorized medical distributors to ensure verified CoTCCC windlass strength, sterile lot dates, and unbroken chain of custody."
+specs = [
+  "Everyday basics: nitrile gloves, sterile 4x4 gauze, roller gauze, medical tape, irrigation syringe, tweezers, and a fast-read digital thermometer.",
+  "Optional Stop-the-Bleed add-on: CoTCCC-recommended tourniquet (CAT Gen 7 or SOFTT-W), compressed sterile gauze, and pressure dressing.",
+  "Audit sterile expiration dates yearly; take a free local Stop the Bleed class before you ever need a tourniquet.",
+]
+
+[[items.components]]
+id = "trauma_add_on"
+name = "CoTCCC Hemorrhage-Control Trauma Add-On"
+spec = "CoTCCC-recommended windlass tourniquet + compressed sterile gauze + pressure bandage"
+
+[[items.components]]
+id = "basic_pharmacy_kit"
+name = "Everyday Bandages, Gauze, Gloves & Digital Thermometer"
+spec = "Nitrile gloves, sterile gauze pads, paper/cloth tape, antiseptic wipes, digital thermometer"
+buy_locally_note = "Assemble the everyday wound-care kit at your local pharmacy so supplies match family sensitivities and are easy to restock."
+
+# ------------------------------------------------------------------------------
+
+[[items]]
+id = "lighting"
+surfaces = ["prep", "gear"]
+prep_item_id = "lighting"
+gear_section = "durable_prep"
+title = "Headlamps"
+risk_class = "standard"
+summary = "Hands-free light for each person, so nobody relies on candles."
+specs = [
+  "Dedicated red-light mode preserves night vision and keeps Stormlamp B&W prep cards readable without glare.",
+  "Regulated low mode (~10-50 lumens) running 20+ hours on a single battery set.",
+  "Dual-fuel (USB-C rechargeable pack OR standard AAA/AA cells), lockout switch, and IPX4+ rain resistance.",
+]
+
+[[items.components]]
+id = "headlamp"
+name = "Dual-Fuel LED Headlamp with Red-Light Mode"
+spec = "Red LED mode, lockout switch, accepts AAA/AA or rechargeable pack"
+
+# ------------------------------------------------------------------------------
+
+[[items]]
+id = "power_banks"
+surfaces = ["prep", "gear"]
+prep_item_id = "power_banks"
+gear_section = "durable_prep"
+title = "Power Banks for Phones"
+risk_class = "life_safety"
+summary = "USB-C battery packs that recharge a phone two to four times. Keep them charged."
+chain_of_custody_note = "Lithium-ion packs require verified cell protection and BMS cutoffs to avoid thermal runaway. Purchase UL 2056 / ETL listed packs directly from the manufacturer or authorized electronics retailers with serial-number recall tracking."
+specs = [
+  "10,000-20,000 mAh (37-74 Wh) capacity — 2-4 full phone charges while staying compact.",
+  "Bidirectional USB-C Power Delivery (>=20 W) for fast recharge during brief vehicle or generator runs.",
+  "UL 2056 / ETL safety listing; top up to ~80% every 6 months and retire any swollen or impact-damaged pack.",
+]
+
+[[items.components]]
+id = "usb_c_bank"
+name = "UL-Certified USB-C PD Power Bank (10,000-20,000 mAh)"
+spec = "UL 2056 listed, bidirectional USB-C PD >=20 W, low-current mode helpful for small gear"
+
+# ------------------------------------------------------------------------------
+
+[[items]]
+id = "radio"
+surfaces = ["prep", "gear"]
+prep_item_id = "radio"
+gear_section = "durable_prep"
+title = "Battery AM/FM Radio (weather alerts optional)"
+risk_class = "standard"
+summary = "AA-powered AM/FM radio that keeps receiving news and instructions when cell towers and internet fail. Weather alerts are a useful extra in the US."
+specs = [
+  "Receives AM/FM broadcast bands plus your region's weather/alert band (e.g. all 7 NOAA VHF channels 162.400-162.550 MHz with SAME county filtering in North America, or DAB / shortwave where used).",
+  "Standard AA or AAA battery bay required — treat hand-crank and miniature solar cells as backup only.",
+  "Simple physical tuning dial or pre-programmed local stations so anyone in the household can use it in the dark.",
+]
+
+[[items.components]]
+id = "noaa_radio"
+name = "NOAA Weather Alert Radio (SAME + AA Backup)"
+spec = "All 7 NOAA channels, SAME county alert filtering, AA battery backup"
+
+# ------------------------------------------------------------------------------
+
+[[items]]
+id = "co_smoke"
+surfaces = ["prep", "gear"]
+prep_item_id = "co_smoke"
+gear_section = "durable_prep"
+title = "Battery-Powered CO & Smoke Alarms"
+risk_class = "life_safety"
+summary = "Carbon monoxide and smoke alarms that keep working when the power is out."
+chain_of_custody_note = "Electrochemical CO sensors have finite 7-10 year lifespans. Buy UL 2034 / UL 217 listed alarms directly from the manufacturer or major authorized hardware distributors so manufacture dates, certifications, and recall notices are verifiable."
+specs = [
+  "UL 2034 listed carbon monoxide alarm with digital ppm peak display (catches low-level CO buildup early).",
+  "Battery-powered (10-year sealed lithium or replaceable AA) — AC-only alarms go silent during outages.",
+  "UL 217 listed photoelectric smoke alarms on every floor; check manufacture date on the back cover.",
+]
+
+[[items.components]]
+id = "co_alarm"
+name = "Battery-Powered Digital Carbon Monoxide Alarm (UL 2034)"
+spec = "UL 2034 listed, digital ppm readout, battery operation during grid loss"
+
+# ------------------------------------------------------------------------------
+# CONDITIONAL PREP ITEMS (battery_solar, air_bio, extreme_cold)
+# ------------------------------------------------------------------------------
+
+[[items]]
+id = "battery_station"
+surfaces = ["prep", "gear"]
+prep_item_id = "battery_station"
+gear_section = "power_ups"
+title = "Portable Power Station & Solar Panel"
+risk_class = "life_safety"
+stormlamp_mode = "power"
+idle_watts = "10-25 W (AC inverter ON) / 1-3 W (DC-only)"
+load_watts = "1,000-2,000 W continuous AC"
+summary = "A large rechargeable battery with a folding solar panel, for medical devices, a fridge and the library computer."
+chain_of_custody_note = "High-energy LiFePO4 stations contain 1-2+ kWh of stored energy and high-current inverters. Purchase UL 2743 listed systems directly from the manufacturer or authorized distributors for verified BMS firmware, 0 C charge lockout, and warranty/recall support."
+specs = [
+  "LiFePO4 (LFP) chemistry ONLY (3,000+ cycles, dramatically safer thermal profile than NMC).",
+  "UL 2743 / CE safety listing, pure sine wave AC output matched to local voltage (120V/230V), and verified 0 C (32 F) low-temperature charging cutoff.",
+  "Fast AC wall recharge rate (0-80% in ~1 hour) matters during rolling blackouts when grid power only returns for 1-2 hours at a time.",
+  "Keep AC inverter OFF when powering only DC/USB-C loads — AC inverters burn 10-25 W idle continuously.",
+  "Standard MC4 / XT60 solar input; check cold-weather panel Voc against the station's MPPT voltage ceiling.",
+]
+tradeoffs = [
+  "A 1 kWh LiFePO4 pack runs a 6 W Stormlamp Library Host + router via DC for ~4-6 days with zero solar, or indefinitely with a single 100-200 W panel.",
+  "A ~50 W electric blanket runs ~12-16 hours on a 1 kWh station (far more efficient than a space heater); use a pure sine wave station, never on infants, and never pair with a hot-water bottle.",
+  "Running a full-size refrigerator (~1,000-1,500 Wh/day) or a 170 W AI workstation drains 1 kWh in under a day — test real loads ahead of time in the Battery Calculator.",
+]
+
+[[items.components]]
+id = "lfp_station"
+name = "1 kWh Class LiFePO4 Power Station (UL 2743)"
+spec = "LiFePO4, UL 2743, pure sine wave, 100 W USB-C DC + 12V DC ports, MPPT solar input"
+
+[[items.components]]
+id = "solar_panel"
+name = "100W-200W Portable Folding Monocrystalline Solar Panel"
+spec = "MC4 output, ETFE weatherproof lamination, Voc verified below station MPPT limit"
+
+# ------------------------------------------------------------------------------
+
+[[items]]
+id = "air_filter"
+surfaces = ["prep", "gear"]
+prep_item_id = "air_filter"
+gear_section = "durable_prep"
+title = "Air Purifier (HEPA or box-fan filter)"
+risk_class = "standard"
+summary = "Filters the air in one room, including the fine particles that carry viruses. It also clears smoke."
+specs = [
+  "True HEPA (99.97% at 0.3 micron) with CARB zero-ozone certification — avoid ionizers or disable them.",
+  "OR DIY Corsi-Rosenthal box: post-2012 UL-listed 20-inch box fan + four 20x20x2 inch MERV-13 filters + duct tape.",
+  "Keep sealed spare filters on hand; heavy wildfire smoke loads filters in days.",
+]
+
+[[items.components]]
+id = "hepa_purifier"
+name = "Low-Watt True HEPA Room Purifier (Non-Ionizing)"
+spec = "True HEPA, CARB zero-ozone, low-speed draw <15 W for battery compatibility"
+
+[[items.components]]
+id = "corsi_rosenthal"
+name = "DIY Corsi-Rosenthal Box (20\" Box Fan + 4x MERV-13 Filters)"
+spec = "UL-listed post-2012 20-inch box fan + four 20x20x2 inch MERV-13 filters + duct tape"
+buy_locally_note = "Buy a standard 20-inch UL-listed box fan, four 20x20x2 inch MERV-13 pleated HVAC filters, and duct tape at your local hardware store."
+
+# ------------------------------------------------------------------------------
+
+[[items]]
+id = "cold_gear"
+surfaces = ["prep", "gear"]
+prep_item_id = "cold_gear"
+gear_section = "durable_prep"
+title = "Cold-Weather Sleeping Gear & Thermos"
+risk_class = "standard"
+summary = "Warm sleeping bags, insulated pads, and a thermos or hot-water bottle for nights without heating."
+specs = [
+  "Sleeping bags with ISO/EN comfort rating matched to unheated winter indoor lows (synthetic fill handles dampness better than down).",
+  "Closed-cell foam sleeping pad (R-value >= 2.0) underneath — bare floors strip body heat rapidly.",
+  "Vacuum thermos (boil water once during power/stove windows) and rubber hot-water bottle (fill with hot, not boiling, water; never pair with an electric blanket).",
+]
+
+[[items.components]]
+id = "sleeping_bag"
+name = "ISO-Rated Synthetic Sleeping Bag"
+spec = "ISO/EN comfort rated (~20 F / -6 C for cold climates), synthetic insulation"
+
+# Gear page only. Shutoff tools used to be bundled into cold_gear (for draining pipes before
+# a freeze); they are for a broken gas or water line after an earthquake, fire or storm, so
+# they are their own item. The Supply Planner keeps its pipe-draining advice as text.
+[[items]]
+id = "shutoff_tools"
+surfaces = ["gear"]
+gear_section = "durable_prep"
+title = "Gas & Water Shutoff Tools"
+risk_class = "standard"
+summary = "A wrench and a water key that fit your own valves, kept beside them, so you can shut off a broken gas or water line."
+specs = [
+  "Find your gas meter valve and your main water shutoff now, and test-fit the tools before you need them.",
+  "Gas: shut it off only if you smell gas or hear it hissing, and only if the meter is safely outdoors. Turn the valve a quarter turn until the lug is crosswise to the pipe. Leave turning it back on to the gas company.",
+  "Water: closing the main after a break stops flooding, and keeps the clean water already in your pipes and water heater from draining away or mixing with dirty supply water.",
+  "Store the tools at the valves and write the location on the Home Fire & Gas card.",
+]
+
+[[items.components]]
+id = "shutoff_wrench"
+name = "Water-Main Curb Key & Non-Sparking Gas Shutoff Wrench"
+spec = "Matched to your home's exact curb valve and gas meter shutoff tab"
+buy_locally_note = "Test-fit your water curb valve and gas meter valve first, then pick up the matching shutoff key and non-sparking wrench at a local hardware store."
+
+# ------------------------------------------------------------------------------
+# SELF-HOSTED STORMLAMP HARDWARE & POWER GUIDE (/gear ONLY)
+# ------------------------------------------------------------------------------
+
+[[items]]
+id = "hw_library_host"
+surfaces = ["gear"]
+gear_section = "library_host"
+title = "Computer for the Offline Library (old laptop, mini-PC or Raspberry Pi)"
+risk_class = "standard"
+stormlamp_mode = "none"
+idle_watts = "3-8 W idle"
+load_watts = "10-25 W peak"
+summary = "Use an old laptop or a used office mini-PC first. If you buy something for the job, a small Intel N100 mini-PC or a Raspberry Pi 5 serves the manuals, maps, encyclopedia and calculators for days on a small battery."
+specs = [
+  "x86_64 or arm64 Linux host with Docker; >=4 GB RAM (16 GB comfortable for full BGE-M3 CPU embeddings).",
+  "Idle draw under 10 W; 12V/19V DC barrel or USB-C PD input lets you run off battery DC ports without AC inverter tare.",
+  "Gigabit Ethernet (plus local Wi-Fi AP on DC UPS) so household phones reach :8081/emergency over plain HTTP.",
+]
+tradeoffs = [
+  "A used 8th-gen+ corporate mini-PC (Lenovo ThinkCentre Tiny / Dell OptiPlex Micro / HP EliteDesk Mini) typically runs $80-$150 used at 6-10 W idle — almost always better value than buying new.",
+  "Raspberry Pi 5 idles at ~3-4 W off 5V USB-C DC directly, but needs an NVMe HAT or USB SSD for database reliability and takes longer to run initial PDF ingestion.",
+  "Mode tradeoff: LLM_MODE=none gives instant, zero-hallucination search + exact 200-DPI scans with zero GPU/AI power draw; you can still point LLM_MODE=hybrid at cloud AI while WAN is up.",
+]
+
+[[items.components]]
+id = "used_office_pc"
+name = "First Choice: Existing Laptop or Used Corporate Mini-PC"
+spec = "Any x86_64/arm64 laptop or 8th-gen+ Intel 1L mini-PC with >=8 GB RAM"
+buy_locally_note = "Check closets first — an old laptop includes a built-in battery, screen, and keyboard. Otherwise look for a used Lenovo Tiny, Dell OptiPlex Micro, or HP EliteDesk Mini locally."
+
+[[items.components]]
+id = "n100_mini_pc"
+name = "New Low-Watt Option: Intel N100 Mini-PC (16 GB RAM, 512 GB NVMe)"
+spec = "~6-8 W idle, x86_64, 12V DC barrel power, Gigabit Ethernet"
+
+[[items.components]]
+id = "pi5_sbc"
+name = "Ultra-Low-Watt Option: Raspberry Pi 5 (8 GB)"
+spec = "~3-4 W idle, arm64, pair with NVMe HAT or USB SSD (not cheap microSD)"
+
+# ------------------------------------------------------------------------------
+
+[[items]]
+id = "hw_corpus_storage"
+surfaces = ["gear"]
+gear_section = "storage"
+title = "Storage Drive for the Library, Plus a Backup Copy"
+risk_class = "standard"
+stormlamp_mode = "none"
+idle_watts = "0.5-2 W idle"
+load_watts = "3-6 W active"
+summary = "Keep the library on its own drive: about 1 GB for the starter set, 35 GB for the standard set (medical encyclopedia, repair guides and Q&A archives), or 170-250 GB with full Wikipedia and regional maps."
+specs = [
+  "256 GB-1 TB NVMe or rugged USB-C SSD for active $CORPUS_ROOT (avoid bargain non-endurance microSD cards).",
+  "Second cold offline backup drive holding your ./stormlamp bundle export household archive.",
+  "Mounted read-only (:ro) into Stormlamp runtime containers to protect against accidental writes.",
+]
+tradeoffs = [
+  "Internal NVMe on a mini-PC draws ~0.5-1.5 W idle and avoids dangling USB cables during an emergency.",
+  "An external rugged USB-C SSD lets you move the entire verified corpus between machines in seconds if your primary host fails.",
+]
+
+[[items.components]]
+id = "portable_ssd"
+name = "1 TB Rugged USB-C SSD (Portable Corpus & Backup)"
+spec = "1 TB NVMe-backed USB-C SSD, IP65+ enclosure, low bus power (~1-4 W)"
+
+# ------------------------------------------------------------------------------
+
+[[items]]
+id = "hw_local_ai_compact"
+surfaces = ["gear"]
+gear_section = "inference_server"
+title = "Small AI Computer (Mac Mini / Apple Silicon)"
+risk_class = "standard"
+stormlamp_mode = "local"
+idle_watts = "5-10 W idle"
+load_watts = "35-65 W inference"
+summary = "A quiet, power-efficient computer for running AI at home with Ollama or LM Studio. It can sleep between questions during a multi-day outage."
+specs = [
+  "24-32 GB+ unified memory recommended for comfortable 14B-27B quantized models + context (16 GB suits 4B-8B navigator/chat).",
+  "~5-10 W idle and ~35-65 W under inference — viable in bursts on a 1 kWh LiFePO4 battery station.",
+  "Connects to Stormlamp over a single LLM_BASE_URL (/v1) — stopping Ollama/LM Studio automatically falls back to offline library search.",
+]
+tradeoffs = [
+  "Best efficiency-per-watt for home local AI and nearly silent, but RAM is soldered at purchase time.",
+  "24-32 GB unified memory handles 8B-27B Q4 models well, not 70B+ dense models — and every local model still requires verifying dosages on Stormlamp's 200-DPI page scans.",
+  "If you already own an Apple Silicon MacBook, start with that first: it already has unified memory and a built-in battery.",
+]
+
+[[items.components]]
+id = "mac_mini_m4"
+name = "Apple Mac Mini (M4 / M4 Pro, 24-48 GB Unified Memory)"
+spec = "Unified memory >=24 GB, ~5-7 W idle, runs Ollama / LM Studio / llama.cpp natively"
+
+# ------------------------------------------------------------------------------
+
+[[items]]
+id = "hw_local_ai_workstation"
+surfaces = ["gear"]
+gear_section = "inference_server"
+title = "Large AI Workstation (DGX Spark / high-memory desktop)"
+risk_class = "standard"
+stormlamp_mode = "local"
+idle_watts = "15-45 W idle"
+load_watts = "140-240 W inference"
+summary = "A high-memory desktop for the largest AI models and image work. Keep it separate from the library computer and put it to sleep during blackouts."
+specs = [
+  "96-128 GB unified memory (or 24-48 GB+ discrete VRAM) for large local reasoning and vision models.",
+  "Enable systemd/stormlamp-idle-suspend.timer during outages so a 170-240 W load does not drain your battery pack overnight.",
+  "Always treat large local models as search assistants — verify clinical numbers on the original manual page scan.",
+]
+tradeoffs = [
+  "NVIDIA DGX Spark (GB10, 128 GB unified memory): compact desktop box at ~170-240 W peak (far less than multi-GPU PCIe towers) and fits 70B+ / MoE models locally, BUT costs ~$3,000-$4,000+, has lower memory bandwidth than flagship discrete GPUs on dense models, and is overkill unless you also use it daily for local AI work.",
+  "Battery reality: 200 W continuous load drains a 1,024 Wh LiFePO4 pack in ~4 hours (after inverter loss). For pure emergency preparedness, a $120 used mini-PC + $600 LiFePO4 battery beats a $3,500 AI workstation with no backup power.",
+]
+
+[[items.components]]
+id = "dgx_spark"
+name = "NVIDIA DGX Spark (GB10, 128 GB Unified Memory)"
+spec = "128 GB unified memory, compact ~170-240 W peak envelope, Linux / llama.cpp / vLLM / Ollama"
+
+[[items.components]]
+id = "existing_gpu_rig"
+name = "Alternative: Existing Desktop GPU (Powered Off During Blackouts)"
+spec = "Any existing 12-24 GB+ VRAM desktop running Ollama / llama.cpp over LAN /v1"
+buy_locally_note = "If you already own a desktop with a dedicated GPU, point Stormlamp's LLM_BASE_URL at it while power is on and shut it down when running on battery."
+
+# ------------------------------------------------------------------------------
+
+[[items]]
+id = "hw_dc_ups"
+surfaces = ["gear"]
+gear_section = "power_ups"
+title = "Plug-in Battery Backup (UPS) for the Library Computer & Router"
+risk_class = "life_safety"
+stormlamp_mode = "power"
+idle_watts = "1-3 W DC loss"
+load_watts = "15-60 W host + router"
+summary = "Stays plugged into the wall and takes over the instant the power cuts, so the library computer, Wi-Fi router and fiber modem never switch off. A laptop has its own battery and may not need one. For phones, use a power bank."
+chain_of_custody_note = "Always-on lithium UPS hardware stays connected to wall power 24/7. Source UL-listed LiFePO4 units directly from the manufacturer or authorized distributors with verified BMS thermal protection and serial-number warranty tracking."
+specs = [
+  "LiFePO4 cells with <10 ms UPS switchover so Docker/SQLite hosts and routers do not hard-reset on grid loss.",
+  "Direct USB-C PD and 12V DC regulated outputs to skip 10-25 W AC inverter idle draw.",
+  "Power BOTH your fiber ONT and Wi-Fi router (only stays online if your ISP's upstream remains powered — common on GPON fiber, less common on street-powered cable/DSL).",
+  "Match exact voltage, current (amps), barrel size, and center-positive polarity before using DC-to-DC router cables.",
+]
+tradeoffs = [
+  "A ~250-300 Wh LiFePO4 UPS runs a 6 W Pi 5/N100 + 6 W router for ~18-24 hours continuously via DC without touching your larger 1-2 kWh household battery.",
+  "Lead-acid desktop UPS units are cheap locally, but beep loudly, lose capacity after 2-3 years, and waste more power in AC inversion.",
+]
+
+[[items.components]]
+id = "dc_ups_unit"
+name = "Compact LiFePO4 UPS (~280 Wh, <10 ms Switchover, USB-C/12V DC)"
+spec = "LiFePO4, <10 ms UPS mode, 100 W USB-C + 12V DC outputs"
+
+# ------------------------------------------------------------------------------
+
+[[items]]
+id = "optional_offgrid_comms"
+surfaces = ["gear"]
+gear_section = "durable_prep"
+title = "Optional: Off-Grid Radios & Satellite Messaging"
+risk_class = "standard"
+idle_watts = "<0.2 W (LoRa) / 25-40 W (Starlink)"
+load_watts = "0.5 W tx (LoRa) / 60 W peak (Starlink)"
+summary = "Start with an AM/FM radio, your phone's built-in satellite SOS (where supported) and simple walkie-talkies. Add mesh radios or satellite gear only if you have a group or a remote place to cover."
+specs = [
+  "Meshtastic / LoRa: pick hardware matching your region's ISM frequency band (US 915 MHz, EU 868 MHz, etc.) and nRF52840 low-power radios for multi-day battery or small solar uptime.",
+  "Configure a private channel key and test real line-of-sight range with your family or neighborhood group BEFORE an outage — LoRa is useless solo and does not reach emergency services (911).",
+  "Keep location-sharing/GPS beaconing off or imprecise unless needed, and note that local RF range drops sharply in valleys or concrete buildings without a high-mounted relay node.",
+  "Satellite messengers (e.g. Garmin inReach) give low-watt SOS and two-way text anywhere with clear sky; Starlink Mini provides full internet but draws ~25-40 W continuously and requires checking local regulations.",
+]
+tradeoffs = [
+  "Reality check from real blackouts and storms: plain AM/FM radio, 12V fiber router backups, and simple voice walkie-talkies carry most households. Meshtastic shines for pre-organized neighborhoods or families texting over a few miles on pennies of power.",
+  "Meshtastic is text-only (~200 chars), shares RF airtime even on private channels, and non-technical relatives rarely troubleshoot Bluetooth/firmware issues in the dark — stick to voice walkie-talkies if simplicity matters most.",
+]
+
+[[items.components]]
+id = "meshtastic_nodes"
+name = "Optional Pre-Configured Neighborhood Mesh (Meshtastic nRF52840 Nodes)"
+spec = "Region-matched LoRa band (US915 / EU868 / etc.), nRF52840 chipset (e.g. RAK WisBlock or SenseCAP T1000-E)"
+
+[[items.components]]
+id = "voice_handhelds_and_sat"
+name = "Simpler First Step: License-Free Walkie-Talkies & Satellite SOS"
+spec = "Locally permitted voice handhelds (FRS/GMRS in US/CA, PMR446 in EU/UK, UHF CB in AU/NZ) + phone satellite SOS check"
+buy_locally_note = "Buy locally approved license-free voice walkie-talkies (zero phone/app setup for kids or elderly relatives), test your phone's built-in satellite SOS support, and only step up to a dedicated satellite messenger or Starlink Mini if you need off-grid reach beyond your neighborhood."

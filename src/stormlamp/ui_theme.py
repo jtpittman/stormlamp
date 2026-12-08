@@ -25,9 +25,13 @@ STORMLAMP_FAVICON_SVG = (
 # Ordered navigation entries: (key, href, label)
 NAV_ITEMS: tuple[tuple[str, str, str], ...] = (
     ("emergency", "/emergency", "Library"),
+    ("plan", "/emergency/plan", "Plan"),
+    ("stay", "/emergency/stay", "Stay Plan"),
+    ("leave", "/emergency/leave", "Leave Plan"),
     ("prep", "/emergency/prep", "Supply Planner"),
     ("calc", "/emergency/calc", "Calculators"),
     ("binder", "/emergency/binder", "Print Cards"),
+    ("gear", "/emergency/gear", "Gear"),
     ("maps", "/emergency/maps", "Maps"),
     ("manuals", "/emergency/manuals", "Manuals"),
     ("upload", "/emergency/upload", "Add Manuals"),

@@ -114,7 +114,7 @@ def _base_valid_raw_catalog() -> dict[str, object]:
 def test_self_hosted_rendered_pages_contain_zero_merchant_or_affiliate_urls(
     tmp_path: Path,
 ) -> None:
-    """Self-hosted /emergency/prep, /emergency/calc, and /emergency/binder stay 100% link-free."""
+    """Self-hosted pages, the plans and Gear page included, stay 100% link-free."""
     cfg = load_settings(overrides={"CORPUS_ROOT": str(tmp_path / "corpus")})
     app = create_app(cfg)
     client = TestClient(app)
@@ -159,7 +159,15 @@ def test_self_hosted_rendered_pages_contain_zero_merchant_or_affiliate_urls(
     assert "PREP_BUYING_SPECS" not in direct_pages["prep_direct"]
     assert "NIOSH-approved N95 only" in direct_pages["prep_direct"]
 
-    for route in ("/emergency/prep", "/emergency/calc", "/emergency/binder"):
+    for route in (
+        "/emergency/prep",
+        "/emergency/calc",
+        "/emergency/binder",
+        "/emergency/plan",
+        "/emergency/stay",
+        "/emergency/leave",
+        "/emergency/gear",
+    ):
         resp = client.get(route)
         assert resp.status_code == 200
         low = resp.text.lower()
@@ -177,6 +185,12 @@ def test_docker_build_context_and_wheel_exclude_site_catalog_and_affiliate_logic
     dockerfile = (root / "Dockerfile.tool-server").read_text(encoding="utf-8")
     assert "COPY site" not in dockerfile
     assert "gear_catalog" not in dockerfile
+    # The plans and the link-free gear list ship with the app; the products do not.
+    assert "COPY plans ./plans" in dockerfile
+    assert "COPY gear ./gear" in dockerfile
+    gear_list = (root / "gear" / "gear.toml").read_text(encoding="utf-8").lower()
+    for term in ("http://", "https://", "picks", "merchant", "last_verified"):
+        assert term not in gear_list.split("# ====")[-1], f"gear/gear.toml must not contain {term!r}"
 
     dockerignore = (root / ".dockerignore").read_text(encoding="utf-8")
     assert "site/" in dockerignore
@@ -220,6 +234,8 @@ def test_docker_build_context_and_wheel_exclude_site_catalog_and_affiliate_logic
     with zipfile.ZipFile(wheels[0]) as zf:
         names = zf.namelist()
         assert any(n.endswith("stormlamp/prep_specs.py") for n in names)
+        for shared in ("plans.py", "gear.py", "static/plans/plan.js", "static/plans/home.html"):
+            assert any(n.endswith(f"stormlamp/{shared}") for n in names), shared
         for member in names:
             low_name = member.lower()
             assert "gear_catalog" not in low_name
@@ -541,16 +557,64 @@ def test_source_resolver_maps_manifest_docs_and_handles_missing_calc_source(tmp_
 
 
 def test_catalog_toml_has_no_duplicate_or_unknown_prep_ids() -> None:
-    """Every prep_item_id in site/gear_catalog.toml aligns with link-free PREP_BUYING_SPECS."""
+    """Every prep_item_id in gear/gear.toml aligns with link-free PREP_BUYING_SPECS."""
     from stormlamp.prep_specs import PREP_BUYING_SPECS
 
-    raw = tomllib.loads((repo_root() / "site" / "gear_catalog.toml").read_text("utf-8"))
+    raw = tomllib.loads((repo_root() / "gear" / "gear.toml").read_text("utf-8"))
     catalog_prep_ids = {
         str(item["prep_item_id"])
         for item in raw["items"]
         if "prep" in item.get("surfaces", [])
     }
     assert catalog_prep_ids == set(PREP_BUYING_SPECS.keys())
+
+
+def test_products_file_joins_to_the_gear_list_and_rejects_strays() -> None:
+    """Each pick names an item and component in gear/gear.toml; anything else is an error."""
+    from stormlamp_site.catalog import join_picks_to_gear, read_catalog_raw
+
+    joined = read_catalog_raw(repo_root() / "site" / "gear_catalog.toml")
+    picks_raw = tomllib.loads((repo_root() / "site" / "gear_catalog.toml").read_text("utf-8"))
+    nested = [p for it in joined["items"] for c in it["components"] for p in c.get("picks", [])]
+    assert len(nested) == len(picks_raw["picks"]) > 0
+    assert all("item" not in p and "component" not in p for p in nested)
+    assert joined["max_verification_age_days"] == picks_raw["max_verification_age_days"]
+
+    gear_raw = tomllib.loads((repo_root() / "gear" / "gear.toml").read_text("utf-8"))
+    stray = {"schema_version": 1, "picks": [{"item": "no_such_item", "component": "x", "id": "p1"}]}
+    with pytest.raises(ValueError, match="no item 'no_such_item'"):
+        join_picks_to_gear(gear_raw, stray)
+    # The layout from before the split, with items in the products file, says where they go.
+    with pytest.raises(ValueError, match=r"belong in gear/gear\.toml"):
+        join_picks_to_gear(gear_raw, {"schema_version": 1, "items": []})
+
+
+def test_self_hosted_gear_page_shows_the_same_list_without_products(tmp_path: Path) -> None:
+    """The app's Gear page lists every item the hosted page does, with no products or links out."""
+    from stormlamp_site.builder import build_public_site
+
+    from stormlamp.gear import load_gear_items
+
+    cfg = load_settings(overrides={"CORPUS_ROOT": str(tmp_path / "corpus")})
+    app_html = TestClient(create_app(cfg)).get("/emergency/gear").text
+    out = tmp_path / "_site"
+    build_public_site(repo_root=repo_root(), output_dir=out, today=dt.date(2026, 12, 3), env={})
+    public_html = (out / "gear" / "index.html").read_text("utf-8")
+
+    items = load_gear_items(repo_root() / "gear" / "gear.toml")
+    assert len(items) >= 18
+    for item in items:
+        anchor = f'id="item-{item.id}"'
+        assert anchor in app_html, item.id
+        assert anchor in public_html, item.id
+        assert html.escape(item.specs[0]) in app_html
+    assert 'class="pick-row"' in public_html and "where to buy it" in public_html
+    assert 'class="pick-row"' not in app_html and "where to buy it" not in app_html
+    assert "Tap an item to see what makes a good one." in app_html
+    assert "Buy locally:" in app_html
+    assert 'href="/emergency/prep#sec-evac"' in app_html
+    assert 'href="/emergency/stay#months"' in app_html
+    assert 'aria-current="page">Gear</a>' in app_html
 
 
 def test_public_site_builds_standalone_offline_zip_bundle(tmp_path: Path) -> None:
@@ -615,7 +679,7 @@ def test_offline_plans_carry_their_own_situation_questions_and_name_their_source
     build_public_site(
         repo_root=repo_root(), output_dir=out, base_path="/", env={}, today=dt.date(2026, 12, 3)
     )
-    plans = load_plans(repo_root() / "site" / "plans.toml")
+    plans = load_plans(repo_root() / "plans" / "plans.toml")
     with zipfile.ZipFile(out / "stormlamp-offline.zip") as zf:
         pages = {n: zf.read(f"stormlamp-offline/{n}").decode("utf-8") for n in ("stay.html", "leave.html")}
     for name, page in pages.items():
@@ -774,7 +838,7 @@ def test_household_sections_show_only_for_matching_situations(tmp_path: Path) ->
 def test_plans_toml_rejects_unknown_situation_answers(tmp_path: Path) -> None:
     from stormlamp_site.plans import load_plans
 
-    src = (repo_root() / "site" / "plans.toml").read_text("utf-8")
+    src = (repo_root() / "plans" / "plans.toml").read_text("utf-8")
     bad = tmp_path / "plans.toml"
     bad.write_text(src.replace('show_if = "pets"', 'show_if = "petz"', 1), "utf-8")
     with pytest.raises(ValueError, match="petz"):
@@ -785,7 +849,7 @@ def test_every_plan_figure_links_its_source() -> None:
     """AGENTS.md: recommend what helped in real catastrophes, and link the evidence."""
     from stormlamp_site.plans import load_plans, texts_needing_sources
 
-    plans = load_plans(repo_root() / "site" / "plans.toml")
+    plans = load_plans(repo_root() / "plans" / "plans.toml")
     missing = [name for name, _text, sources in texts_needing_sources(plans) if not sources]
     assert not missing, f"figures without sources: {missing}"
     for _name, _text, sources in texts_needing_sources(plans):
@@ -801,7 +865,7 @@ def test_home_page_claims_show_their_sources(tmp_path: Path) -> None:
     """
     from stormlamp_site.plans import home_blocks, load_plans
 
-    plans = load_plans(repo_root() / "site" / "plans.toml")
+    plans = load_plans(repo_root() / "plans" / "plans.toml")
     blocks = home_blocks(plans)
     assert all(sources for _name, _text, sources in blocks), blocks
     noted = [b for b in blocks if b[0] != "home.heat"]
@@ -825,7 +889,7 @@ def test_stay_part_notes_number_their_sources(tmp_path: Path) -> None:
     """A part's closing note cites many sources, so each sourced claim gets a numbered note."""
     from stormlamp_site.plans import load_plans, part_note_claims
 
-    plans = load_plans(repo_root() / "site" / "plans.toml")
+    plans = load_plans(repo_root() / "plans" / "plans.toml")
     claims = part_note_claims(plans)
     assert claims, "expected at least one part note"
     stay = _build_site_pages(tmp_path)["stay/index.html"]
@@ -848,7 +912,7 @@ def test_plan_blocks_keep_to_three_sources_for_the_inline_line() -> None:
     """AGENTS.md: four or more sources on one block call for numbered notes instead."""
     from stormlamp_site.plans import iter_plan_items, load_plans, texts_needing_sources
 
-    plans = load_plans(repo_root() / "site" / "plans.toml")
+    plans = load_plans(repo_root() / "plans" / "plans.toml")
     blocks = [(name, sources) for name, _text, sources in texts_needing_sources(plans)]
     blocks += [(item.get("id", "?"), item.get("sources", [])) for item in iter_plan_items(plans)]
     crowded = [(name, len(s)) for name, s in blocks if not name.startswith("home.") and len(s) > 3]
@@ -857,7 +921,7 @@ def test_plan_blocks_keep_to_three_sources_for_the_inline_line() -> None:
 
 def test_plan_copy_follows_the_style_rules() -> None:
     """AGENTS.md "Writing Copy": American English, no reassurance lines, no em dashes."""
-    text = (repo_root() / "site" / "plans.toml").read_text("utf-8")
+    text = (repo_root() / "plans" / "plans.toml").read_text("utf-8")
     copy = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
     for word in ("neighbour", "litre", "organis", "colour", "centre", "petrol", "rubbish", "portaloo"):
         assert word not in copy.lower(), word

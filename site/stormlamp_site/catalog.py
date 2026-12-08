@@ -2,10 +2,16 @@
 
 Physically isolated in top-level `site/` so self-hosted Stormlamp (`src/stormlamp`
 and `Dockerfile.tool-server`) never ships merchant picks or affiliate logic.
+
+The catalog is two files. `gear/gear.toml` says what to buy and what to look for, and
+every copy of Stormlamp shows it. `site/gear_catalog.toml` lists current products for
+the hosted site, each naming the item and component it belongs to. They are joined
+here, then linted and resolved as one catalog.
 """
 
 from __future__ import annotations
 
+import copy
 import datetime as dt
 import os
 import re
@@ -574,24 +580,72 @@ def lint_raw_catalog_data(
     return LintResult(errors=tuple(errors), stale_picks=tuple(stale_picks))
 
 
+DEFAULT_GEAR_SPECS_PATH = Path(__file__).resolve().parents[2] / "gear" / "gear.toml"
+
+
+def join_picks_to_gear(gear_raw: dict[str, Any], picks_raw: dict[str, Any]) -> dict[str, Any]:
+    """Join the products in `gear_catalog.toml` to the items in `gear.toml`.
+
+    Returns one catalog with each component's `picks` nested under it, in the order written.
+    """
+    if "items" in picks_raw:
+        raise ValueError(
+            "gear_catalog.toml: [[items]] tables belong in gear/gear.toml. This file lists "
+            "[[picks]] only, each with the `item` and `component` it belongs to."
+        )
+    items = copy.deepcopy(gear_raw.get("items", []))
+    components = {
+        (item.get("id"), comp.get("id")): comp
+        for item in items
+        if isinstance(item, dict)
+        for comp in item.get("components", [])
+        if isinstance(comp, dict)
+    }
+    errors: list[str] = []
+    for n, pick_raw in enumerate(picks_raw.get("picks", [])):
+        pick = dict(pick_raw)
+        key = (pick.pop("item", None), pick.pop("component", None))
+        if key not in components:
+            errors.append(
+                f"picks[{n}] ({pick.get('id', '?')}): no item {key[0]!r} with component "
+                f"{key[1]!r} in gear/gear.toml"
+            )
+            continue
+        components[key].setdefault("picks", []).append(pick)
+    if errors:
+        raise ValueError("gear_catalog.toml does not match gear/gear.toml:\n- " + "\n- ".join(errors))
+    joined = {k: v for k, v in picks_raw.items() if k != "picks"}
+    joined["items"] = items
+    return joined
+
+
+def read_catalog_raw(catalog_path: Path, *, specs_path: Path | None = None) -> dict[str, Any]:
+    """Read `gear_catalog.toml` and the gear list it adds products to, joined as one catalog."""
+    picks_raw = tomllib.loads(catalog_path.read_text(encoding="utf-8"))
+    gear_path = specs_path if specs_path is not None else DEFAULT_GEAR_SPECS_PATH
+    gear_raw = tomllib.loads(gear_path.read_text(encoding="utf-8"))
+    return join_picks_to_gear(gear_raw, picks_raw)
+
+
 def lint_catalog_file(
     catalog_path: Path,
     *,
+    specs_path: Path | None = None,
     today: dt.date | None = None,
 ) -> LintResult:
-    """Parse and lint a gear_catalog.toml file."""
-    raw = tomllib.loads(catalog_path.read_text(encoding="utf-8"))
-    return lint_raw_catalog_data(raw, today=today)
+    """Parse and lint a gear_catalog.toml file, joined to the gear list."""
+    return lint_raw_catalog_data(read_catalog_raw(catalog_path, specs_path=specs_path), today=today)
 
 
 def load_gear_catalog(
     catalog_path: Path,
     *,
+    specs_path: Path | None = None,
     today: dt.date | None = None,
     strict_freshness: bool = False,
 ) -> tuple[GearCatalog, LintResult]:
-    """Load and validate `site/gear_catalog.toml`, raising ValueError on lint errors."""
-    raw = tomllib.loads(catalog_path.read_text(encoding="utf-8"))
+    """Load `site/gear_catalog.toml` joined to `gear/gear.toml`, raising ValueError on lint errors."""
+    raw = read_catalog_raw(catalog_path, specs_path=specs_path)
     lint = lint_raw_catalog_data(raw, today=today)
     if not lint.ok:
         raise ValueError("Gear catalog lint failed:\n- " + "\n- ".join(lint.errors))

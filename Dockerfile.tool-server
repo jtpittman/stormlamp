@@ -51,6 +51,8 @@ RUN pip install --no-deps --upgrade pip || true; \
 
 COPY LICENSE THIRD_PARTY_NOTICES.md pyproject.toml README.md manifest.toml ./
 COPY binder ./binder
+COPY plans ./plans
+COPY gear ./gear
 COPY evals ./evals
 COPY src ./src
 
