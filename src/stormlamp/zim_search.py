@@ -309,6 +309,41 @@ class ZimArticle:
     kiwix_url: str
 
 
+@dataclass(frozen=True, slots=True)
+class ZimArchiveInfo:
+    zim_id: str
+    filename: str
+    title: str
+    description: str
+    domain: str
+    article_count: int
+    browse_url: str
+
+
+_DOMAIN_LISTING_ORDER: dict[str, int] = {
+    "medical": 0,
+    "disaster": 1,
+    "vet": 2,
+    "repair_radio": 3,
+    "food_garden": 4,
+    "bicycles": 5,
+    "general": 6,
+    "science": 7,
+    "tech": 8,
+    "other": 9,
+}
+
+
+def humanize_zim_id(zim_id: str) -> str:
+    """Format a raw ZIM stem into a readable title when embedded metadata is absent."""
+    clean = re.sub(r"_(?:en|all|maxi|nopic|mini)(?=_|$)", "", zim_id, flags=re.IGNORECASE)
+    clean = clean.replace(".stackexchange.com", " Q&A").replace(".com", "").replace(".org", "")
+    parts = [p for p in re.split(r"[_\-]+", clean) if p]
+    if not parts:
+        return zim_id
+    return " ".join(p.upper() if p.lower() in ("mdwiki", "diy", "unix") else p.capitalize() for p in parts)
+
+
 class ZimArchiveBackend(Protocol):
     """Protocol allowing real `python-libzim` archives and deterministic test doubles."""
 
@@ -407,6 +442,8 @@ def html_to_clean_markdown(raw_html: str, max_chars: int = 12_000) -> str:
 def build_kiwix_url(public_base_url: str, zim_filename: str, entry_path: str) -> str:
     stem = zim_filename[:-4] if zim_filename.lower().endswith(".zim") else zim_filename
     clean_path = entry_path.lstrip("/")
+    if not clean_path:
+        return f"{public_base_url.rstrip('/')}/kiwix/content/{urllib.parse.quote(stem)}"
     quoted_path = urllib.parse.quote(clean_path, safe="/:@-._~")
     return f"{public_base_url.rstrip('/')}/kiwix/content/{urllib.parse.quote(stem)}/{quoted_path}"
 
@@ -460,6 +497,18 @@ class LibzimArchiveAdapter:
         self._query_cls = Query
         self._searcher_cls = Searcher
         self._suggest_cls = SuggestionSearcher
+        meta_keys = set(getattr(self._archive, "metadata_keys", ()) or ())
+        self._title = self._read_meta("Title", meta_keys) or humanize_zim_id(self._zim_id)
+        self._description = self._read_meta("Description", meta_keys)
+        self._article_count = int(getattr(self._archive, "article_count", 0) or 0)
+
+    def _read_meta(self, key: str, available_keys: set[str]) -> str:
+        if key not in available_keys:
+            return ""
+        try:
+            return bytes(self._archive.get_metadata(key)).decode("utf-8", errors="replace").strip()
+        except Exception:
+            return ""
 
     @property
     def zim_id(self) -> str:
@@ -468,6 +517,18 @@ class LibzimArchiveAdapter:
     @property
     def filename(self) -> str:
         return self._path.name
+
+    @property
+    def title(self) -> str:
+        return self._title
+
+    @property
+    def description(self) -> str:
+        return self._description
+
+    @property
+    def article_count(self) -> int:
+        return self._article_count
 
     def _resolve_readable_entry(self, path: str) -> tuple[str, str] | None:
         try:
@@ -682,28 +743,64 @@ class ZimCorpusManager:
         self._discover()
         return sorted(self._archives.keys())
 
-    def search_all(self, query: str, *, limit: int = 5) -> list[ZimHit]:
+    def list_archives(self) -> list[ZimArchiveInfo]:
+        self._discover()
+        infos: list[ZimArchiveInfo] = []
+        for zim_id, arch in self._archives.items():
+            title = str(getattr(arch, "title", "") or "").strip() or humanize_zim_id(zim_id)
+            desc = str(getattr(arch, "description", "") or "").strip()
+            count = int(getattr(arch, "article_count", 0) or 0)
+            domain = classify_zim_domain(zim_id)
+            infos.append(
+                ZimArchiveInfo(
+                    zim_id=zim_id,
+                    filename=arch.filename,
+                    title=title,
+                    description=desc,
+                    domain=domain,
+                    article_count=count,
+                    browse_url=build_kiwix_url(self._public_base_url, arch.filename, ""),
+                )
+            )
+        infos.sort(key=lambda info: (_DOMAIN_LISTING_ORDER.get(info.domain, 99), info.title.lower()))
+        return infos
+
+    def search_all(
+        self,
+        query: str,
+        *,
+        limit: int = 5,
+        zim_id: str | None = None,
+    ) -> list[ZimHit]:
         from stormlamp.search import expand_query_tokens, focus_search_tokens
 
         self._discover()
         if not query.strip() or not self._archives or limit <= 0:
             return []
 
+        if zim_id:
+            target_arch = self._archives.get(zim_id)
+            if target_arch is None:
+                return []
+            archive_items: list[tuple[str, ZimArchiveBackend]] = [(zim_id, target_arch)]
+        else:
+            archive_items = sorted(self._archives.items())
+
         core_tokens, extra_tokens = expand_query_tokens(query)
         focused_core = focus_search_tokens(core_tokens)
         query_domains = detect_query_domains(query)
-        per_archive = max(2, min(limit, 12))
+        per_archive = max(2, min(limit, 18 if zim_id else 12))
 
         # Rank lightweight candidates across all archives BEFORE extracting article HTML/Markdown
         # so domain affinity and title relevance break ties instead of alphabetical zim_id order.
         candidates: list[tuple[float, str, ZimArchiveBackend, str, str]] = []
-        for zim_id, arch in sorted(self._archives.items()):
-            z_domain = classify_zim_domain(zim_id)
-            domain_mult = _zim_domain_multiplier(z_domain, query_domains)
+        for cur_zim_id, arch in archive_items:
+            z_domain = classify_zim_domain(cur_zim_id)
+            domain_mult = 1.0 if zim_id else _zim_domain_multiplier(z_domain, query_domains)
             for entry_path, title, raw_score in arch.search(query, limit=per_archive):
                 t_bonus = _title_relevance_bonus(query, title, focused_core, extra_tokens)
                 combined = max(0.01, (raw_score + t_bonus) * domain_mult)
-                candidates.append((combined, zim_id, arch, entry_path, title))
+                candidates.append((combined, cur_zim_id, arch, entry_path, title))
 
         candidates.sort(key=lambda item: (-item[0], item[1], item[3]))
 

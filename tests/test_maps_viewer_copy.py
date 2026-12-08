@@ -85,9 +85,13 @@ def test_phone_header_keeps_map_tools_and_page_links_apart() -> None:
     links = viewer[viewer.index('<nav class="site-links"') : viewer.index("</nav>")]
     assert tools.count("<button") == 4 and "<a " not in tools
     assert links.count("<a ") == 8 and "<button" not in links
+    assert 'id="maps-nav-toggle"' in links
+    assert "Menu &#9662;" in links and "Close &#9652;" in links
     phone = viewer[viewer.index("@media (max-width: 760px) {") :]
     phone = phone[: phone.index("</style>")]
-    # Tools stay on one row with thumb-sized buttons; links are one sideways-scrolling row.
-    assert ".btn-ctrl, select.ctrl-select { min-height: 40px; white-space: nowrap; }" in phone
-    assert "flex: 0 0 100%; flex-wrap: nowrap; gap: 0.1rem; overflow-x: auto;" in phone
+    # Tools stay on one row with thumb-sized buttons; page links use the responsive Menu toggle
+    # instead of a sideways-scrolling strip that clips "Calculat...".
+    assert ".btn-ctrl, select.ctrl-select { min-height: 38px; white-space: nowrap; }" in phone
+    assert ".maps-nav-chk:not(:checked) ~ a:not(.active):not([data-nav-pin]) {" in phone
     assert "min-height: 36px;" in phone
+    assert "closeSidebarOnMobile();" in viewer

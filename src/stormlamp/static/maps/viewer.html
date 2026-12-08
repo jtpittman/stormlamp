@@ -127,32 +127,68 @@
       max-width: 290px; font-size: 0.82rem;
     }
     .maplibregl-popup-close-button { color: #e2e8f0 !important; font-size: 1.1rem; }
+    .maps-nav-chk, .maps-nav-lbl, .side-mobile-hdr { display: none; }
     @media (max-width: 760px) {
       .nav-divider { display: none; }
-      /* Phone header: one row of map tools you can hit with a thumb, then one row of links
-         to the other pages that scrolls sideways. Tools and links used to wrap together
-         into four rows that took 147px from the map. */
-      header.topbar { gap: 0.4rem; padding: 0.45rem 0.6rem; }
-      .brand, .nav-pills { display: contents; }
-      .brand strong { display: none; }
-      .map-tools { flex: 1 1 0; flex-wrap: wrap; gap: 0.3rem; min-width: 0; }
-      .btn-ctrl, select.ctrl-select { min-height: 40px; white-space: nowrap; }
-      .map-tools .btn-ctrl { flex: 1 1 auto; padding: 0.3rem 0.4rem; }
-      .site-links {
-        flex: 0 0 100%; flex-wrap: nowrap; gap: 0.1rem; overflow-x: auto;
-        -webkit-overflow-scrolling: touch; scrollbar-width: none;
-        padding-right: 0.75rem;
-        -webkit-mask-image: linear-gradient(to right, #000 92%, transparent);
-        mask-image: linear-gradient(to right, #000 92%, transparent);
+      header.topbar { gap: 0.35rem; padding: 0.42rem 0.55rem; }
+      .nav-pills { display: contents; }
+      .brand {
+        order: 2; display: flex; flex: 0 1 auto; align-items: center;
+        gap: 0.32rem; min-width: 0;
       }
-      .site-links::-webkit-scrollbar { display: none; }
+      .brand.has-multi-archives { flex: 1 1 100%; }
+      .brand strong { display: none; }
+      select.ctrl-select.single-archive { display: none; }
+      select.ctrl-select {
+        flex: 1 1 0; min-width: 0; max-width: 100%;
+        overflow: hidden; text-overflow: ellipsis;
+      }
+      .map-tools {
+        order: 3; flex: 1 1 auto; flex-wrap: nowrap; gap: 0.32rem; min-width: 0;
+      }
+      .btn-ctrl, select.ctrl-select { min-height: 38px; white-space: nowrap; }
+      .map-tools .btn-ctrl { flex: 1 1 auto; justify-content: center; padding: 0.28rem 0.42rem; }
+      .site-links {
+        order: 1; position: relative; flex: 0 0 100%; flex-wrap: wrap;
+        gap: 0.22rem 0.28rem; align-items: center;
+        padding-bottom: 0.32rem; border-bottom: 1px solid var(--panel-border);
+      }
       .site-links a {
-        flex: 0 0 auto; display: inline-flex; align-items: center; min-height: 36px;
-        white-space: nowrap;
+        display: inline-flex; align-items: center; min-height: 36px;
+        padding: 0 0.5rem; white-space: nowrap;
+      }
+      .maps-nav-chk {
+        display: block; position: absolute; opacity: 0;
+        width: 1px; height: 1px; pointer-events: none;
+      }
+      .maps-nav-lbl {
+        display: inline-flex; align-items: center; justify-content: center;
+        min-height: 36px; margin-left: auto; padding: 0 0.6rem;
+        border-radius: 7px; border: 1px solid #3f3d37;
+        background: #262522; color: var(--text);
+        font-size: 0.8rem; font-weight: 600; cursor: pointer; user-select: none;
+      }
+      .maps-nav-lbl .nav-lbl-close { display: none; }
+      .maps-nav-chk:not(:checked) ~ a:not(.active):not([data-nav-pin]) {
+        display: none;
+      }
+      .maps-nav-chk:checked ~ .maps-nav-lbl {
+        background: #1d3557; border-color: #457b9d; color: #ffffff;
+      }
+      .maps-nav-chk:checked ~ .maps-nav-lbl .nav-lbl-open { display: none; }
+      .maps-nav-chk:checked ~ .maps-nav-lbl .nav-lbl-close { display: inline; }
+      .maps-nav-chk:focus-visible ~ .maps-nav-lbl {
+        outline: 2px solid #93c5fd; outline-offset: 2px;
       }
       #statusbar { bottom: 2.35rem; font-size: 0.72rem; }
       aside#sidebar {
-        position: absolute; top: 0; bottom: 0; left: 0; width: 300px;
+        position: absolute; top: 0; bottom: 0; left: 0;
+        width: min(300px, 84vw); box-shadow: 6px 0 20px rgba(0, 0, 0, 0.45);
+      }
+      .side-mobile-hdr {
+        display: flex; align-items: center; justify-content: space-between;
+        padding: 0.45rem 0.7rem; border-bottom: 1px solid var(--panel-border);
+        font-size: 0.82rem; font-weight: 700;
       }
     }
   </style>
@@ -174,20 +210,26 @@
       </div>
       <span class="nav-divider" aria-hidden="true"></span>
       <nav class="site-links" aria-label="Other Stormlamp pages">
-      <a href="/emergency">Library</a>
+      <input type="checkbox" id="maps-nav-toggle" class="maps-nav-chk" aria-label="Toggle navigation menu">
+      <a data-nav-pin="1" href="/emergency">Library</a>
       <a href="/emergency/plan">Plan</a>
       <a href="/emergency/prep">Supply Planner</a>
       <a href="/emergency/binder">Print Cards</a>
       <a href="/emergency/calc">Calculators</a>
       <a href="/emergency/gear">Gear</a>
       <a href="/emergency/maps" class="active" aria-current="page">Maps</a>
-      <a id="nav-ai-chat" href="/emergency/chat">AI Chat</a>
+      <a data-nav-pin="1" id="nav-ai-chat" href="/emergency/chat">AI Chat</a>
+      <label for="maps-nav-toggle" class="maps-nav-lbl"><span class="nav-lbl-open">Menu &#9662;</span><span class="nav-lbl-close">Close &#9652;</span></label>
       </nav>
     </div>
   </header>
 
   <div id="workspace">
     <aside id="sidebar">
+      <div class="side-mobile-hdr">
+        <span>Saved Places</span>
+        <button id="close-sidebar-mobile" class="chip" type="button">Close &times;</button>
+      </div>
       <div class="side-sec">
         <label for="poi-search">Search landmarks or enter lat, lon</label>
         <input id="poi-search" type="search" placeholder="Search places or enter lat, lon...">
@@ -394,6 +436,7 @@
       btn.textContent = String(j.label || "Jump");
       btn.addEventListener("click", () => {
         if (map) map.flyTo({ center: [Number(j.lon), Number(j.lat)], zoom: Number(j.zoom || 11) });
+        closeSidebarOnMobile();
       });
       jumpRow.appendChild(btn);
     });
@@ -458,6 +501,7 @@
             .setPopup(new maplibregl.Popup().setText(lat.toFixed(5) + ", " + lon.toFixed(5)))
             .addTo(map);
           map.flyTo({ center: [lon, lat], zoom: 15 });
+          closeSidebarOnMobile();
         });
         listEl.appendChild(jumpBtn);
       }
@@ -544,6 +588,9 @@
           .setLngLat([lm.lon, lm.lat])
           .setPopup(new maplibregl.Popup({ offset: 18 }).setDOMContent(buildPopupNode()))
           .addTo(map);
+        marker.getElement().addEventListener("click", () => {
+          closeSidebarOnMobile();
+        });
         markers.push(marker);
       }
 
@@ -562,12 +609,27 @@
             .setDOMContent(buildPopupNode())
             .addTo(map);
         }
-        if (window.innerWidth <= 760) {
-          document.getElementById("sidebar").classList.add("collapsed");
-        }
+        closeSidebarOnMobile();
       });
       listEl.appendChild(card);
     });
+  }
+
+  function syncSidebarButton() {
+    const sb = document.getElementById("sidebar");
+    const btn = document.getElementById("toggle-sidebar");
+    if (!sb || !btn) return;
+    const isOpen = !sb.classList.contains("collapsed");
+    btn.classList.toggle("active", isOpen);
+    btn.setAttribute("aria-expanded", isOpen ? "true" : "false");
+  }
+
+  function closeSidebarOnMobile() {
+    if (window.innerWidth <= 760) {
+      document.getElementById("sidebar").classList.add("collapsed");
+      syncSidebarButton();
+      if (map) setTimeout(() => map.resize(), 60);
+    }
   }
 
   function closePlacePopups() {
@@ -606,6 +668,15 @@
     if (window.innerWidth <= 760) {
       document.getElementById("sidebar").classList.add("collapsed");
     }
+    syncSidebarButton();
+    const closeMobileBtn = document.getElementById("close-sidebar-mobile");
+    if (closeMobileBtn) {
+      closeMobileBtn.addEventListener("click", () => {
+        document.getElementById("sidebar").classList.add("collapsed");
+        syncSidebarButton();
+        if (map) setTimeout(() => map.resize(), 60);
+      });
+    }
     const resp = await fetch("/emergency/maps/catalog.json");
     const data = await resp.json();
     const aiNav = document.getElementById("nav-ai-chat");
@@ -613,6 +684,10 @@
       aiNav.style.display = "none";
     }
     archives = data.available_pmtiles || [];
+    const selEl = document.getElementById("archive-select");
+    const brandEl = document.querySelector(".brand");
+    if (selEl) selEl.classList.toggle("single-archive", archives.length <= 1);
+    if (brandEl) brandEl.classList.toggle("has-multi-archives", archives.length > 1);
     landmarks = data.landmarks || [];
     if (data.categories && typeof data.categories === "object") {
       categories = Object.assign({}, FALLBACK_CATEGORIES, data.categories);
@@ -679,6 +754,7 @@
     });
 
     map.on("click", (e) => {
+      closeSidebarOnMobile();
       if (!measureMode) return;
       if (measurePts.length >= 2) measurePts = [];
       measurePts.push(e.lngLat);
@@ -701,6 +777,7 @@
 
     document.getElementById("toggle-sidebar").addEventListener("click", () => {
       document.getElementById("sidebar").classList.toggle("collapsed");
+      syncSidebarButton();
       setTimeout(() => map.resize(), 60);
     });
 

@@ -39,6 +39,11 @@ http://:8081 {
 		reverse_proxy tool-server:8090
 	}
 
+	@kiwix_shell path /kiwix /kiwix/ /kiwix/viewer
+	handle @kiwix_shell {
+		reverse_proxy tool-server:8090
+	}
+
 	handle /kiwix* {
 		reverse_proxy kiwix-serve:8082
 	}
@@ -131,6 +136,11 @@ http://:8083 {
 	}
 
 	handle /favicon.ico {
+		reverse_proxy tool-server:8090
+	}
+
+	@kiwix_shell path /kiwix /kiwix/ /kiwix/viewer
+	handle @kiwix_shell {
 		reverse_proxy tool-server:8090
 	}
 

@@ -875,7 +875,10 @@ _CHAT_JS = r"""
           parent.appendChild(document.createTextNode(m[0]));
         }
       } else if (m[4] !== undefined && m[5] !== undefined) {
-        const href = safeHref(m[5]);
+        const rawHref = safeHref(m[5]);
+        const href = rawHref.startsWith("/kiwix/content/")
+          ? "/kiwix/?open=" + encodeURIComponent(rawHref)
+          : rawHref;
         if (href) {
           const a = document.createElement("a");
           a.href = href;

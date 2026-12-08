@@ -1052,3 +1052,119 @@ def test_slice1_card_matching_ors_reconciliation_nifog_category_and_zim_domain_r
     manuals_html = tc.get("/emergency/manuals").text
     assert "Comms &amp; Operations" in manuals_html
 
+
+def test_slice2_encyclopedia_shell_mobile_reader_trim_and_subnav(
+    sample_clinical_corpus: Path,
+) -> None:
+    manifest = load_manifest(Path("manifest.toml"))
+    embedder = HashedClinicalEmbedder()
+    ingest_corpus(manifest, sample_clinical_corpus, embedder=embedder, parser_backend="poppler-xml")
+    cfg = load_settings(overrides={"CORPUS_ROOT": str(sample_clinical_corpus)})
+
+    tc = TestClient(
+        create_app(
+            cfg,
+            embedder=embedder,
+            injected_zim_archives=[
+                _CountingFakeZim(
+                    "wikipedia_en_all_maxi",
+                    [("A/Water", "Water", 0.90, "<p>General chemistry of water.</p>")],
+                ),
+                _CountingFakeZim(
+                    "mdwiki_en_all_maxi",
+                    [
+                        (
+                            "A/Oral_rehydration_therapy",
+                            "Oral rehydration therapy",
+                            0.88,
+                            "<p>WHO low-osmolarity oral rehydration solution.</p>",
+                        )
+                    ],
+                ),
+                _CountingFakeZim(
+                    "zimgit-water_en",
+                    [
+                        (
+                            "A/Chlorine_dosing",
+                            "Chlorine water disinfection",
+                            0.87,
+                            "<p>Household bleach dosing for emergency drinking water.</p>",
+                        )
+                    ],
+                ),
+            ],
+        )
+    )
+
+    # 1. Bare /kiwix redirects to /kiwix/
+    redir = tc.get("/kiwix", follow_redirects=False)
+    assert redir.status_code == 307 and redir.headers["location"] == "/kiwix/"
+
+    # 2. /kiwix/ serves Stormlamp's Encyclopedia directory with Medical/Disaster archives first
+    enc_home = tc.get("/kiwix/")
+    assert enc_home.status_code == 200
+    assert "Offline Encyclopedia" in enc_home.text
+    assert 'href="/kiwix/" class="active" aria-current="page">Encyclopedia</a>' in enc_home.text
+    assert "Medical, Disaster &amp; Veterinary" in enc_home.text
+    assert enc_home.text.index("mdwiki") < enc_home.text.index("wikipedia")
+
+    # 3. Cross-ZIM search on /kiwix/?q=... searches all archives and supports per-ZIM filtering
+    enc_search = tc.get("/kiwix/", params={"q": "water disinfection rehydration"})
+    assert enc_search.status_code == 200
+    assert "Chlorine water disinfection" in enc_search.text
+    assert "/kiwix/?open=%2Fkiwix%2Fcontent%2Fzimgit-water_en%2FA%2FChlorine_dosing" in enc_search.text
+
+    scoped_search = tc.get("/kiwix/", params={"q": "water", "zim": "zimgit-water_en"})
+    assert "Chlorine water disinfection" in scoped_search.text
+    assert "General chemistry of water" not in scoped_search.text
+
+    # 4. Framed reader (/kiwix/?open=/kiwix/content/...) keeps sticky Stormlamp bar + frame-src 'self'
+    framed = tc.get(
+        "/kiwix/",
+        params={"open": "/kiwix/content/mdwiki_en_all_maxi/A/Oral_rehydration_therapy"},
+    )
+    assert framed.status_code == 200
+    assert "frame-src 'self'" in framed.headers["content-security-policy"]
+    assert (
+        'id="kiwix-frame" src="/kiwix/content/mdwiki_en_all_maxi/A/Oral_rehydration_therapy"'
+        in framed.text
+    )
+    assert 'href="/emergency">Library</a>' in framed.text
+    assert 'href="/emergency/maps">Maps</a>' in framed.text
+
+    # Unsafe external or traversal `open=` values are rejected back to the directory view
+    for unsafe_open in (
+        "https://evil.example/phish",
+        "//evil.example/phish",
+        "/kiwix/content/../../etc/passwd",
+        "javascript:alert(1)",
+    ):
+        rejected = tc.get("/kiwix/", params={"open": unsafe_open})
+        assert rejected.status_code == 200
+        assert 'id="kiwix-frame"' not in rejected.text
+        assert "frame-src 'self'" not in rejected.headers["content-security-policy"]
+
+    # /kiwix/viewer serves the hash-driven framed reader
+    viewer_frame = tc.get("/kiwix/viewer")
+    assert viewer_frame.status_code == 200
+    assert "frame-src 'self'" in viewer_frame.headers["content-security-policy"]
+    assert 'id="kiwix-frame"' in viewer_frame.text
+
+    # 5. Reader page exposes 1-tap Trim Margins toggle + <=480px auto-open Extracted text & tables
+    reader = tc.get("/emergency/reader/msf-eonc/1").text
+    assert 'id="scan-trim-btn"' in reader
+    assert ">Trim Margins</button>" in reader
+    assert "stormlamp.readerTrimMargins" in reader
+    assert "if (window.innerWidth <= 480)" in reader
+
+    # 6. Mobile sub-nav wraps cleanly instead of clipping "Encyclop"
+    phone_subnav = _phone_css(reader, ".subnav {")
+    assert "flex-wrap: wrap;" in phone_subnav
+    assert "overflow-x: auto" not in phone_subnav
+
+    # 7. Caddyfile routes /kiwix, /kiwix/, and /kiwix/viewer to tool-server
+    caddyfile = Path("caddy/Caddyfile").read_text(encoding="utf-8")
+    assert "@kiwix_shell path /kiwix /kiwix/ /kiwix/viewer" in caddyfile
+    assert "reverse_proxy kiwix-serve:8082" in caddyfile
+
+

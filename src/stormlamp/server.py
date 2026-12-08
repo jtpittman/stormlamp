@@ -122,7 +122,7 @@ from stormlamp.web_agent import (
     save_document_to_custom_library,
     save_uploaded_bytes_to_custom_library,
 )
-from stormlamp.zim_search import ZimArchiveBackend, ZimCorpusManager, ZimHit
+from stormlamp.zim_search import ZimArchiveBackend, ZimArchiveInfo, ZimCorpusManager, ZimHit
 
 OFFLINE_SEARCH_MODEL_ID = "stormlamp-offline-search"
 NAVIGATOR_MODEL_ID = "stormlamp-navigator"
@@ -1661,7 +1661,10 @@ _WATER_FOOD_CATEGORIES: tuple[str, ...] = ("water_food_safety", "comms_power")
 
 
 def _html_response_with_csp(
-    html_doc: str, *, allow_same_origin_connect: bool = False
+    html_doc: str,
+    *,
+    allow_same_origin_connect: bool = False,
+    allow_same_origin_frame: bool = False,
 ) -> HTMLResponse:
     script_hashes = [
         f"'sha256-{base64.b64encode(hashlib.sha256(m.group(1).encode('utf-8')).digest()).decode('ascii')}'"
@@ -1669,9 +1672,10 @@ def _html_response_with_csp(
     ]
     script_src = " ".join(script_hashes) if script_hashes else "'none'"
     connect_part = "connect-src 'self'; " if allow_same_origin_connect else ""
+    frame_part = "frame-src 'self'; " if allow_same_origin_frame else ""
     csp = (
         f"default-src 'none'; style-src 'unsafe-inline'; script-src {script_src}; "
-        f"{connect_part}"
+        f"{connect_part}{frame_part}"
         "img-src 'self' data: blob:; base-uri 'none'; form-action 'self'; frame-ancestors 'self'"
     )
     return HTMLResponse(content=html_doc, headers={"Content-Security-Policy": csp})
@@ -1710,6 +1714,663 @@ def _hostname_from_host_header(host_header: str) -> str:
     else:
         name = value.rsplit(":", 1)[0] if ":" in value else value
     return name if _HOST_HEADER_NAME_RE.fullmatch(name) else ""
+
+
+def _sanitize_kiwix_open_path(raw_open: str) -> str:
+    """Allow only same-origin `/kiwix/content/...` paths inside the Encyclopedia iframe."""
+    candidate = raw_open.strip()
+    if not candidate or "\\" in candidate or any(ord(c) < 32 for c in candidate):
+        return ""
+    parsed = urllib.parse.urlsplit(candidate)
+    if parsed.scheme or parsed.netloc:
+        return ""
+    if not parsed.path.startswith("/kiwix/content/") or len(parsed.path) <= len("/kiwix/content/"):
+        return ""
+    segments = parsed.path.split("/")
+    if ".." in segments or "." in segments:
+        return ""
+    out = parsed.path
+    if parsed.query:
+        out += "?" + parsed.query
+    if parsed.fragment:
+        out += "#" + parsed.fragment
+    return out
+
+
+_READER_TRIM_JS = r"""
+  if (window.innerWidth <= 480) {
+    const ext = document.querySelector('details.extracted');
+    if (ext) ext.open = true;
+  }
+  const trimBtn = document.getElementById('scan-trim-btn');
+  const viewport = document.getElementById('scan-viewport');
+  const img = document.getElementById('scan-img');
+  if (trimBtn && viewport && img) {
+    const TRIM_KEY = 'stormlamp.readerTrimMargins';
+    let bounds = null;
+    const measureInkBounds = function() {
+      if (bounds) return bounds;
+      if (!img.complete || !img.naturalWidth || !img.naturalHeight) return null;
+      try {
+        const cw = 200;
+        const ch = Math.max(120, Math.round(cw * (img.naturalHeight / img.naturalWidth)));
+        const cv = document.createElement('canvas');
+        cv.width = cw;
+        cv.height = ch;
+        const ctx = cv.getContext('2d', { willReadFrequently: true });
+        if (!ctx) return null;
+        ctx.drawImage(img, 0, 0, cw, ch);
+        const data = ctx.getImageData(0, 0, cw, ch).data;
+        const xPad = Math.max(2, Math.round(cw * 0.02));
+        const yPad = Math.max(2, Math.round(ch * 0.025));
+        let minX = cw, maxX = -1, minY = ch, maxY = -1;
+        for (let y = yPad; y < ch - yPad; y++) {
+          let rowInk = 0;
+          for (let x = xPad; x < cw - xPad; x++) {
+            const idx = (y * cw + x) * 4;
+            if (data[idx + 3] > 32) {
+              const lum = 0.299 * data[idx] + 0.587 * data[idx + 1] + 0.114 * data[idx + 2];
+              if (lum < 234) {
+                rowInk++;
+                if (x < minX) minX = x;
+                if (x > maxX) maxX = x;
+              }
+            }
+          }
+          if (rowInk >= 2) {
+            if (y < minY) minY = y;
+            if (y > maxY) maxY = y;
+          }
+        }
+        if (maxX <= minX) {
+          bounds = { left: 0.08, right: 0.92, top: 0.04, bottom: 0.96 };
+          return bounds;
+        }
+        bounds = {
+          left: Math.max(0, (minX / cw) - 0.026),
+          right: Math.min(1, ((maxX + 1) / cw) + 0.026),
+          top: minY < maxY ? Math.max(0, (minY / ch) - 0.022) : 0,
+          bottom: minY < maxY ? Math.min(1, ((maxY + 1) / ch) + 0.022) : 1
+        };
+        return bounds;
+      } catch (err) {
+        bounds = { left: 0.11, right: 0.89, top: 0.04, bottom: 0.96 };
+        return bounds;
+      }
+    };
+    const applyTrim = function(enabled) {
+      trimBtn.setAttribute('aria-pressed', enabled ? 'true' : 'false');
+      trimBtn.classList.toggle('btn-primary', enabled);
+      trimBtn.textContent = enabled ? 'Full Page' : 'Trim Margins';
+      viewport.classList.toggle('trimmed', enabled);
+      if (!enabled) {
+        img.style.width = '';
+        img.style.maxWidth = '';
+        img.style.marginTop = '';
+        img.style.marginBottom = '';
+        viewport.scrollLeft = 0;
+        return;
+      }
+      const b = measureInkBounds();
+      if (!b) return;
+      const spanW = Math.max(0.1, b.right - b.left);
+      const zoom = Math.min(1.62, Math.max(1.18, 1.0 / spanW));
+      const winFrac = 1.0 / zoom;
+      const center = (b.left + b.right) * 0.5;
+      const cropLeft = Math.max(0, Math.min(1 - winFrac, center - winFrac * 0.5));
+      const vw = viewport.clientWidth || 320;
+      const scaledW = vw * zoom;
+      const scaledH = img.naturalWidth ? scaledW * (img.naturalHeight / img.naturalWidth) : 0;
+      img.style.maxWidth = 'none';
+      img.style.width = (zoom * 100).toFixed(2) + '%';
+      if (scaledH > 0) {
+        img.style.marginTop = (-Math.round(b.top * scaledH)) + 'px';
+        img.style.marginBottom = (-Math.round((1 - b.bottom) * scaledH)) + 'px';
+      }
+      viewport.scrollLeft = Math.round(cropLeft * scaledW);
+    };
+    let trimOn = false;
+    try { trimOn = window.localStorage.getItem(TRIM_KEY) === '1'; } catch (e) {}
+    const refreshIfReady = function() { if (trimOn) applyTrim(true); };
+    if (img.complete && img.naturalWidth > 0) {
+      refreshIfReady();
+    } else {
+      img.addEventListener('load', refreshIfReady);
+    }
+    window.addEventListener('resize', function() { if (trimOn) applyTrim(true); });
+    trimBtn.addEventListener('click', function() {
+      trimOn = !trimOn;
+      try { window.localStorage.setItem(TRIM_KEY, trimOn ? '1' : '0'); } catch (e) {}
+      applyTrim(trimOn);
+    });
+  }
+"""
+
+
+def _render_encyclopedia_directory_html(
+    *,
+    archives: list[ZimArchiveInfo],
+    query: str,
+    selected_zim: str,
+    hits: list[ZimHit],
+    show_ai_chat: bool,
+) -> str:
+    archive_count = len(archives)
+    title_by_id = {a.zim_id: a.title for a in archives}
+    subtitle = (
+        f"Search across all {archive_count} offline reference archives at once, "
+        "or open an encyclopedia below."
+        if archive_count
+        else "Offline reference archives for medical care, water, repair, and general reference."
+    )
+    site_hdr = render_site_header(
+        title="Offline Encyclopedia",
+        subtitle=subtitle,
+        active="kiwix",
+        show_ai_chat=show_ai_chat,
+    )
+
+    if not archives:
+        empty_body = (
+            '<div class="panel">'
+            "<h2>No Offline Encyclopedia Installed Yet</h2>"
+            "<p>This Stormlamp does not have offline encyclopedia (Kiwix <code>.zim</code>) "
+            "files installed yet. Your emergency manuals, household plans, printable cards, "
+            "and offline search are ready in the library.</p>"
+            '<p><a class="btn btn-primary" href="/emergency">&larr; Back to Library</a></p>'
+            "<p>To download WikiMed and offline reference encyclopedias on the host, run:</p>"
+            "<pre>./stormlamp fetch --preset standard --trust-first-use "
+            "&amp;&amp; ./stormlamp ingest</pre>"
+            "</div>"
+        )
+        return (
+            "<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'>"
+            "<meta name='viewport' content='width=device-width, initial-scale=1'>"
+            "<link rel='icon' type='image/svg+xml' href='/emergency/favicon.svg'>"
+            "<title>Offline Encyclopedia — Stormlamp</title>"
+            f"<style>{BASE_THEME_CSS}"
+            "pre{background:var(--subtle);border:1px solid var(--line);padding:0.7rem;"
+            "border-radius:7px;overflow-x:auto;font-size:0.84rem}"
+            "</style></head><body>"
+            f'<div class="wrap">{site_hdr}{empty_body}</div></body></html>'
+        )
+
+    opts = [
+        f'<option value="">All encyclopedias ({archive_count})</option>',
+    ]
+    for arch in archives:
+        sel_attr = " selected" if arch.zim_id == selected_zim else ""
+        opts.append(
+            f'<option value="{html.escape(arch.zim_id, quote=True)}"{sel_attr}>'
+            f"{html.escape(arch.title)}</option>"
+        )
+    options_html = "".join(opts)
+    placeholder = (
+        f"Search across all {archive_count} encyclopedias (medical, water, repair, radio...)"
+    )
+
+    results_html = ""
+    clean_q = query.strip()
+    if clean_q:
+        scope_label = (
+            html.escape(title_by_id.get(selected_zim, selected_zim))
+            if selected_zim
+            else f"all {archive_count} encyclopedias"
+        )
+        if hits:
+            cards_out: list[str] = []
+            for zh in hits:
+                arch_label = html.escape(title_by_id.get(zh.zim_id, zh.zim_id))
+                open_params: dict[str, str] = {"open": zh.kiwix_url, "q": clean_q}
+                if selected_zim:
+                    open_params["zim"] = selected_zim
+                framed_href = "/kiwix/?" + urllib.parse.urlencode(open_params)
+                cards_out.append(
+                    '<article class="enc-hit">'
+                    '<div class="enc-hit-head">'
+                    f"<h3>{html.escape(zh.title)}</h3>"
+                    f'<span class="pill-tag">{arch_label}</span>'
+                    "</div>"
+                    f'<p class="enc-snippet">{html.escape(zh.snippet)}</p>'
+                    '<div class="enc-actions">'
+                    f'<a class="btn btn-primary" href="{html.escape(framed_href, quote=True)}">'
+                    "Read Article</a>"
+                    f'<a class="btn" href="{html.escape(zh.kiwix_url, quote=True)}">Full Page</a>'
+                    "</div>"
+                    "</article>"
+                )
+            results_html = (
+                '<section class="panel enc-results" aria-label="Encyclopedia search results">'
+                '<div class="enc-res-bar">'
+                f"<strong>{len(hits)} article{'s' if len(hits) != 1 else ''}</strong> "
+                f"for &ldquo;{html.escape(clean_q)}&rdquo; in {scope_label}"
+                ' · <a href="/kiwix/">Clear search</a>'
+                "</div>"
+                + "".join(cards_out)
+                + "</section>"
+            )
+        else:
+            widen = (
+                f' Try <a href="/kiwix/?{urllib.parse.urlencode({"q": clean_q})}">'
+                f"searching all {archive_count} encyclopedias</a>, or "
+                if selected_zim
+                else " Try different words, or "
+            )
+            lib_q = urllib.parse.urlencode({"q": clean_q})
+            results_html = (
+                '<section class="panel enc-results" role="status">'
+                f"<strong>No articles matched &ldquo;{html.escape(clean_q)}&rdquo; "
+                f"in {scope_label}.</strong>"
+                f"{widen}"
+                f'<a href="/emergency/search?{lib_q}">search your emergency manuals</a>.'
+                "</section>"
+            )
+
+    groups: tuple[tuple[str, set[str]], ...] = (
+        ("Medical, Disaster & Veterinary", {"medical", "disaster", "vet"}),
+        ("Repair, Radio, Food & Bikes", {"repair_radio", "food_garden", "bicycles"}),
+        ("General Reference, Science & Computing", {"general", "science", "tech", "other"}),
+    )
+    group_sections: list[str] = []
+    for heading, domain_set in groups:
+        members = [a for a in archives if a.domain in domain_set]
+        if not members:
+            continue
+        tiles: list[str] = []
+        for a in members:
+            framed_browse = "/kiwix/?" + urllib.parse.urlencode({"open": a.browse_url})
+            count_txt = (
+                f"{a.article_count:,} articles" if a.article_count > 0 else "Offline archive"
+            )
+            desc_html = (
+                f'<p class="enc-desc">{html.escape(a.description)}</p>' if a.description else ""
+            )
+            tiles.append(
+                '<div class="enc-card">'
+                '<div class="enc-card-body">'
+                f'<h3><a href="{html.escape(framed_browse, quote=True)}">'
+                f"{html.escape(a.title)}</a></h3>"
+                f"{desc_html}"
+                f'<span class="enc-count">{html.escape(count_txt)}</span>'
+                "</div>"
+                '<div class="enc-card-act">'
+                f'<a class="btn" href="{html.escape(framed_browse, quote=True)}">Open</a>'
+                "</div>"
+                "</div>"
+            )
+        group_sections.append(
+            f'<section class="enc-group"><h2>{html.escape(heading)}</h2>'
+            f'<div class="enc-grid">{"".join(tiles)}</div></section>'
+        )
+
+    directory_html = "".join(group_sections)
+    if clean_q:
+        directory_block = (
+            '<details class="panel enc-dir-fold">'
+            f"<summary>Browse all {archive_count} installed encyclopedias</summary>"
+            f'<div class="enc-dir-inner">{directory_html}</div>'
+            "</details>"
+        )
+    else:
+        directory_block = f'<div class="panel">{directory_html}</div>'
+
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" type="image/svg+xml" href="/emergency/favicon.svg">
+  <title>Offline Encyclopedia — Stormlamp</title>
+  <style>
+{BASE_THEME_CSS}
+  .enc-search {{
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    align-items: center;
+  }}
+  .enc-search input[type=search] {{
+    flex: 2 1 240px;
+    min-height: 40px;
+    padding: 0.45rem 0.75rem;
+    font-size: 0.94rem;
+    border: 1px solid var(--line-strong);
+    border-radius: 8px;
+    background: var(--card);
+    color: var(--ink);
+  }}
+  .enc-search select {{
+    flex: 1 1 180px;
+    min-height: 40px;
+    padding: 0.42rem 0.65rem;
+    font-size: 0.88rem;
+    border: 1px solid var(--line-strong);
+    border-radius: 8px;
+    background: var(--card);
+    color: var(--ink);
+    max-width: 100%;
+  }}
+  .enc-search input[type=search]:focus, .enc-search select:focus {{
+    outline: none;
+    border-color: var(--accent);
+  }}
+  .enc-res-bar {{
+    font-size: 0.88rem;
+    color: var(--muted);
+    margin-bottom: 0.7rem;
+  }}
+  .enc-res-bar strong {{ color: var(--ink); }}
+  .enc-hit {{
+    border-top: 1px solid var(--line);
+    padding: 0.75rem 0 0.25rem;
+    margin-top: 0.65rem;
+  }}
+  .enc-hit-head {{
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.4rem;
+  }}
+  .enc-hit h3 {{ margin: 0; font-size: 1rem; }}
+  .pill-tag {{
+    font-size: 0.74rem;
+    font-weight: 600;
+    padding: 0.14rem 0.48rem;
+    border-radius: 999px;
+    background: var(--accent-soft);
+    color: var(--accent);
+  }}
+  .enc-snippet {{
+    margin: 0.38rem 0 0.55rem;
+    font-size: 0.88rem;
+    color: var(--muted);
+  }}
+  .enc-actions {{
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+  }}
+  .enc-group + .enc-group {{
+    margin-top: 1.15rem;
+    padding-top: 1rem;
+    border-top: 1px solid var(--line);
+  }}
+  .enc-group h2 {{
+    margin: 0 0 0.65rem;
+    font-size: 1.02rem;
+  }}
+  .enc-grid {{
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(270px, 1fr));
+    gap: 0.65rem;
+  }}
+  .enc-card {{
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.6rem;
+    padding: 0.7rem 0.8rem;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--bg);
+  }}
+  .enc-card h3 {{
+    margin: 0;
+    font-size: 0.93rem;
+    line-height: 1.3;
+  }}
+  .enc-card h3 a {{
+    color: var(--ink);
+    text-decoration: none;
+  }}
+  .enc-card h3 a:hover {{ text-decoration: underline; color: var(--accent); }}
+  .enc-desc {{
+    margin: 0.25rem 0 0.3rem;
+    font-size: 0.8rem;
+    color: var(--muted);
+    line-height: 1.35;
+  }}
+  .enc-count {{
+    font-size: 0.74rem;
+    color: var(--muted);
+    font-weight: 600;
+  }}
+  .enc-dir-fold summary {{
+    cursor: pointer;
+    font-weight: 600;
+    color: var(--accent);
+  }}
+  .enc-dir-inner {{ margin-top: 0.85rem; }}
+  </style>
+</head>
+<body>
+<div class="wrap">
+  {site_hdr}
+  <section class="panel" aria-label="Search offline encyclopedias">
+    <form class="enc-search" action="/kiwix/" method="get">
+      <input type="search" name="q" value="{html.escape(clean_q, quote=True)}"
+        placeholder="{html.escape(placeholder, quote=True)}"
+        aria-label="Search across offline encyclopedias">
+      <select name="zim" aria-label="Filter by encyclopedia">{options_html}</select>
+      <button type="submit" class="btn btn-primary">Search</button>
+    </form>
+  </section>
+  {results_html}
+  {directory_block}
+</div>
+</body>
+</html>"""
+
+
+def _render_encyclopedia_frame_html(
+    *,
+    open_url: str,
+    back_query: str,
+    back_zim: str,
+    show_ai_chat: bool,
+    from_viewer_hash: bool = False,
+) -> str:
+    back_params: dict[str, str] = {}
+    if back_query.strip():
+        back_params["q"] = back_query.strip()
+    if back_zim.strip():
+        back_params["zim"] = back_zim.strip()
+    back_href = "/kiwix/?" + urllib.parse.urlencode(back_params) if back_params else "/kiwix/"
+    back_label = "Results" if back_query.strip() else "Encyclopedias"
+    iframe_src = "about:blank" if from_viewer_hash else open_url
+    raw_href = "/kiwix/" if from_viewer_hash else open_url
+    chat_link = (
+        '<a class="kbar-link" href="/emergency/chat">AI Chat</a>' if show_ai_chat else ""
+    )
+    frame_js = f"""
+(function() {{
+  const frame = document.getElementById('kiwix-frame');
+  const rawLink = document.getElementById('kiwix-raw-link');
+  const backLink = document.getElementById('kiwix-back-link');
+  const fromHash = {'true' if from_viewer_hash else 'false'};
+  if (fromHash) {{
+    const rawHash = window.location.hash ? window.location.hash.slice(1) : '';
+    if (!rawHash || rawHash.indexOf('..') !== -1 || rawHash.charAt(0) === '/'
+        || !/^[A-Za-z0-9._~:@!$&'()*+,;=%/-]+$/.test(rawHash)) {{
+      window.location.replace('/kiwix/');
+      return;
+    }}
+    const target = '/kiwix/content/' + rawHash;
+    frame.src = target;
+    if (rawLink) rawLink.href = target;
+  }}
+  try {{
+    const ref = document.referrer ? new URL(document.referrer) : null;
+    if (ref && ref.origin === window.location.origin && ref.pathname === '/emergency/search'
+        && ref.searchParams.get('q') && backLink && !{json.dumps(bool(back_query.strip()))}) {{
+      backLink.href = ref.pathname + ref.search;
+      backLink.textContent = '\u2190 Search';
+    }}
+  }} catch (err) {{}}
+  frame.addEventListener('load', function() {{
+    try {{
+      const loc = frame.contentWindow && frame.contentWindow.location;
+      if (loc && loc.pathname && loc.pathname.indexOf('/kiwix/content/') === 0) {{
+        const cur = loc.pathname + (loc.search || '') + (loc.hash || '');
+        if (rawLink) rawLink.href = cur;
+        const docTitle = frame.contentDocument && frame.contentDocument.title;
+        if (docTitle) document.title = docTitle + ' — Stormlamp Encyclopedia';
+      }}
+    }} catch (err) {{}}
+  }});
+}})();
+"""
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" type="image/svg+xml" href="/emergency/favicon.svg">
+  <title>Encyclopedia Reader — Stormlamp</title>
+  <style>
+  :root {{
+    --bg: #f6f5f2;
+    --card: #ffffff;
+    --subtle: #f1efe9;
+    --ink: #18181b;
+    --muted: #57534e;
+    --line: #e4e1d9;
+    --line-strong: #c9c4b8;
+    --accent: #1d3557;
+    --brand: #991b1b;
+  }}
+  * {{ box-sizing: border-box; }}
+  html, body {{
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--ink);
+  }}
+  .kframe-shell {{
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    height: 100dvh;
+  }}
+  header.kbar {{
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.32rem 0.6rem;
+    min-height: 44px;
+    background: var(--card);
+    border-top: 3px solid var(--brand);
+    border-bottom: 1px solid var(--line);
+  }}
+  .kbar-back {{
+    display: inline-flex;
+    align-items: center;
+    min-height: 34px;
+    padding: 0 0.58rem;
+    border-radius: 7px;
+    border: 1px solid var(--line-strong);
+    background: var(--subtle);
+    color: var(--ink);
+    font-size: 0.8rem;
+    font-weight: 700;
+    text-decoration: none;
+    white-space: nowrap;
+  }}
+  .kbar-back:hover {{ border-color: var(--accent); color: var(--accent); }}
+  .kbar-search {{
+    display: flex;
+    flex: 1 1 180px;
+    gap: 0.32rem;
+    min-width: 0;
+    max-width: 380px;
+  }}
+  .kbar-search input {{
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 34px;
+    padding: 0 0.55rem;
+    border: 1px solid var(--line-strong);
+    border-radius: 7px;
+    font-size: 0.82rem;
+    background: var(--bg);
+    color: var(--ink);
+  }}
+  .kbar-search button {{
+    height: 34px;
+    padding: 0 0.55rem;
+    border: 1px solid var(--accent);
+    border-radius: 7px;
+    background: var(--accent);
+    color: #fff;
+    font-size: 0.78rem;
+    font-weight: 600;
+    cursor: pointer;
+  }}
+  .kbar-nav {{
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    margin-left: auto;
+  }}
+  .kbar-link {{
+    display: inline-flex;
+    align-items: center;
+    min-height: 34px;
+    padding: 0 0.48rem;
+    border-radius: 6px;
+    color: var(--muted);
+    font-size: 0.79rem;
+    font-weight: 600;
+    text-decoration: none;
+    white-space: nowrap;
+  }}
+  .kbar-link:hover {{ background: var(--subtle); color: var(--ink); }}
+  #kiwix-frame {{
+    flex: 1 1 auto;
+    width: 100%;
+    height: 100%;
+    border: 0;
+    background: #ffffff;
+  }}
+  @media (max-width: 680px) {{
+    header.kbar {{ padding: 0.28rem 0.4rem; gap: 0.22rem; }}
+    .kbar-search {{ display: none; }}
+    .kbar-back {{ padding: 0 0.46rem; font-size: 0.76rem; }}
+    .kbar-nav {{ gap: 0.12rem; }}
+    .kbar-link {{ padding: 0 0.36rem; font-size: 0.75rem; }}
+  }}
+  </style>
+</head>
+<body>
+<div class="kframe-shell">
+  <header class="kbar">
+    <a class="kbar-back" id="kiwix-back-link"
+      href="{html.escape(back_href, quote=True)}">&larr; {html.escape(back_label)}</a>
+    <form class="kbar-search" action="/kiwix/" method="get">
+      <input type="search" name="q" value="{html.escape(back_query.strip(), quote=True)}"
+        placeholder="Search all encyclopedias..." aria-label="Search all encyclopedias">
+      <button type="submit">Search</button>
+    </form>
+    <nav class="kbar-nav" aria-label="Stormlamp shortcuts">
+      <a class="kbar-link" href="/emergency">Library</a>
+      <a class="kbar-link" href="/emergency/maps">Maps</a>
+      {chat_link}
+      <a class="kbar-link" id="kiwix-raw-link"
+        href="{html.escape(raw_href, quote=True)}">Full &#8599;</a>
+    </nav>
+  </header>
+  <iframe id="kiwix-frame" src="{html.escape(iframe_src, quote=True)}"
+    title="Offline Encyclopedia Article"></iframe>
+</div>
+<script>{frame_js}</script>
+</body>
+</html>"""
 
 
 def _render_emergency_portal_html(
@@ -1964,6 +2625,10 @@ def _render_emergency_portal_html(
         hit_blocks: list[str] = [_render_manual_hit(i, h) for i, h in enumerate(tier1_hits)]
         for zh in zim_hits:
             kurl = html.escape(zh.kiwix_url)
+            framed_url = html.escape(
+                "/kiwix/?" + urllib.parse.urlencode({"open": zh.kiwix_url}),
+                quote=True,
+            )
             hit_blocks.append(
                 f"""
                 <article class="hit zim">
@@ -1973,7 +2638,8 @@ def _render_emergency_portal_html(
                   </div>
                   <p class="zim-snippet">{html.escape(zh.snippet)}</p>
                   <div class="actions">
-                    <a class="btn" href="{kurl}">Open Illustrated Article</a>
+                    <a class="btn btn-primary" href="{framed_url}">Open Illustrated Article</a>
+                    <a class="btn" href="{kurl}">Full Page</a>
                   </div>
                 </article>
                 """
@@ -6679,6 +7345,58 @@ def create_app(
         )
         return _html_response_with_csp(html_doc)
 
+    @app.get("/kiwix", response_class=HTMLResponse, include_in_schema=False)
+    def kiwix_root_redirect() -> RedirectResponse:
+        return RedirectResponse(url="/kiwix/", status_code=307)
+
+    @app.get("/kiwix/", response_class=HTMLResponse, include_in_schema=False)
+    def kiwix_encyclopedia_portal(
+        request: Request,
+        q: str = Query(default="", max_length=300),
+        zim: str = Query(default="", max_length=180),
+        open_target: str = Query(default="", alias="open", max_length=1024),
+    ) -> HTMLResponse:
+        show_chat = _has_ai_chat_route(request)
+        safe_open = _sanitize_kiwix_open_path(open_target)
+        if safe_open:
+            frame_doc = _render_encyclopedia_frame_html(
+                open_url=safe_open,
+                back_query=q,
+                back_zim=zim,
+                show_ai_chat=show_chat,
+                from_viewer_hash=False,
+            )
+            return _html_response_with_csp(frame_doc, allow_same_origin_frame=True)
+
+        archives = zim_mgr.list_archives()
+        known_ids = {a.zim_id for a in archives}
+        clean_zim = zim.strip() if zim.strip() in known_ids else ""
+        clean_q = q.strip()
+        hits = (
+            zim_mgr.search_all(clean_q, limit=18, zim_id=clean_zim or None)
+            if clean_q and archives
+            else []
+        )
+        dir_doc = _render_encyclopedia_directory_html(
+            archives=archives,
+            query=clean_q,
+            selected_zim=clean_zim,
+            hits=hits,
+            show_ai_chat=show_chat,
+        )
+        return _html_response_with_csp(dir_doc)
+
+    @app.get("/kiwix/viewer", response_class=HTMLResponse, include_in_schema=False)
+    def kiwix_viewer_frame(request: Request) -> HTMLResponse:
+        frame_doc = _render_encyclopedia_frame_html(
+            open_url="about:blank",
+            back_query="",
+            back_zim="",
+            show_ai_chat=_has_ai_chat_route(request),
+            from_viewer_hash=True,
+        )
+        return _html_response_with_csp(frame_doc, allow_same_origin_frame=True)
+
     def _reader_not_found_page(
         request: Request,
         *,
@@ -6861,19 +7579,26 @@ def create_app(
             if asked is not None and asked > total_pages and page_num == total_pages
             else ""
         )
+        scan_pdf_html = (
+            f'<a class="btn scan-pdf" href="{html.escape(pdf_href)}" target="_blank" '
+            f'rel="noopener">Open PDF (p. {page_num})</a>'
+            if is_pdf_doc
+            else ""
+        )
         scan_html = (
-            f'<div class="scan-frame">'
+            '<div class="scan-frame">'
+            '<div class="scan-toolbar">'
+            '<button type="button" class="btn scan-trim-btn" id="scan-trim-btn" '
+            'aria-pressed="false">Trim Margins</button>'
+            f"{scan_pdf_html}"
+            "</div>"
+            '<div class="scan-viewport" id="scan-viewport">'
             f'<a href="{html.escape(diagram_href)}" target="_blank" rel="noopener">'
-            f'<img src="{html.escape(diagram_href)}" alt="{html.escape(rec.title)}, page {page_num}">'
-            f"</a>"
-            # Phones only: "Open PDF" sits under the scan instead of taking a row above it.
-            + (
-                f'<a class="btn scan-pdf" href="{html.escape(pdf_href)}" target="_blank" '
-                f'rel="noopener">Open PDF (p. {page_num})</a>'
-                if is_pdf_doc
-                else ""
-            )
-            + "</div>"
+            f'<img id="scan-img" src="{html.escape(diagram_href)}" '
+            f'alt="{html.escape(rec.title)}, page {page_num}">'
+            "</a>"
+            "</div>"
+            "</div>"
             if diagram_href
             else ""
         )
@@ -6990,11 +7715,35 @@ def create_app(
     text-align: center;
     margin-bottom: 0.85rem;
   }}
+  .scan-toolbar {{
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.4rem;
+    margin-bottom: 0.45rem;
+  }}
+  .scan-viewport {{
+    width: 100%;
+    overflow-x: auto;
+    overflow-y: hidden;
+    -webkit-overflow-scrolling: touch;
+    border-radius: 5px;
+  }}
+  .scan-viewport.trimmed {{
+    text-align: left;
+  }}
   .scan-frame img {{
+    display: block;
+    margin: 0 auto;
     max-width: 100%;
     height: auto;
     border-radius: 5px;
     border: 1px solid var(--line);
+  }}
+  .scan-viewport.trimmed img {{
+    margin-left: 0;
+    margin-right: 0;
   }}
   details.extracted {{
     background: var(--card);
@@ -7051,7 +7800,8 @@ def create_app(
     /* The header already says "Page 14 of 47". */
     .reader-pos {{ display: none; }}
     .reader-wrap:not(.no-scan) .pager-pdf {{ display: none; }}
-    .scan-pdf {{ display: inline-flex; margin-top: 0.45rem; }}
+    .scan-toolbar {{ justify-content: space-between; }}
+    .scan-pdf {{ display: inline-flex; margin-top: 0; }}
   }}
   </style>
 </head>
@@ -7122,6 +7872,7 @@ def create_app(
       if (next && next.href) window.location.href = next.href;
     }}
   }});
+{_READER_TRIM_JS}
 }})();
 </script>
 </body>

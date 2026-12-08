@@ -331,7 +331,7 @@ BASE_THEME_CSS = """
 
   @media (max-width: 640px) {
     .wrap { padding: 0.6rem; }
-    header.site-hdr { padding: 0.75rem 0.85rem 0.65rem; }
+    header.site-hdr { padding: 0.72rem 0.68rem 0.65rem; }
     header.site-hdr h1 { font-size: 1.18rem; }
     .panel { padding: 0.8rem 0.85rem; }
     .navlinks { position: relative; gap: 0.25rem 0.3rem; font-size: 0.8rem; }
@@ -381,20 +381,17 @@ BASE_THEME_CSS = """
       outline-offset: 2px;
     }
     .subnav {
-      flex-wrap: nowrap;
-      gap: 0.18rem;
-      overflow-x: auto;
-      -webkit-overflow-scrolling: touch;
-      scrollbar-width: none;
-      font-size: 0.75rem;
+      flex-wrap: wrap;
+      gap: 0.2rem 0.14rem;
+      overflow-x: visible;
+      font-size: 0.73rem;
     }
-    .subnav::-webkit-scrollbar { display: none; }
     .subnav-lbl { display: none; }
     .subnav a {
       display: inline-flex;
       align-items: center;
       min-height: 36px;
-      padding: 0 0.42rem;
+      padding: 0 0.34rem;
     }
   }
 """
@@ -477,7 +474,7 @@ def render_section_subnav(*, active: str) -> str:
         )
         label = "Plan sections"
         prefix = "Plans:"
-    elif active in ("emergency", "manuals", "upload", "reader"):
+    elif active in ("emergency", "manuals", "upload", "reader", "kiwix"):
         norm = "manuals" if active == "reader" else active
         entries = (
             ("emergency", "/emergency", "Search & Quick Cards"),
