@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import time
 from pathlib import Path
 from typing import Any
 
@@ -606,4 +607,167 @@ def test_slice1_quick_cards_fast_mode_cold_model_fallback_drawer_strip_and_neste
         assert [p["model"] for p in seen_payloads] == ["broken-tp2-122b"]
         assert "Model 'broken-tp2-122b' could not load on the AI server" in explicit_fail_r.text
         assert "AI server is off" not in explicit_fail_r.text
+
+
+def test_admin_pack_installer_updater_and_custom_zim_hot_reload(
+    sample_clinical_corpus: Path,
+    tmp_path: Path,
+) -> None:
+    libzim_writer = pytest.importorskip("libzim.writer")
+    Creator = libzim_writer.Creator
+    Hint = libzim_writer.Hint
+    Item = libzim_writer.Item
+    StringProvider = libzim_writer.StringProvider
+
+    class _MiniZimItem(Item):  # type: ignore[misc]
+        def __init__(self, path: str, title: str, body: str) -> None:
+            super().__init__()
+            self._p = path
+            self._t = title
+            self._b = body
+
+        def get_path(self) -> str:
+            return self._p
+
+        def get_title(self) -> str:
+            return self._t
+
+        def get_mimetype(self) -> str:
+            return "text/html"
+
+        def get_contentprovider(self) -> Any:
+            return StringProvider(self._b)
+
+        def get_hints(self) -> dict[Any, bool]:
+            return {Hint.FRONT_ARTICLE: True}
+
+    built_zim = tmp_path / "built_vet.zim"
+    with Creator(built_zim).config_indexing(True, "eng") as creator:
+        creator.add_metadata("Name", "vet_first_aid")
+        creator.add_metadata("Title", "Veterinary First Aid")
+        creator.add_item(
+            _MiniZimItem(
+                "Canine_Heatstroke",
+                "Canine Heatstroke",
+                "<h1>Canine Heatstroke</h1>"
+                "<p>Cool dog paws and groin with tepid water; avoid ice baths.</p>",
+            )
+        )
+    zim_bytes = built_zim.read_bytes()
+
+    def pack_transport_handler(req: httpx.Request) -> httpx.Response:
+        if req.url.path == "/zim/vet_first_aid_2026-10.zim":
+            return httpx.Response(
+                200,
+                content=zim_bytes,
+                headers={"Content-Length": str(len(zim_bytes))},
+            )
+        return httpx.Response(404, text="not found")
+
+    manifest = load_manifest(repo_root() / "manifest.toml")
+    embedder = HashedClinicalEmbedder()
+    ingest_corpus(manifest, sample_clinical_corpus, embedder=embedder, parser_backend="poppler-xml")
+
+    seen_payloads: list[dict[str, Any]] = []
+    cfg = load_settings(
+        overrides={
+            "CORPUS_ROOT": str(sample_clinical_corpus),
+            "LLM_MODE": "local",
+            "ADMIN_PASSCODE": "admin-pack-secret",
+        }
+    )
+    llm_client = ClinicalLLMClient(
+        cfg,
+        http_client=httpx.Client(transport=_make_mock_llm_transport(seen_payloads)),
+    )
+    app = create_app(
+        cfg,
+        embedder=embedder,
+        llm_client=llm_client,
+        pack_http_client=httpx.Client(transport=httpx.MockTransport(pack_transport_handler)),
+    )
+
+    admin_hdrs = {
+        "X-Stormlamp-Chat": "1",
+        "X-Stormlamp-Upload": "1",
+        "X-Stormlamp-Admin-Key": "admin-pack-secret",
+    }
+
+    with TestClient(app) as tc:
+        # 1. Admin status lists content_packs with CLI commands and corpus_writable=True
+        st0 = tc.get("/emergency/admin/api/status", headers=admin_hdrs)
+        assert st0.status_code == 200
+        st0_body = st0.json()
+        assert st0_body["corpus_writable"] is True
+        packs_by_id = {p["id"]: p for p in st0_body["content_packs"]}
+        assert "tier0_golden_minute_binder" in packs_by_id
+        assert "./stormlamp fetch --pack" in packs_by_id["tier0_golden_minute_binder"]["cli_install_cmd"]
+
+        # 2. Install / update local:// binder pack from /emergency/admin API
+        inst_r = tc.post(
+            "/emergency/admin/api/packs/tier0_golden_minute_binder/install",
+            headers=admin_hdrs,
+            json={"update": True},
+        )
+        assert inst_r.status_code == 202
+        pack_job_id = inst_r.json()["job_id"]
+        pack_job: dict[str, Any] = {}
+        for _ in range(60):
+            pack_job = tc.get(
+                f"/emergency/admin/api/jobs/{pack_job_id}",
+                headers=admin_hdrs,
+            ).json()
+            if pack_job["status"] in {"ready", "error"}:
+                break
+            time.sleep(0.05)
+        assert pack_job.get("status") == "ready", pack_job
+
+        # 3. SSRF block on custom ZIM URL, followed by live download + zero-restart Xapian hot-reload
+        assert (
+            tc.post(
+                "/emergency/admin/api/zims/url",
+                headers=admin_hdrs,
+                json={"url": "http://127.0.0.1/evil.zim"},
+            ).status_code
+            == 400
+        )
+
+        zim_r = tc.post(
+            "/emergency/admin/api/zims/url",
+            headers=admin_hdrs,
+            json={
+                "url": "https://93.184.216.34/zim/vet_first_aid_2026-10.zim",
+                "title": "Veterinary First Aid ZIM",
+            },
+        )
+        assert zim_r.status_code == 202
+        z_job_id = zim_r.json()["job_id"]
+        z_job: dict[str, Any] = {}
+        for _ in range(60):
+            z_job = tc.get(
+                f"/emergency/admin/api/jobs/{z_job_id}",
+                headers=admin_hdrs,
+            ).json()
+            if z_job["status"] in {"ready", "error"}:
+                break
+            time.sleep(0.05)
+        assert z_job.get("status") == "ready", z_job
+
+        # Verify custom ZIM is listed in admin status, written to library.xml, and searchable immediately!
+        st1 = tc.get("/emergency/admin/api/status", headers=admin_hdrs).json()
+        assert any(z["zim_id"] == "vet_first_aid" for z in st1["custom_zims"])
+        assert "vet_first_aid" in st1["zim_archives"]
+        lib_xml = (sample_clinical_corpus / "zims" / "library.xml").read_text(encoding="utf-8")
+        assert "local_custom_zims/vet_first_aid.zim" in lib_xml
+
+        enc_search = tc.get("/emergency/search", params={"q": "Canine Heatstroke tepid"})
+        assert enc_search.status_code == 200
+        assert "Canine Heatstroke" in enc_search.text
+
+        # 4. Delete custom ZIM via admin API removes it cleanly and refreshes library.xml
+        del_z = tc.delete("/emergency/admin/api/zims/custom/vet_first_aid", headers=admin_hdrs)
+        assert del_z.status_code == 200
+        st2 = tc.get("/emergency/admin/api/status", headers=admin_hdrs).json()
+        assert st2["custom_zims"] == []
+        assert "vet_first_aid" not in st2["zim_archives"]
 

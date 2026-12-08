@@ -2252,9 +2252,197 @@ _ADMIN_CSS = """
     border-color: var(--danger-line);
     color: #ffffff;
   }
+  .pack-jobs {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+    margin-bottom: 0.75rem;
+  }
+  .pack-jobs[hidden] { display: none; }
+  .pack-job-card {
+    border: 1px solid var(--line);
+    border-left: 3px solid var(--accent);
+    border-radius: 7px;
+    padding: 0.6rem 0.75rem;
+    background: var(--subtle);
+    font-size: 0.84rem;
+  }
+  .pack-job-card.ok { border-left-color: var(--ok); }
+  .pack-job-card.err {
+    border-left-color: var(--danger-line);
+    background: var(--danger-bg);
+    color: var(--danger-ink);
+  }
+  .pack-job-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+    font-weight: 700;
+  }
+  .pack-job-badge {
+    font-size: 0.72rem;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--accent);
+  }
+  .pack-job-card.ok .pack-job-badge { color: var(--ok); }
+  .pack-job-card.err .pack-job-badge { color: var(--danger-ink); }
+  .pack-job-stage {
+    margin-top: 0.18rem;
+    font-size: 0.81rem;
+    color: var(--muted);
+    overflow-wrap: anywhere;
+  }
+  .pack-job-card.err .pack-job-stage { color: var(--danger-ink); }
+  .pack-job-bar {
+    height: 5px;
+    margin-top: 0.4rem;
+    background: var(--card);
+    border-radius: 99px;
+    overflow: hidden;
+  }
+  .pack-job-fill {
+    height: 100%;
+    background: var(--accent);
+    width: 8%;
+    transition: width 0.25s ease;
+  }
+  .pack-job-card.ok .pack-job-fill { background: var(--ok); }
+  .pack-job-card.err .pack-job-fill { background: var(--danger-line); }
+  .pack-row {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    padding: 0.65rem 0;
+    border-top: 1px solid var(--line);
+  }
+  .pack-row:first-child { border-top: 0; }
+  .pack-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.5rem 0.8rem;
+    flex-wrap: wrap;
+  }
+  .pack-title-wrap {
+    min-width: 0;
+    flex: 1 1 240px;
+  }
+  .pack-title-line {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    flex-wrap: wrap;
+  }
+  .pack-badge {
+    display: inline-block;
+    padding: 0.08rem 0.42rem;
+    border-radius: 5px;
+    font-size: 0.73rem;
+    font-weight: 700;
+    background: var(--subtle);
+    border: 1px solid var(--line-strong);
+    color: var(--muted);
+  }
+  .pack-badge.installed {
+    background: #ecfdf5;
+    border-color: #a7f3d0;
+    color: var(--ok);
+  }
+  .pack-badge.partial {
+    background: var(--warn-bg);
+    border-color: var(--warn-line);
+    color: var(--warn-ink);
+  }
+  .pack-desc {
+    margin: 0.2rem 0 0;
+    font-size: 0.82rem;
+    color: var(--muted);
+  }
+  details.pack-cli {
+    font-size: 0.79rem;
+    color: var(--muted);
+  }
+  details.pack-cli summary {
+    cursor: pointer;
+    font-weight: 600;
+    color: var(--accent);
+    display: inline-block;
+  }
+  .pack-cli-box {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+    margin-top: 0.3rem;
+    padding: 0.35rem 0.55rem;
+    border-radius: 6px;
+    background: var(--subtle);
+    border: 1px solid var(--line);
+  }
+  .pack-cli-box code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.78rem;
+    color: var(--ink);
+    overflow-wrap: anywhere;
+  }
+  .sub-divider {
+    margin: 0.9rem 0 0.65rem;
+    padding-top: 0.8rem;
+    border-top: 1px solid var(--line);
+  }
+  .sub-divider h3 {
+    margin: 0 0 0.25rem;
+    font-size: 0.95rem;
+  }
+  .zim-url-form {
+    display: flex;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+    align-items: center;
+    margin-bottom: 0.55rem;
+  }
+  .zim-url-form input.zim-url-inp {
+    flex: 2 1 240px;
+    min-width: 0;
+  }
+  .zim-url-form input.zim-title-inp {
+    flex: 1 1 150px;
+    min-width: 0;
+  }
+  .admin-rename-bar {
+    display: flex;
+    gap: 0.4rem;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  .admin-rename-inp {
+    min-height: 34px;
+    min-width: 0;
+    width: 240px;
+    max-width: 100%;
+    padding: 0.28rem 0.55rem;
+    border: 1px solid var(--line-strong);
+    border-radius: 6px;
+    font-size: 0.86rem;
+    font-family: inherit;
+    background: var(--card);
+    color: var(--ink);
+  }
   @media (max-width: 720px) {
     .admin-grid {
       grid-template-columns: minmax(0, 1fr);
+    }
+    .zim-url-form input,
+    .zim-url-form button,
+    .inline-form select,
+    .inline-form input {
+      flex: 1 1 100%;
+      width: 100%;
+      min-width: 0;
     }
   }
 """
@@ -2284,8 +2472,18 @@ _ADMIN_JS = r"""
     profAddBtn: document.getElementById("btn-admin-add-prof"),
     profList: document.getElementById("admin-prof-list"),
     clearAllBtn: document.getElementById("btn-clear-all-chats"),
+    packsRoNote: document.getElementById("admin-packs-ro-note"),
+    packJobsBox: document.getElementById("admin-pack-jobs"),
+    packsList: document.getElementById("admin-packs-list"),
+    zimUrlForm: document.getElementById("admin-zim-form"),
+    zimUrlInp: document.getElementById("admin-zim-url-inp"),
+    zimTitleInp: document.getElementById("admin-zim-title-inp"),
+    zimAddBtn: document.getElementById("btn-admin-add-zim"),
+    customZimsList: document.getElementById("admin-custom-zims-list"),
     manualsList: document.getElementById("admin-manuals-list")
   };
+
+  const activeJobPollers = new Map();
 
   function getSavedPasscode() {
     try {
@@ -2552,6 +2750,8 @@ _ADMIN_JS = r"""
       els.profList.appendChild(li);
     });
 
+    renderPacksAndZims(data);
+
     els.manualsList.textContent = "";
     const manuals = data.custom_manuals || [];
     if (!manuals.length) {
@@ -2565,6 +2765,8 @@ _ADMIN_JS = r"""
         const li = document.createElement("li");
         li.className = "row-item";
         const left = document.createElement("div");
+        left.style.minWidth = "0";
+        left.style.flex = "1 1 200px";
         const a = document.createElement("a");
         a.href = "/emergency/reader/" + encodeURIComponent(doc.doc_id) + "/1";
         a.style.color = "var(--accent)";
@@ -2581,6 +2783,69 @@ _ADMIN_JS = r"""
         const acts = document.createElement("div");
         acts.className = "row-acts";
         if (data.custom_writable) {
+          const renBtn = document.createElement("button");
+          renBtn.type = "button";
+          renBtn.className = "btn";
+          renBtn.textContent = "Rename";
+          renBtn.addEventListener("click", function () {
+            a.hidden = true;
+            meta.hidden = true;
+            renBtn.hidden = true;
+            const bar = document.createElement("div");
+            bar.className = "admin-rename-bar";
+            const inp = document.createElement("input");
+            inp.type = "text";
+            inp.className = "admin-rename-inp";
+            inp.maxLength = 160;
+            inp.value = doc.title || doc.doc_id;
+            inp.setAttribute("aria-label", "Rename custom manual");
+            const saveBtn = document.createElement("button");
+            saveBtn.type = "button";
+            saveBtn.className = "btn primary";
+            saveBtn.textContent = "Save";
+            const cancelBtn = document.createElement("button");
+            cancelBtn.type = "button";
+            cancelBtn.className = "btn";
+            cancelBtn.textContent = "Cancel";
+
+            function closeEdit() {
+              bar.remove();
+              a.hidden = false;
+              meta.hidden = false;
+              renBtn.hidden = false;
+            }
+
+            async function submitEdit() {
+              const nextTitle = (inp.value || "").trim();
+              if (!nextTitle || nextTitle === (doc.title || doc.doc_id)) {
+                closeEdit();
+                return;
+              }
+              saveBtn.disabled = true;
+              cancelBtn.disabled = true;
+              await renameCustomManual(doc.doc_id, nextTitle);
+            }
+
+            cancelBtn.addEventListener("click", closeEdit);
+            saveBtn.addEventListener("click", submitEdit);
+            inp.addEventListener("keydown", function (ev) {
+              if (ev.key === "Enter") {
+                ev.preventDefault();
+                submitEdit();
+              } else if (ev.key === "Escape") {
+                ev.preventDefault();
+                closeEdit();
+              }
+            });
+            bar.appendChild(inp);
+            bar.appendChild(saveBtn);
+            bar.appendChild(cancelBtn);
+            left.appendChild(bar);
+            inp.focus();
+            inp.select();
+          });
+          acts.appendChild(renBtn);
+
           const rmBtn = document.createElement("button");
           rmBtn.type = "button";
           rmBtn.className = "btn";
@@ -2593,6 +2858,265 @@ _ADMIN_JS = r"""
         li.appendChild(left);
         li.appendChild(acts);
         els.manualsList.appendChild(li);
+      });
+    }
+  }
+
+  function packKindLabel(kind) {
+    if (kind === "pdf") return "Manuals";
+    if (kind === "zim") return "Kiwix ZIM";
+    if (kind === "pmtiles") return "Basemap";
+    if (kind === "binder") return "Print Cards";
+    return kind || "Pack";
+  }
+
+  function renderJobCardDom(job) {
+    let ui = activeJobPollers.get(job.job_id);
+    if (!ui) {
+      const card = document.createElement("div");
+      card.className = "pack-job-card";
+      const top = document.createElement("div");
+      top.className = "pack-job-top";
+      const titleEl = document.createElement("span");
+      const badgeEl = document.createElement("span");
+      badgeEl.className = "pack-job-badge";
+      top.appendChild(titleEl);
+      top.appendChild(badgeEl);
+      const stageEl = document.createElement("div");
+      stageEl.className = "pack-job-stage";
+      const bar = document.createElement("div");
+      bar.className = "pack-job-bar";
+      const fill = document.createElement("div");
+      fill.className = "pack-job-fill";
+      bar.appendChild(fill);
+      card.appendChild(top);
+      card.appendChild(stageEl);
+      card.appendChild(bar);
+      els.packJobsBox.hidden = false;
+      els.packJobsBox.prepend(card);
+      ui = { card: card, titleEl: titleEl, badgeEl: badgeEl, stageEl: stageEl, fill: fill, polling: false };
+      activeJobPollers.set(job.job_id, ui);
+    }
+    const st = job.status || "queued";
+    ui.titleEl.textContent = job.title || job.target_id || "Content pack";
+    ui.fill.style.width = Math.max(6, Math.min(100, Number(job.progress_pct || 8))) + "%";
+    ui.card.classList.remove("ok", "err");
+    if (st === "ready") {
+      ui.card.classList.add("ok");
+      ui.badgeEl.textContent = "Ready";
+      ui.stageEl.textContent = job.stage || "Completed.";
+    } else if (st === "error") {
+      ui.card.classList.add("err");
+      ui.badgeEl.textContent = "Error";
+      ui.stageEl.textContent = (job.stage || "Failed") + (job.error ? ": " + job.error : "");
+    } else {
+      ui.badgeEl.textContent =
+        st === "indexing" ? "Indexing" : (st === "downloading" ? "Downloading" : "Queued");
+      ui.stageEl.textContent = job.stage || "Working...";
+    }
+    return ui;
+  }
+
+  function ensureJobPoller(job) {
+    const ui = renderJobCardDom(job);
+    const st = job.status || "queued";
+    if (st === "ready" || st === "error" || ui.polling) {
+      return;
+    }
+    ui.polling = true;
+    async function tick() {
+      try {
+        const resp = await fetch(
+          "/emergency/admin/api/jobs/" + encodeURIComponent(job.job_id),
+          { headers: adminHeaders() }
+        );
+        if (!resp.ok) {
+          ui.polling = false;
+          return;
+        }
+        const cur = await resp.json();
+        renderJobCardDom(cur);
+        if (cur.status === "ready") {
+          ui.polling = false;
+          await loadStatus(true);
+          return;
+        }
+        if (cur.status === "error") {
+          ui.polling = false;
+          return;
+        }
+      } catch (_) {}
+      setTimeout(tick, 500);
+    }
+    setTimeout(tick, 400);
+  }
+
+  function renderPacksAndZims(data) {
+    if (!els.packsList || !els.customZimsList) return;
+    const writable = data.corpus_writable !== false;
+    if (els.packsRoNote) {
+      els.packsRoNote.hidden = writable;
+    }
+    if (els.zimAddBtn) els.zimAddBtn.disabled = !writable;
+    if (els.zimUrlInp) els.zimUrlInp.disabled = !writable;
+    if (els.zimTitleInp) els.zimTitleInp.disabled = !writable;
+
+    const jobs = Array.isArray(data.pack_jobs) ? data.pack_jobs : [];
+    jobs.slice(0, 4).reverse().forEach(function (jb) {
+      if (jb && jb.job_id && (activeJobPollers.has(jb.job_id) || jb.status !== "ready")) {
+        ensureJobPoller(jb);
+      }
+    });
+
+    els.packsList.textContent = "";
+    const packs = Array.isArray(data.content_packs) ? data.content_packs : [];
+    packs.forEach(function (pk) {
+      const li = document.createElement("li");
+      li.className = "pack-row";
+      li.dataset.packId = pk.id;
+
+      const head = document.createElement("div");
+      head.className = "pack-head";
+
+      const titleWrap = document.createElement("div");
+      titleWrap.className = "pack-title-wrap";
+      const titleLine = document.createElement("div");
+      titleLine.className = "pack-title-line";
+      const strong = document.createElement("strong");
+      strong.textContent = pk.title || pk.id;
+      titleLine.appendChild(strong);
+
+      const kindBadge = document.createElement("span");
+      kindBadge.className = "pack-badge";
+      kindBadge.textContent = packKindLabel(pk.kind);
+      titleLine.appendChild(kindBadge);
+
+      const stateBadge = document.createElement("span");
+      if (pk.state === "installed") {
+        stateBadge.className = "pack-badge installed";
+        const szTxt = pk.installed_bytes > 0 ? " \u00b7 " + fmtBytes(pk.installed_bytes) : "";
+        stateBadge.textContent = "Installed" + szTxt;
+      } else if (pk.state === "partial") {
+        stateBadge.className = "pack-badge partial";
+        stateBadge.textContent =
+          "Partial (" + (pk.artifact_present || 0) + "/" + (pk.artifact_total || 0) + ")";
+      } else {
+        stateBadge.className = "pack-badge";
+        stateBadge.textContent =
+          "Available" + (pk.estimated_size_mb ? " \u00b7 ~" + pk.estimated_size_mb + " MB" : "");
+      }
+      titleLine.appendChild(stateBadge);
+      titleWrap.appendChild(titleLine);
+
+      if (pk.description) {
+        const desc = document.createElement("p");
+        desc.className = "pack-desc";
+        desc.textContent = pk.description;
+        titleWrap.appendChild(desc);
+      }
+
+      const acts = document.createElement("div");
+      acts.className = "row-acts";
+      if (writable) {
+        const actBtn = document.createElement("button");
+        actBtn.type = "button";
+        const isInstalled = pk.state === "installed";
+        actBtn.className = isInstalled ? "btn" : "btn primary";
+        actBtn.textContent = isInstalled ? "Check / Update" : "Install";
+        actBtn.addEventListener("click", function () {
+          actBtn.disabled = true;
+          triggerPackAction(pk.id, pk.title || pk.id, isInstalled).finally(function () {
+            if (actBtn.isConnected) actBtn.disabled = false;
+          });
+        });
+        acts.appendChild(actBtn);
+      }
+
+      head.appendChild(titleWrap);
+      head.appendChild(acts);
+      li.appendChild(head);
+
+      const cliCmd = pk.state === "installed" ? pk.cli_update_cmd : pk.cli_install_cmd;
+      if (cliCmd) {
+        const det = document.createElement("details");
+        det.className = "pack-cli";
+        const sum = document.createElement("summary");
+        sum.textContent = "CLI command";
+        det.appendChild(sum);
+        const box = document.createElement("div");
+        box.className = "pack-cli-box";
+        const code = document.createElement("code");
+        code.textContent = cliCmd;
+        const copyBtn = document.createElement("button");
+        copyBtn.type = "button";
+        copyBtn.className = "btn";
+        copyBtn.textContent = "Copy";
+        copyBtn.addEventListener("click", function () {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(cliCmd).then(function () {
+              copyBtn.textContent = "Copied";
+              setTimeout(function () {
+                if (copyBtn.isConnected) copyBtn.textContent = "Copy";
+              }, 1800);
+            });
+          }
+        });
+        box.appendChild(code);
+        box.appendChild(copyBtn);
+        det.appendChild(box);
+        li.appendChild(det);
+      }
+
+      els.packsList.appendChild(li);
+    });
+
+    els.customZimsList.textContent = "";
+    const czims = Array.isArray(data.custom_zims) ? data.custom_zims : [];
+    if (!czims.length) {
+      const emptyZ = document.createElement("li");
+      emptyZ.className = "row-item";
+      emptyZ.style.color = "var(--muted)";
+      emptyZ.textContent = "No custom Kiwix ZIM archives added yet.";
+      els.customZimsList.appendChild(emptyZ);
+    } else {
+      czims.forEach(function (zm) {
+        const li = document.createElement("li");
+        li.className = "row-item";
+        li.dataset.zimId = zm.zim_id;
+        const left = document.createElement("div");
+        const a = document.createElement("a");
+        a.href = zm.browse_url || "/kiwix/";
+        a.style.color = "var(--accent)";
+        a.style.fontWeight = "700";
+        a.style.textDecoration = "none";
+        a.textContent = zm.title || zm.filename || zm.zim_id;
+        const meta = document.createElement("span");
+        meta.style.color = "var(--muted)";
+        meta.style.marginLeft = "0.45rem";
+        meta.textContent = "(" + zm.filename + " \u00b7 " + fmtBytes(zm.size_bytes || 0) + ")";
+        left.appendChild(a);
+        left.appendChild(meta);
+
+        const acts = document.createElement("div");
+        acts.className = "row-acts";
+        const openA = document.createElement("a");
+        openA.className = "btn";
+        openA.href = zm.browse_url || "/kiwix/";
+        openA.textContent = "Open";
+        acts.appendChild(openA);
+        if (writable) {
+          const rmBtn = document.createElement("button");
+          rmBtn.type = "button";
+          rmBtn.className = "btn";
+          rmBtn.textContent = "Remove";
+          armTwoTap(rmBtn, "Confirm remove?", function () {
+            removeCustomZim(zm.zim_id, zm.title || zm.filename || zm.zim_id);
+          });
+          acts.appendChild(rmBtn);
+        }
+        li.appendChild(left);
+        li.appendChild(acts);
+        els.customZimsList.appendChild(li);
       });
     }
   }
@@ -2703,6 +3227,103 @@ _ADMIN_JS = r"""
     }
   }
 
+  async function renameCustomManual(docId, nextTitle) {
+    try {
+      const resp = await fetch(
+        "/emergency/manuals/custom/" + encodeURIComponent(docId),
+        {
+          method: "PATCH",
+          headers: adminHeaders({ "Content-Type": "application/json" }),
+          body: JSON.stringify({ title: nextTitle })
+        }
+      );
+      const data = await resp.json().catch(function () { return {}; });
+      if (!resp.ok) {
+        showBanner(data.detail || "Could not rename custom manual.", true);
+        await loadStatus(true);
+        return;
+      }
+      await loadStatus(true);
+      showBanner("Renamed manual to \"" + (data.title || nextTitle) + "\".", false);
+    } catch (err) {
+      showBanner("Failed renaming manual: " + err, true);
+    }
+  }
+
+  async function triggerPackAction(packId, title, doUpdate) {
+    try {
+      const resp = await fetch(
+        "/emergency/admin/api/packs/" + encodeURIComponent(packId) + "/install",
+        {
+          method: "POST",
+          headers: adminHeaders({ "Content-Type": "application/json" }),
+          body: JSON.stringify({ update: !!doUpdate })
+        }
+      );
+      const data = await resp.json().catch(function () { return {}; });
+      if (!resp.ok) {
+        showBanner(data.detail || "Could not start pack download.", true);
+        return;
+      }
+      showBanner(
+        (doUpdate ? "Checking updates for \"" : "Started installing \"") + title + "\"...",
+        false
+      );
+      if (data.job_id) {
+        ensureJobPoller(data);
+      }
+    } catch (err) {
+      showBanner("Failed starting pack job: " + err, true);
+    }
+  }
+
+  async function addCustomZimFromUrl() {
+    const rawUrl = (els.zimUrlInp && els.zimUrlInp.value || "").trim();
+    if (!rawUrl) return;
+    const customTitle = (els.zimTitleInp && els.zimTitleInp.value || "").trim();
+    if (els.zimAddBtn) els.zimAddBtn.disabled = true;
+    try {
+      const resp = await fetch("/emergency/admin/api/zims/url", {
+        method: "POST",
+        headers: adminHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify({ url: rawUrl, title: customTitle })
+      });
+      const data = await resp.json().catch(function () { return {}; });
+      if (!resp.ok) {
+        showBanner(data.detail || "Could not fetch ZIM URL.", true);
+        return;
+      }
+      if (els.zimUrlInp) els.zimUrlInp.value = "";
+      if (els.zimTitleInp) els.zimTitleInp.value = "";
+      showBanner("Started downloading custom ZIM archive...", false);
+      if (data.job_id) {
+        ensureJobPoller(data);
+      }
+    } catch (err) {
+      showBanner("Failed starting ZIM download: " + err, true);
+    } finally {
+      if (els.zimAddBtn) els.zimAddBtn.disabled = false;
+    }
+  }
+
+  async function removeCustomZim(zimId, label) {
+    try {
+      const resp = await fetch(
+        "/emergency/admin/api/zims/custom/" + encodeURIComponent(zimId),
+        { method: "DELETE", headers: adminHeaders() }
+      );
+      const data = await resp.json().catch(function () { return {}; });
+      if (!resp.ok) {
+        showBanner(data.detail || "Could not remove custom ZIM archive.", true);
+        return;
+      }
+      await loadStatus(true);
+      showBanner("Removed \"" + label + "\" from custom ZIM archives.", false);
+    } catch (err) {
+      showBanner("Failed removing ZIM archive: " + err, true);
+    }
+  }
+
   async function removeCustomManual(docId, title) {
     try {
       const resp = await fetch(
@@ -2747,6 +3368,12 @@ _ADMIN_JS = r"""
   armTwoTap(els.clearAllBtn, "Confirm clear every chat?", function () {
     clearProfileChats("", "all profiles");
   });
+  if (els.zimUrlForm) {
+    els.zimUrlForm.addEventListener("submit", function (e) {
+      e.preventDefault();
+      addCustomZimFromUrl();
+    });
+  }
 
   if (!needsPasscode || getSavedPasscode()) {
     loadStatus();
@@ -2843,6 +3470,39 @@ def render_admin_page(*, show_ai_chat: bool = True, requires_passcode: bool = Fa
         <button type="button" class="btn" id="btn-clear-all-chats">Clear All Chat History</button>
       </div>
       <ul class="row-list" id="admin-prof-list"></ul>
+    </section>
+
+    <section class="admin-card" id="admin-packs-card">
+      <h2>Content Packs &amp; Kiwix Archives</h2>
+      <p class="admin-sub">
+        Install optional manuals, Kiwix encyclopedias, or regional basemaps while online, or check
+        installed packs for upstream updates. New ZIM archives appear in Encyclopedia and search
+        immediately without restarting containers.
+      </p>
+      <div id="admin-packs-ro-note" class="callout-warn" hidden>
+        <strong>Library is mounted read-only (Lite mode):</strong> use the folded
+        <code>CLI command</code> on the host to install or update packs.
+      </div>
+      <div id="admin-pack-jobs" class="pack-jobs" hidden aria-live="polite"></div>
+      <ul class="row-list" id="admin-packs-list"></ul>
+
+      <div class="sub-divider">
+        <h3>Custom Kiwix ZIM Archives</h3>
+        <p class="admin-sub">
+          Paste a direct <code>.zim</code> download URL (for example from
+          <code>download.kiwix.org/zim/</code>) to add any regional Wikipedia, medical, veterinary,
+          or repair archive into <code>zims/local_custom_zims/</code>.
+        </p>
+        <form id="admin-zim-form" class="zim-url-form">
+          <input type="text" id="admin-zim-url-inp" class="zim-url-inp" required
+            placeholder="Paste direct .zim URL (download.kiwix.org/zim/...)"
+            aria-label="Direct Kiwix ZIM URL">
+          <input type="text" id="admin-zim-title-inp" class="zim-title-inp" maxlength="160"
+            placeholder="Title (optional)" aria-label="Optional ZIM title">
+          <button type="submit" class="btn primary" id="btn-admin-add-zim">Fetch ZIM</button>
+        </form>
+        <ul class="row-list" id="admin-custom-zims-list"></ul>
+      </div>
     </section>
 
     <section class="admin-card">

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import os
 import re
@@ -11,6 +12,7 @@ import tarfile
 import time
 import urllib.parse
 import zipfile
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -32,7 +34,9 @@ DEFAULT_FETCH_USER_AGENT = (
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 stormlamp/0.1"
 )
-KIWIX_DATED_ZIM_RE = re.compile(r"^(https://download\.kiwix\.org/zim/[^/]+/)([^/]+_)(\d{4}-\d{2})\.zim$")
+KIWIX_DATED_ZIM_RE = re.compile(
+    r"^(https://download\.kiwix\.org/zim/[^/]+/)([^/]+_)(\d{4}-\d{2}[a-z]?)\.zim$"
+)
 
 
 class VerificationError(RuntimeError):
@@ -220,7 +224,8 @@ def _download_https_with_retries(
     trust_first_use: bool,
     expected_sha: str,
     max_attempts: int = 3,
-) -> tuple[str, int]:
+    progress_cb: Callable[[str, int, int], None] | None = None,
+) -> tuple[str, int, str]:
     """Stream an HTTPS artifact to `part_path` with retries on transient mid-stream disconnects."""
     target_url = url
     last_exc: Exception | None = None
@@ -243,6 +248,11 @@ def _download_https_with_retries(
                         response=resp,
                     )
                 resp.raise_for_status()
+                cl_hdr = (resp.headers.get("content-length") or "").strip()
+                expected_bytes = int(cl_hdr) if cl_hdr.isdigit() else 0
+                last_emit = 0.0
+                if progress_cb is not None:
+                    progress_cb(doc_id, 0, expected_bytes)
                 with part_path.open("wb") as out_fh:
                     for chunk in resp.iter_bytes(chunk_size=STREAM_CHUNK_BYTES):
                         if not chunk:
@@ -250,10 +260,17 @@ def _download_https_with_retries(
                         digest.update(chunk)
                         out_fh.write(chunk)
                         total_bytes += len(chunk)
+                        if progress_cb is not None:
+                            now_t = time.monotonic()
+                            if now_t - last_emit >= 0.2:
+                                progress_cb(doc_id, total_bytes, expected_bytes)
+                                last_emit = now_t
+                if progress_cb is not None:
+                    progress_cb(doc_id, total_bytes, expected_bytes or total_bytes)
             mb = total_bytes / (1024 * 1024)
             sys.stderr.write(f"[stormlamp fetch] {doc_id}: ok ({mb:.2f} MiB)\n")
             sys.stderr.flush()
-            return digest.hexdigest(), total_bytes
+            return digest.hexdigest(), total_bytes, target_url
         except (httpx.TransportError, httpx.HTTPStatusError) as exc:
             last_exc = exc
             part_path.unlink(missing_ok=True)
@@ -283,13 +300,18 @@ def fetch_packs(
     include_optional: bool = False,
     trust_first_use: bool = False,
     allow_file_urls: bool = False,
+    update: bool = False,
     http_client: httpx.Client | None = None,
+    progress_cb: Callable[[str, int, int], None] | None = None,
 ) -> list[ArtifactStatus]:
-    """Host-side downloader with streaming SHA-256 verification and atomic .part rename."""
+    """Host/appliance downloader with streaming SHA-256 verification and atomic .part rename."""
     corpus_root = corpus_root.resolve()
     corpus_root.mkdir(parents=True, exist_ok=True)
-    for subdir in ("pdfs", "pages", "zims", "index"):
-        (corpus_root / subdir).mkdir(parents=True, exist_ok=True)
+    for subdir in ("pdfs", "pages", "zims", "maps", "index"):
+        dpath = corpus_root / subdir
+        dpath.mkdir(parents=True, exist_ok=True)
+        with contextlib.suppress(OSError):
+            dpath.chmod(0o755)
     lock_path = corpus_root / "corpus-lock.json"
     locks = load_lockfile(lock_path)
     locks_dirty = False
@@ -307,8 +329,14 @@ def fetch_packs(
             for art in pack.artifacts:
                 dest = resolve_artifact_path(corpus_root, pack, art)
                 dest.parent.mkdir(parents=True, exist_ok=True)
+                with contextlib.suppress(OSError):
+                    dest.parent.chmod(0o755)
+                locked_entry = locks.get(art.doc_id)
                 expected_sha = expected_sha256_for(art, locks)
                 local_src_sha = ""
+                download_url = art.url
+                is_upgrade = False
+
                 if art.url.startswith("local://") and not art.sha256:
                     rel_local = art.url[len("local://") :].lstrip("/")
                     src_candidate = (repo_base / rel_local).resolve()
@@ -316,18 +344,41 @@ def fetch_packs(
                         local_src_sha, _ = compute_sha256_streaming(src_candidate)
                         expected_sha = local_src_sha
 
-                # Skip re-downloading if already present and verified
+                # Skip re-downloading if already present and verified (unless update detects newer upstream)
                 if dest.is_file():
                     verify_magic_header(dest, art.filename)
                     actual_sha, actual_size = compute_sha256_streaming(dest)
-                    if expected_sha:
-                        if actual_sha != expected_sha:
-                            if not local_src_sha:
-                                raise VerificationError(
-                                    f"Existing file {dest} failed SHA-256 check: "
-                                    f"expected {expected_sha}, got {actual_sha}"
+                    if not update:
+                        if expected_sha:
+                            if actual_sha != expected_sha:
+                                if not local_src_sha:
+                                    raise VerificationError(
+                                        f"Existing file {dest} failed SHA-256 check: "
+                                        f"expected {expected_sha}, got {actual_sha}"
+                                    )
+                            else:
+                                results.append(
+                                    ArtifactStatus(
+                                        doc_id=art.doc_id,
+                                        pack_id=pack.id,
+                                        path=dest,
+                                        status="verified",
+                                        sha256=actual_sha,
+                                        size_bytes=actual_size,
+                                        detail="Already present and SHA-256 verified",
+                                    )
                                 )
-                        else:
+                                continue
+                        elif trust_first_use:
+                            locks[art.doc_id] = LockEntry(
+                                doc_id=art.doc_id,
+                                pack_id=pack.id,
+                                relpath=str(dest.relative_to(corpus_root)),
+                                sha256=actual_sha,
+                                size_bytes=actual_size,
+                                resolved_url=art.url if not art.url.startswith("local://") else "",
+                            )
+                            locks_dirty = True
                             results.append(
                                 ArtifactStatus(
                                     doc_id=art.doc_id,
@@ -336,50 +387,148 @@ def fetch_packs(
                                     status="verified",
                                     sha256=actual_sha,
                                     size_bytes=actual_size,
-                                    detail="Already present and SHA-256 verified",
+                                    detail="Pinned existing file via --trust-first-use",
                                 )
                             )
                             continue
-                    elif trust_first_use:
-                        locks[art.doc_id] = LockEntry(
-                            doc_id=art.doc_id,
-                            pack_id=pack.id,
-                            relpath=str(dest.relative_to(corpus_root)),
-                            sha256=actual_sha,
-                            size_bytes=actual_size,
-                        )
-                        locks_dirty = True
-                        results.append(
-                            ArtifactStatus(
-                                doc_id=art.doc_id,
-                                pack_id=pack.id,
-                                path=dest,
-                                status="verified",
-                                sha256=actual_sha,
-                                size_bytes=actual_size,
-                                detail="Pinned existing file via --trust-first-use",
+                    else:
+                        # Update mode: check manifest SHA-256 changes, rotated Kiwix ZIMs, or changed URLs
+                        if art.url.startswith("local://") or art.sha256:
+                            if expected_sha and actual_sha == expected_sha:
+                                results.append(
+                                    ArtifactStatus(
+                                        doc_id=art.doc_id,
+                                        pack_id=pack.id,
+                                        path=dest,
+                                        status="verified",
+                                        sha256=actual_sha,
+                                        size_bytes=actual_size,
+                                        detail="Already on latest pinned version",
+                                    )
+                                )
+                                continue
+                            is_upgrade = True
+                        elif KIWIX_DATED_ZIM_RE.match(art.url):
+                            rotated = _resolve_kiwix_rotated_url(client, art.url)
+                            candidate_url = rotated or art.url
+                            baseline_url = (
+                                locked_entry.resolved_url
+                                if (locked_entry is not None and locked_entry.resolved_url)
+                                else art.url
                             )
-                        )
-                        continue
+                            if (
+                                expected_sha
+                                and actual_sha == expected_sha
+                                and candidate_url == baseline_url
+                            ):
+                                if locked_entry is not None and not locked_entry.resolved_url:
+                                    locks[art.doc_id] = LockEntry(
+                                        doc_id=art.doc_id,
+                                        pack_id=pack.id,
+                                        relpath=locked_entry.relpath,
+                                        sha256=locked_entry.sha256,
+                                        size_bytes=locked_entry.size_bytes,
+                                        resolved_url=candidate_url,
+                                    )
+                                    locks_dirty = True
+                                results.append(
+                                    ArtifactStatus(
+                                        doc_id=art.doc_id,
+                                        pack_id=pack.id,
+                                        path=dest,
+                                        status="verified",
+                                        sha256=actual_sha,
+                                        size_bytes=actual_size,
+                                        detail="Already on latest Kiwix release",
+                                    )
+                                )
+                                continue
+                            if not expected_sha and not trust_first_use:
+                                raise StrictPinRequiredError(
+                                    f"Artifact {art.doc_id!r} ({art.filename}) has no pinned sha256 in "
+                                    "manifest.toml or corpus-lock.json. Pass --trust-first-use on initial "
+                                    "download to record its SHA-256 into corpus-lock.json."
+                                )
+                            download_url = candidate_url
+                            expected_sha = ""
+                            is_upgrade = True
+                        else:
+                            baseline_url = (
+                                locked_entry.resolved_url
+                                if (locked_entry is not None and locked_entry.resolved_url)
+                                else ""
+                            )
+                            if (
+                                expected_sha
+                                and actual_sha == expected_sha
+                                and (not baseline_url or baseline_url == art.url)
+                            ):
+                                if locked_entry is not None and not locked_entry.resolved_url:
+                                    locks[art.doc_id] = LockEntry(
+                                        doc_id=art.doc_id,
+                                        pack_id=pack.id,
+                                        relpath=locked_entry.relpath,
+                                        sha256=locked_entry.sha256,
+                                        size_bytes=locked_entry.size_bytes,
+                                        resolved_url=art.url,
+                                    )
+                                    locks_dirty = True
+                                results.append(
+                                    ArtifactStatus(
+                                        doc_id=art.doc_id,
+                                        pack_id=pack.id,
+                                        path=dest,
+                                        status="verified",
+                                        sha256=actual_sha,
+                                        size_bytes=actual_size,
+                                        detail="Already present and SHA-256 verified",
+                                    )
+                                )
+                                continue
+                            if not expected_sha and not trust_first_use:
+                                raise StrictPinRequiredError(
+                                    f"Artifact {art.doc_id!r} ({art.filename}) has no pinned sha256 in "
+                                    "manifest.toml or corpus-lock.json. Pass --trust-first-use on initial "
+                                    "download to record its SHA-256 into corpus-lock.json."
+                                )
+                            expected_sha = ""
+                            is_upgrade = True
 
-                if not expected_sha and not trust_first_use and not art.url.startswith("local://"):
+                if (
+                    not expected_sha
+                    and not trust_first_use
+                    and not is_upgrade
+                    and not art.url.startswith("local://")
+                ):
                     raise StrictPinRequiredError(
                         f"Artifact {art.doc_id!r} ({art.filename}) has no pinned sha256 in "
                         "manifest.toml or corpus-lock.json. Pass --trust-first-use on initial "
                         "host download to record its SHA-256 into corpus-lock.json."
                     )
 
+                # On initial download in update mode for a Kiwix dated ZIM, resolve newest snapshot upfront
+                if (
+                    update
+                    and not dest.is_file()
+                    and not art.sha256
+                    and KIWIX_DATED_ZIM_RE.match(download_url)
+                ):
+                    rotated_new = _resolve_kiwix_rotated_url(client, download_url)
+                    if rotated_new:
+                        download_url = rotated_new
+
                 part_path = dest.with_name(f".{dest.name}.part.{os.getpid()}")
                 digest = hashlib.sha256()
                 actual_sha = ""
                 total_bytes = 0
+                final_resolved_url = ""
 
                 try:
-                    if art.url.startswith("local://"):
-                        rel = art.url[len("local://") :].lstrip("/")
+                    if download_url.startswith("local://"):
+                        rel = download_url[len("local://") :].lstrip("/")
                         src_local = (repo_base / rel).resolve()
                         if not src_local.is_relative_to(repo_base.resolve()) or not src_local.is_file():
-                            raise VerificationError(f"Invalid local:// artifact source: {art.url}")
+                            raise VerificationError(f"Invalid local:// artifact source: {download_url}")
                         with src_local.open("rb") as src_fh, part_path.open("wb") as out_fh:
                             while True:
                                 chunk = src_fh.read(STREAM_CHUNK_BYTES)
@@ -389,11 +538,11 @@ def fetch_packs(
                                 out_fh.write(chunk)
                                 total_bytes += len(chunk)
                     else:
-                        parsed = urllib.parse.urlparse(art.url)
+                        parsed = urllib.parse.urlparse(download_url)
                         if parsed.scheme == "file":
                             if not allow_file_urls:
                                 raise VerificationError(
-                                    f"file:// URL {art.url!r} rejected without allow_file_urls=True"
+                                    f"file:// URL {download_url!r} rejected without allow_file_urls=True"
                                 )
                             src_file = Path(urllib.parse.unquote(parsed.path)).resolve()
                             with src_file.open("rb") as src_fh, part_path.open("wb") as out_fh:
@@ -405,13 +554,14 @@ def fetch_packs(
                                     out_fh.write(chunk)
                                     total_bytes += len(chunk)
                         elif parsed.scheme == "https":
-                            actual_sha, total_bytes = _download_https_with_retries(
+                            actual_sha, total_bytes, final_resolved_url = _download_https_with_retries(
                                 client,
-                                art.url,
+                                download_url,
                                 part_path,
                                 doc_id=art.doc_id,
-                                trust_first_use=trust_first_use,
+                                trust_first_use=(trust_first_use or is_upgrade),
                                 expected_sha=expected_sha,
+                                progress_cb=progress_cb,
                             )
                         else:
                             raise VerificationError(
@@ -427,21 +577,28 @@ def fetch_packs(
                             f"SHA-256 mismatch for {art.doc_id}: expected {expected_sha}, got {actual_sha}"
                         )
 
+                    part_path.chmod(0o644)
                     part_path.replace(dest)
                 except Exception:
                     part_path.unlink(missing_ok=True)
                     raise
 
-                if not expected_sha or local_src_sha:
+                if not art.sha256 or local_src_sha or art.doc_id in locks:
                     locks[art.doc_id] = LockEntry(
                         doc_id=art.doc_id,
                         pack_id=pack.id,
                         relpath=str(dest.relative_to(corpus_root)),
                         sha256=actual_sha,
                         size_bytes=total_bytes,
+                        resolved_url=final_resolved_url,
                     )
                     locks_dirty = True
 
+                detail_msg = (
+                    f"Updated ({final_resolved_url.rsplit('/', 1)[-1]})"
+                    if (is_upgrade and final_resolved_url)
+                    else ("Updated and verified" if is_upgrade else "Downloaded and verified")
+                )
                 results.append(
                     ArtifactStatus(
                         doc_id=art.doc_id,
@@ -450,7 +607,7 @@ def fetch_packs(
                         status="fetched",
                         sha256=actual_sha,
                         size_bytes=total_bytes,
-                        detail="Downloaded and verified",
+                        detail=detail_msg,
                     )
                 )
     finally:

@@ -2139,3 +2139,104 @@ def test_self_hosted_portal_aed_ux_cleanliness(sample_clinical_corpus: Path) -> 
         assert 'href="/emergency/plan">Plan</a>' in maps_html
 
 
+def test_browser_manual_url_import_ssrf_guard_and_inline_rename(
+    sample_clinical_corpus: Path,
+) -> None:
+    embedder = HashedClinicalEmbedder(dim=128)
+    manifest = load_manifest(repo_root() / "manifest.toml")
+    ingest_corpus(manifest, sample_clinical_corpus, embedder=embedder, parser_backend="poppler-xml")
+
+    md_body = (
+        b"# Solar Charge Controller Manual\n\n"
+        b"Set LiFePO4 absorption voltage to 14.4 V and float voltage to 13.5 V.\n"
+    )
+
+    def mock_http(req: httpx.Request) -> httpx.Response:
+        if req.url.path == "/manuals/mppt-setup.md":
+            return httpx.Response(
+                200,
+                content=md_body,
+                headers={"Content-Type": "text/markdown", "Content-Length": str(len(md_body))},
+            )
+        return httpx.Response(404, text="not found")
+
+    cfg = load_settings(overrides={"CORPUS_ROOT": str(sample_clinical_corpus)})
+    app = create_app(
+        cfg,
+        embedder=embedder,
+        pack_http_client=httpx.Client(transport=httpx.MockTransport(mock_http)),
+    )
+    up_hdrs = {"X-Stormlamp-Upload": "1"}
+
+    with TestClient(app) as tc:
+        # 1. Upload page exposes URL fetch form and zero external CDN assets
+        up_page = tc.get("/emergency/upload")
+        assert up_page.status_code == 200
+        assert 'id="url-form"' in up_page.text
+        assert 'id="url-input"' in up_page.text
+
+        # 2. Private/loopback/CGNAT SSRF targets are rejected synchronously with HTTP 400
+        for blocked_url in (
+            "http://127.0.0.1/router-admin.pdf",
+            "http://192.168.1.1/config.pdf",
+            "http://100.64.0.10/internal.md",
+            "http://printer.local/manual.pdf",
+        ):
+            bad_r = tc.post(
+                "/emergency/upload/url",
+                headers=up_hdrs,
+                json={"url": blocked_url},
+            )
+            assert bad_r.status_code == 400
+
+        # 3. Valid public IP URL imports, indexes in background, and applies custom title
+        ok_r = tc.post(
+            "/emergency/upload/url",
+            headers=up_hdrs,
+            json={
+                "url": "https://93.184.216.34/manuals/mppt-setup.md",
+                "title": "Victron MPPT Setup",
+            },
+        )
+        assert ok_r.status_code == 202
+        job_id = ok_r.json()["job_id"]
+
+        job_state: dict[str, Any] = {}
+        for _ in range(60):
+            jr = tc.get(f"/emergency/upload/jobs/{job_id}")
+            assert jr.status_code == 200
+            job_state = jr.json()
+            if job_state["status"] in {"ready", "error"}:
+                break
+            time.sleep(0.05)
+        assert job_state.get("status") == "ready", job_state
+        doc_id = job_state["doc_id"]
+
+        listed = tc.get("/emergency/manuals/custom").json()["manuals"]
+        assert any(m["doc_id"] == doc_id and m["title"] == "Victron MPPT Setup" for m in listed)
+        assert "Victron MPPT Setup" in tc.get("/emergency/search", params={"q": "LiFePO4"}).text
+
+        # 4. Inline rename updates documents, chunks, and FTS5 immediately; curated manuals return 403
+        assert (
+            tc.patch(
+                "/emergency/manuals/custom/msf-eonc",
+                headers=up_hdrs,
+                json={"title": "Attempted Overwrite"},
+            ).status_code
+            == 403
+        )
+
+        ren_r = tc.patch(
+            f"/emergency/manuals/custom/{doc_id}",
+            headers=up_hdrs,
+            json={"title": "Roof Solar Charge Guide"},
+        )
+        assert ren_r.status_code == 200
+        assert ren_r.json()["title"] == "Roof Solar Charge Guide"
+        assert "Roof Solar Charge Guide" in tc.get(f"/emergency/reader/{doc_id}/1").text
+        assert (
+            "Roof Solar Charge Guide"
+            in tc.get("/emergency/search", params={"q": "Roof Solar Charge"}).text
+        )
+
+

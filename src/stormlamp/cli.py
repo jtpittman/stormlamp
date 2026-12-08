@@ -28,11 +28,12 @@ from stormlamp.fetcher import (
     DEFAULT_FETCH_USER_AGENT,
     VerificationError,
     fetch_packs,
+    resolve_artifact_path,
     verify_corpus,
     verify_magic_header,
 )
 from stormlamp.hotspot import add_hotspot_subparser, run_hotspot_args
-from stormlamp.ingest import ingest_corpus
+from stormlamp.ingest import catalog_custom_zim_file, ingest_corpus
 from stormlamp.llm_client import (
     ClinicalLLMClient,
     GroundedAnswer,
@@ -50,7 +51,8 @@ from stormlamp.search import (
     build_default_reranker,
 )
 from stormlamp.server import OFFLINE_SEARCH_MODEL_ID, _match_golden_cards, create_app
-from stormlamp.zim_search import ZimCorpusManager
+from stormlamp.web_agent import save_custom_zim_from_url
+from stormlamp.zim_search import ZimCorpusManager, write_kiwix_library_xml
 
 
 def _build_cli_offline_grounded_answer(
@@ -175,6 +177,11 @@ def _build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Pin SHA-256 into corpus-lock.json on initial download when manifest sha256 is empty",
     )
+    p_fetch.add_argument(
+        "--update",
+        action="store_true",
+        help="Check upstream for newer Kiwix monthly ZIMs or updated manifest pins and upgrade in place",
+    )
     p_fetch.add_argument("--allow-file-urls", action="store_true", help="Allow file:// local mirror URLs")
 
     p_verify = sub.add_parser("verify", help="Verify SHA-256 digests and magic headers in CORPUS_ROOT")
@@ -248,6 +255,22 @@ def _build_parser() -> argparse.ArgumentParser:
         choices=["auto", "docling", "poppler-xml"],
         default="poppler-xml",
         help="PDF table/layout parser backend (default: poppler-xml)",
+    )
+
+    p_add_zim = sub.add_parser(
+        "add-zim",
+        help="Fetch or copy one or more Kiwix .zim archives into zims/local_custom_zims and hot-reload",
+    )
+    p_add_zim.add_argument(
+        "sources",
+        nargs="+",
+        help="One or more https:// .zim URLs or local .zim file paths",
+    )
+    p_add_zim.add_argument(
+        "--filename",
+        type=str,
+        default=None,
+        help="Optional target .zim filename (when adding a single source)",
     )
 
     p_serve = sub.add_parser("serve", help="Run the read-only FastAPI OpenAPI/MCP + :8081 emergency server")
@@ -505,6 +528,15 @@ def main(argv: list[str] | None = None) -> int:
         if args.preset:
             pack_ids, preset_opt = resolve_fetch_preset_pack_ids(manifest, args.preset)
             inc_opt = inc_opt or preset_opt
+        elif args.update and not pack_ids and not inc_opt:
+            installed_packs = [
+                p.id
+                for p in manifest.packs
+                if p.kind != "custom_dir"
+                and any(resolve_artifact_path(cfg.corpus_root, p, a).is_file() for a in p.artifacts)
+            ]
+            if installed_packs:
+                pack_ids = installed_packs
         try:
             statuses = fetch_packs(
                 manifest,
@@ -514,13 +546,18 @@ def main(argv: list[str] | None = None) -> int:
                 include_optional=inc_opt,
                 trust_first_use=bool(args.trust_first_use),
                 allow_file_urls=bool(args.allow_file_urls),
+                update=bool(args.update),
             )
+            if any(s.path.suffix.lower() == ".zim" and s.status == "fetched" for s in statuses):
+                with contextlib.suppress(OSError):
+                    write_kiwix_library_xml(cfg.corpus_root / "zims")
         except (VerificationError, httpx.HTTPError, OSError) as exc:
             sys.stderr.write(f"Fetch failed: {exc}\n")
             return 1
         _emit_json(
             {
                 "preset": args.preset,
+                "update": bool(args.update),
                 "results": [asdict(s) for s in statuses],
             }
         )
@@ -863,6 +900,52 @@ def main(argv: list[str] | None = None) -> int:
                 "indexed": [asdict(i) for i in items],
             }
         )
+        return 0
+
+    if args.command == "add-zim":
+        if args.filename and len(args.sources) != 1:
+            sys.stderr.write("--filename can only be used when adding a single source\n")
+            return 2
+
+        zims_custom_dir = (cfg.corpus_root / "zims" / "local_custom_zims").resolve()
+        zims_custom_dir.mkdir(parents=True, exist_ok=True)
+        added_zims: list[dict[str, Any]] = []
+        try:
+            for src in args.sources:
+                if src.startswith(("https://", "http://")):
+                    saved_z = save_custom_zim_from_url(
+                        cfg.corpus_root,
+                        source_url=src,
+                        filename=args.filename or "",
+                    )
+                    dest = Path(str(saved_z["path"]))
+                else:
+                    src_path = Path(src).expanduser().resolve()
+                    if not src_path.is_file():
+                        raise FileNotFoundError(f"Local ZIM file not found: {src_path}")
+                    raw_name = args.filename or src_path.name
+                    safe_name = re.sub(r"[^A-Za-z0-9._-]+", "-", raw_name).strip("-._")
+                    if not safe_name.lower().endswith(".zim"):
+                        raise ValueError(f"Target filename {raw_name!r} must end in .zim")
+                    dest = (zims_custom_dir / safe_name).resolve()
+                    if not dest.is_relative_to(zims_custom_dir):
+                        raise ValueError(f"Invalid filename {safe_name!r}")
+                    part = dest.with_name(f".{dest.name}.part.{os.getpid()}")
+                    try:
+                        shutil.copyfile(src_path, part)
+                        verify_magic_header(part, dest.name)
+                        part.chmod(0o644)
+                        part.replace(dest)
+                    finally:
+                        part.unlink(missing_ok=True)
+
+                cat_info = catalog_custom_zim_file(cfg.corpus_root, dest)
+                added_zims.append(cat_info)
+        except Exception as exc:
+            sys.stderr.write(f"add-zim failed: {exc}\n")
+            return 1
+
+        _emit_json({"added_zims": added_zims})
         return 0
 
     if args.command == "bundle":

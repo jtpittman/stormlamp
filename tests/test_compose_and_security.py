@@ -54,20 +54,16 @@ def test_compose_yaml_enforces_self_contained_internal_network_ro_mounts_and_no_
         assert "ALL" in svc["cap_drop"]
         assert "no-new-privileges:true" in svc["security_opt"]
 
-    # 3. Stateless readers run non-root with read_only rootfs; curated packs stay :ro while
-    #    tool-server mounts only custom uploads + derived index/pages/tables :rw for auto-indexing
-    allowed_ts_rw = (
-        "/pdfs/local_custom_pdfs:rw",
-        "/index:rw",
-        "/pages:rw",
-        "/tables:rw",
-    )
+    # 3. Services run non-root with read_only rootfs; tool-server mounts /corpus:rw for
+    #    browser pack/manual curation + /models/embeddings:ro, while kiwix-serve and
+    #    compose.lite.yaml mount /corpus strictly :ro.
     ts_svc = services["tool-server"]
     assert ts_svc["user"] == "${STORMLAMP_UID:-65534}:${STORMLAMP_GID:-65534}"
     assert ts_svc["read_only"] is True
-    for vol in ts_svc["volumes"]:
-        v_str = str(vol)
-        assert v_str.endswith(":ro") or any(v_str.endswith(sfx) for sfx in allowed_ts_rw)
+    ts_vols = [str(v) for v in ts_svc["volumes"]]
+    assert any(v.endswith(":/corpus:rw") for v in ts_vols)
+    assert any(v.endswith(":/models/embeddings:ro") for v in ts_vols)
+    assert len(ts_vols) == 2
 
     kiwix_svc = services["kiwix-serve"]
     assert kiwix_svc["user"] == "65534:65534"

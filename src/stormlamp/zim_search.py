@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import threading
 import urllib.parse
 import uuid
 import xml.etree.ElementTree as ET
@@ -702,8 +703,9 @@ class ZimCorpusManager:
         self._zims_dir = zims_dir
         self._public_base_url = public_base_url.rstrip("/")
         self._injected = injected_archives is not None
+        self._lock = threading.Lock()
         self._archives: dict[str, ZimArchiveBackend] = {}
-        self._discovered_files: dict[Path, LibzimArchiveAdapter] = {}
+        self._discovered_files: dict[Path, tuple[tuple[int, int], LibzimArchiveAdapter]] = {}
 
         if injected_archives is not None:
             for arch in injected_archives:
@@ -714,29 +716,40 @@ class ZimCorpusManager:
     def _discover(self) -> None:
         if self._injected:
             return
-        if not self._zims_dir.is_dir():
-            self._discovered_files.clear()
-            self._archives.clear()
-            return
-        try:
-            import libzim  # noqa: F401
-        except ImportError:
-            return
-        current_files = [p for p in sorted(self._zims_dir.rglob("*.zim")) if not p.name.startswith(".")]
-        current_set = set(current_files)
-        for gone in [p for p in self._discovered_files if p not in current_set]:
-            old = self._discovered_files.pop(gone)
-            if self._archives.get(old.zim_id) is old:
-                self._archives.pop(old.zim_id, None)
-        for zim_file in current_files:
-            if zim_file in self._discovered_files:
-                continue
+        with self._lock:
+            if not self._zims_dir.is_dir():
+                self._discovered_files.clear()
+                self._archives.clear()
+                return
             try:
-                adapter = LibzimArchiveAdapter(zim_file)
-                self._discovered_files[zim_file] = adapter
+                import libzim  # noqa: F401
+            except ImportError:
+                return
+            current_files = [
+                p for p in sorted(self._zims_dir.rglob("*.zim")) if not p.name.startswith(".")
+            ]
+            current_set = set(current_files)
+            for gone in [p for p in list(self._discovered_files) if p not in current_set]:
+                _, old = self._discovered_files.pop(gone)
+                if self._archives.get(old.zim_id) is old:
+                    self._archives.pop(old.zim_id, None)
+            for zim_file in current_files:
+                try:
+                    st = zim_file.stat()
+                    sig = (st.st_mtime_ns, int(st.st_size))
+                except OSError:
+                    continue
+                prev = self._discovered_files.get(zim_file)
+                if prev is not None and prev[0] == sig:
+                    continue
+                try:
+                    adapter = LibzimArchiveAdapter(zim_file)
+                except Exception:
+                    continue
+                if prev is not None and self._archives.get(prev[1].zim_id) is prev[1]:
+                    self._archives.pop(prev[1].zim_id, None)
+                self._discovered_files[zim_file] = (sig, adapter)
                 self._archives[adapter.zim_id] = adapter
-            except Exception:
-                continue
 
     @property
     def archive_ids(self) -> list[str]:
@@ -891,5 +904,6 @@ def write_kiwix_library_xml(zims_dir: Path) -> Path:
     tree = ET.ElementTree(root)
     ET.indent(tree, space="  ")
     tree.write(tmp_path, encoding="utf-8", xml_declaration=True)
+    tmp_path.chmod(0o644)
     tmp_path.replace(out_path)
     return out_path

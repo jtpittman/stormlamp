@@ -142,6 +142,7 @@ class LockEntry:
     relpath: str
     sha256: str
     size_bytes: int
+    resolved_url: str = ""
 
 
 def load_manifest(path: Path) -> CorpusManifest:
@@ -380,6 +381,7 @@ def load_lockfile(lockfile_path: Path) -> dict[str, LockEntry]:
             relpath=str(item["relpath"]),
             sha256=sha,
             size_bytes=int(item["size_bytes"]),
+            resolved_url=str(item.get("resolved_url") or ""),
         )
     return entries
 
@@ -394,6 +396,7 @@ def save_lockfile(lockfile_path: Path, entries: dict[str, LockEntry]) -> None:
                 "relpath": entry.relpath,
                 "sha256": entry.sha256,
                 "size_bytes": entry.size_bytes,
+                **({"resolved_url": entry.resolved_url} if entry.resolved_url else {}),
             }
             for doc_id, entry in sorted(entries.items())
         },

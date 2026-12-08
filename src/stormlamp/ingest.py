@@ -42,6 +42,7 @@ MD_TABLE_SEP_RE = re.compile(
     re.MULTILINE,
 )
 CUSTOM_PACK_ID = "local_custom_pdfs"
+CUSTOM_ZIMS_PACK_ID = "local_custom_zims"
 
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS documents (
@@ -723,6 +724,7 @@ def ingest_custom_file(
     parser_backend: str = "poppler-xml",
     dpi: int = 200,
     force: bool = False,
+    title_override: str = "",
     progress_cb: Callable[[str, int], None] | None = None,
 ) -> tuple[IngestItemResult, str]:
     """Incrementally index a single uploaded `.pdf`/`.md`/`.txt` inside `local_custom_pdfs/`."""
@@ -736,14 +738,15 @@ def ingest_custom_file(
         raise ValueError("Custom manual must end in .pdf, .md, or .txt")
 
     rel_path = str(target.relative_to(root))
-    nice_title = target.stem.replace("-", " ").replace("_", " ").title()
+    clean_override = " ".join(title_override.strip().split())[:160]
+    nice_title = clean_override or target.stem.replace("-", " ").replace("_", " ").title()
     db_path = root / "index" / "catalog.sqlite"
 
     with _acquire_ingest_lock(root):
         conn = ensure_catalog_schema(db_path)
         try:
             existing_rows = conn.execute(
-                "SELECT doc_id, pdf_relpath FROM documents WHERE pack_id = ?",
+                "SELECT doc_id, pdf_relpath, title FROM documents WHERE pack_id = ?",
                 (CUSTOM_PACK_ID,),
             ).fetchall()
             used_by_others = {
@@ -752,6 +755,11 @@ def ingest_custom_file(
                 if str(r["pdf_relpath"]) != rel_path
             }
             doc_id = custom_doc_id_for_path(target, used_ids=used_by_others)
+            if not clean_override:
+                for r in existing_rows:
+                    if str(r["doc_id"]) == doc_id and str(r["title"]).strip():
+                        nice_title = str(r["title"]).strip()
+                        break
             if ext == ".pdf":
                 res = ingest_single_pdf(
                     conn,
@@ -784,6 +792,20 @@ def ingest_custom_file(
                     force=force,
                     progress_cb=progress_cb,
                 )
+            if clean_override:
+                with conn:
+                    conn.execute(
+                        "UPDATE documents SET title = ? WHERE doc_id = ?",
+                        (clean_override, doc_id),
+                    )
+                    conn.execute(
+                        "UPDATE chunks SET title = ? WHERE doc_id = ?",
+                        (clean_override, doc_id),
+                    )
+                    conn.execute(
+                        "UPDATE chunks_fts SET title = ? WHERE doc_id = ?",
+                        (clean_override, doc_id),
+                    )
             title_row = conn.execute(
                 "SELECT title FROM documents WHERE doc_id = ?",
                 (doc_id,),
@@ -792,6 +814,136 @@ def ingest_custom_file(
         finally:
             finalize_readonly_safe_sqlite(conn)
     return res, final_title
+
+
+def rename_custom_document(corpus_root: Path, doc_id: str, new_title: str) -> dict[str, Any]:
+    """Rename a user-uploaded custom manual in `documents`, `chunks`, and `chunks_fts`."""
+    safe_id = validate_safe_slug(doc_id, "doc_id")
+    clean_title = " ".join(new_title.strip().split())[:160]
+    if not clean_title:
+        raise ValueError("Manual title cannot be empty")
+
+    root = corpus_root.resolve()
+    db_path = root / "index" / "catalog.sqlite"
+    if not db_path.is_file():
+        raise KeyError(f"Manual {safe_id!r} not found")
+
+    with _acquire_ingest_lock(root):
+        conn = ensure_catalog_schema(db_path)
+        try:
+            row = conn.execute(
+                "SELECT doc_id, pack_id, title FROM documents WHERE doc_id = ?",
+                (safe_id,),
+            ).fetchone()
+            if row is None:
+                raise KeyError(f"Manual {safe_id!r} not found")
+            if str(row["pack_id"]) != CUSTOM_PACK_ID:
+                raise PermissionError(
+                    "Curated reference manuals are protected and cannot be renamed from the browser"
+                )
+            previous_title = str(row["title"])
+            with conn:
+                conn.execute(
+                    "UPDATE documents SET title = ? WHERE doc_id = ?",
+                    (clean_title, safe_id),
+                )
+                conn.execute(
+                    "UPDATE chunks SET title = ? WHERE doc_id = ?",
+                    (clean_title, safe_id),
+                )
+                conn.execute(
+                    "UPDATE chunks_fts SET title = ? WHERE doc_id = ?",
+                    (clean_title, safe_id),
+                )
+        finally:
+            finalize_readonly_safe_sqlite(conn)
+
+    return {
+        "renamed": True,
+        "doc_id": safe_id,
+        "previous_title": previous_title,
+        "title": clean_title,
+    }
+
+
+def catalog_custom_zim_file(
+    corpus_root: Path,
+    zim_path: Path,
+    *,
+    title: str = "",
+) -> dict[str, Any]:
+    """Catalog a custom `.zim` archive in `zims/local_custom_zims/` and refresh `zims/library.xml`."""
+    root = corpus_root.resolve()
+    zims_root = (root / "zims").resolve()
+    target = zim_path.resolve()
+    if not target.is_relative_to(zims_root) or not target.is_file():
+        raise ValueError(f"Custom ZIM must reside inside {zims_root}")
+    if target.suffix.lower() != ".zim":
+        raise ValueError("Custom ZIM archive must end in .zim")
+
+    zim_id = target.stem
+    clean_title = " ".join(title.strip().split())[:160] or zim_id
+    db_path = root / "index" / "catalog.sqlite"
+    with _acquire_ingest_lock(root):
+        conn = ensure_catalog_schema(db_path)
+        try:
+            res = _ingest_zim_catalog_entry(
+                conn,
+                corpus_root=root,
+                zim_path=target,
+                zim_id=zim_id,
+                pack_id=CUSTOM_ZIMS_PACK_ID,
+                title=clean_title,
+                force=True,
+            )
+            lib_xml = write_kiwix_library_xml(zims_root)
+        finally:
+            finalize_readonly_safe_sqlite(conn)
+
+    return {
+        "zim_id": zim_id,
+        "filename": target.name,
+        "title": clean_title,
+        "status": res.status,
+        "library_xml": str(lib_xml),
+    }
+
+
+def delete_custom_zim_file(corpus_root: Path, zim_id: str) -> dict[str, Any]:
+    """Remove a user-curated `.zim` inside `zims/local_custom_zims/` while protecting built-in packs."""
+    clean_zid = zim_id.strip()
+    if not re.fullmatch(r"[A-Za-z0-9._-]{1,180}", clean_zid) or ".." in clean_zid:
+        raise ValueError(f"Unsafe or malformed zim_id: {zim_id!r}")
+    root = corpus_root.resolve()
+    custom_zims_dir = (root / "zims" / CUSTOM_ZIMS_PACK_ID).resolve()
+    candidate = (custom_zims_dir / f"{clean_zid}.zim").resolve()
+    if not candidate.is_relative_to(custom_zims_dir):
+        raise ValueError(f"Invalid zim_id: {zim_id!r}")
+    if not candidate.is_file():
+        # Check if it belongs to a curated pack so we return a clear 403
+        for zf in (root / "zims").rglob("*.zim"):
+            if zf.stem == clean_zid and not zf.resolve().is_relative_to(custom_zims_dir):
+                raise PermissionError(
+                    "Built-in Kiwix packs are protected and cannot be deleted from the browser"
+                )
+        raise KeyError(f"Custom ZIM {clean_zid!r} not found")
+
+    db_path = root / "index" / "catalog.sqlite"
+    with _acquire_ingest_lock(root):
+        candidate.unlink()
+        if db_path.is_file():
+            conn = ensure_catalog_schema(db_path)
+            try:
+                with conn:
+                    conn.execute(
+                        "DELETE FROM zim_archives WHERE zim_id = ? AND pack_id = ?",
+                        (clean_zid, CUSTOM_ZIMS_PACK_ID),
+                    )
+            finally:
+                finalize_readonly_safe_sqlite(conn)
+        write_kiwix_library_xml(root / "zims")
+
+    return {"deleted": True, "zim_id": clean_zid}
 
 
 def delete_custom_document(corpus_root: Path, doc_id: str) -> dict[str, Any]:
@@ -961,11 +1113,21 @@ def _ingest_corpus_locked(
                     and p.suffix.lower() in {".pdf", ".md", ".txt"}
                     and not p.name.startswith(".")
                 ]
+                existing_custom_titles = {
+                    str(r["doc_id"]): str(r["title"])
+                    for r in conn.execute(
+                        "SELECT doc_id, title FROM documents WHERE pack_id = ?",
+                        (pack.id,),
+                    ).fetchall()
+                    if str(r["title"]).strip()
+                }
                 seen_custom_ids: set[str] = set()
                 for doc_file in custom_files:
                     doc_id = custom_doc_id_for_path(doc_file, used_ids=seen_custom_ids)
                     seen_custom_ids.add(doc_id)
-                    nice_title = doc_file.stem.replace("-", " ").replace("_", " ").title()
+                    nice_title = existing_custom_titles.get(doc_id) or (
+                        doc_file.stem.replace("-", " ").replace("_", " ").title()
+                    )
                     doc_kind = "pdf" if doc_file.suffix.lower() == ".pdf" else "markdown"
                     try:
                         doc_t0 = time.monotonic()

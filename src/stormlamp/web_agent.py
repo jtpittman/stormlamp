@@ -13,6 +13,8 @@ Security & Blackout-Safety Design:
 
 from __future__ import annotations
 
+import contextlib
+import hashlib
 import html
 import ipaddress
 import os
@@ -21,6 +23,7 @@ import socket
 import threading
 import time
 import urllib.parse
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -36,6 +39,7 @@ from stormlamp.fetcher import (
 CGNAT_MESH_NET = ipaddress.ip_network("100.64.0.0/10")
 NAT64_WELL_KNOWN_NET = ipaddress.ip_network("64:ff9b::/96")
 MAX_CUSTOM_DOWNLOAD_BYTES = 150 * 1024 * 1024  # 150 MiB cap for user manuals
+MAX_CUSTOM_ZIM_DOWNLOAD_BYTES = 120 * 1024 * 1024 * 1024  # 120 GiB cap for custom ZIM archives
 MAX_FALLBACK_HTML_BYTES = 5 * 1024 * 1024  # 5 MiB cap for HTTP webpage fallback
 _HTML_SNIFF_RE = re.compile(rb"^\s*<(?:!doctype\s+html|html\b)", re.IGNORECASE)
 
@@ -687,12 +691,47 @@ def browse_webpage_interactive(
         _BROWSE_SEMAPHORE.release()
 
 
+def infer_custom_manual_filename(
+    source_url: str,
+    *,
+    title: str = "",
+    custom_dir: Path | None = None,
+) -> str:
+    """Derive a clean, non-colliding `.pdf`/`.md`/`.txt` filename for a browser URL import."""
+    parsed = urllib.parse.urlsplit(source_url.strip())
+    raw_leaf = Path(urllib.parse.unquote(parsed.path)).name
+    raw_ext = Path(raw_leaf).suffix.lower()
+    ext = raw_ext if raw_ext in {".pdf", ".md", ".txt"} else ".pdf"
+
+    generic_stems = {"", "content", "download", "file", "index", "document", "pdf", "view"}
+    if title.strip():
+        base_stem = re.sub(r"[^A-Za-z0-9._-]+", "-", title.strip().lower()).strip("-._")[:80]
+    else:
+        leaf_stem = Path(raw_leaf).stem if raw_ext in {".pdf", ".md", ".txt"} else raw_leaf
+        clean_leaf = re.sub(r"[^A-Za-z0-9._-]+", "-", leaf_stem).strip("-._")[:80]
+        base_stem = "" if clean_leaf.lower() in generic_stems else clean_leaf
+
+    if not base_stem:
+        short_h = hashlib.sha256(source_url.strip().encode("utf-8")).hexdigest()[:8]
+        base_stem = f"manual-{short_h}"
+
+    candidate = f"{base_stem}{ext}"
+    if custom_dir is not None and custom_dir.is_dir():
+        idx = 2
+        while (custom_dir / candidate).exists():
+            candidate = f"{base_stem}-{idx}{ext}"
+            idx += 1
+    return candidate
+
+
 def save_document_to_custom_library(
     corpus_root: Path,
     *,
     filename: str,
     source_url: str = "",
     markdown_content: str = "",
+    http_client: httpx.Client | None = None,
+    progress_cb: Callable[[int, int], None] | None = None,
 ) -> dict[str, Any]:
     """Download a public `.pdf`/`.md` URL or write `.md` content into `local_custom_pdfs/` exclusively."""
     safe_name = re.sub(r"[^A-Za-z0-9._-]+", "-", filename.strip()).strip("-._")
@@ -717,15 +756,17 @@ def save_document_to_custom_library(
 
     part = dest.with_name(f".{dest.name}.part.{os.getpid()}.{int(time.time() * 1000)}")
     total_bytes = 0
+    owns_client = http_client is None
     try:
         if has_url:
             cur = source_url.strip()
             downloaded = False
-            with httpx.Client(
+            client = http_client or httpx.Client(
                 follow_redirects=False,
                 timeout=httpx.Timeout(90.0, connect=5.0),
                 headers={"User-Agent": DEFAULT_FETCH_USER_AGENT},
-            ) as client:
+            )
+            try:
                 for _ in range(6):
                     target = resolve_public_http_target(cur)
                     req = _build_pinned_get_request(client, target)
@@ -735,16 +776,35 @@ def save_document_to_custom_library(
                             cur = urllib.parse.urljoin(target.original_url, resp.headers["location"])
                             continue
                         resp.raise_for_status()
+                        cl_hdr = (resp.headers.get("content-length") or "").strip()
+                        expected_bytes = int(cl_hdr) if cl_hdr.isdigit() else 0
+                        if expected_bytes > MAX_CUSTOM_DOWNLOAD_BYTES:
+                            raise ValueError("File exceeds 150 MiB safety limit")
+                        last_emit = 0.0
+                        if progress_cb is not None:
+                            progress_cb(0, expected_bytes)
                         with part.open("wb") as fh:
                             for chunk in resp.iter_bytes(1024 * 1024):
+                                if not chunk:
+                                    continue
                                 total_bytes += len(chunk)
                                 if total_bytes > MAX_CUSTOM_DOWNLOAD_BYTES:
                                     raise ValueError("File exceeds 150 MiB safety limit")
                                 fh.write(chunk)
+                                if progress_cb is not None:
+                                    now_t = time.monotonic()
+                                    if now_t - last_emit >= 0.2:
+                                        progress_cb(total_bytes, expected_bytes)
+                                        last_emit = now_t
+                        if progress_cb is not None:
+                            progress_cb(total_bytes, expected_bytes or total_bytes)
                         downloaded = True
                         break
                     finally:
                         resp.close()
+            finally:
+                if owns_client:
+                    client.close()
             if not downloaded:
                 raise ValueError("Exceeded maximum HTTP redirects (6) while downloading document")
             if ext == ".pdf":
@@ -785,6 +845,109 @@ def save_document_to_custom_library(
             "Saved into local_custom_pdfs; stormlamp-watch.path automatically indexes new "
             "files in the background (~5-60s depending on PDF page count)."
         ),
+    }
+
+
+def save_custom_zim_from_url(
+    corpus_root: Path,
+    *,
+    source_url: str,
+    filename: str = "",
+    http_client: httpx.Client | None = None,
+    progress_cb: Callable[[int, int], None] | None = None,
+) -> dict[str, Any]:
+    """Stream a public `.zim` URL into `zims/local_custom_zims/` with SSRF & magic-header checks."""
+    cleaned_url = source_url.strip()
+    if not cleaned_url:
+        raise ValueError("ZIM download URL cannot be empty")
+
+    if filename.strip():
+        raw_name = filename.strip()
+    else:
+        url_leaf = Path(urllib.parse.unquote(urllib.parse.urlsplit(cleaned_url).path)).name
+        raw_name = url_leaf or f"custom-{hashlib.sha256(cleaned_url.encode('utf-8')).hexdigest()[:8]}.zim"
+        # Strip trailing `_YYYY-MM[a]` snapshot suffix so future updates replace in place cleanly
+        raw_name = re.sub(r"_\d{4}-\d{2}[a-z]?\.zim$", ".zim", raw_name, flags=re.IGNORECASE)
+
+    safe_name = re.sub(r"[^A-Za-z0-9._-]+", "-", raw_name).strip("-._")
+    if not safe_name.lower().endswith(".zim"):
+        safe_name = f"{safe_name}.zim"
+    if len(safe_name) < 5:
+        raise ValueError("Target filename must be a valid `.zim` name")
+
+    zims_dir = (corpus_root.resolve() / "zims").resolve()
+    zims_custom_dir = (zims_dir / "local_custom_zims").resolve()
+    zims_custom_dir.mkdir(parents=True, exist_ok=True)
+    with contextlib.suppress(OSError):
+        zims_dir.chmod(0o755)
+        zims_custom_dir.chmod(0o755)
+    dest = (zims_custom_dir / safe_name).resolve()
+    if not dest.is_relative_to(zims_custom_dir):
+        raise ValueError(f"Invalid target ZIM filename: {filename!r}")
+
+    part = dest.with_name(f".{dest.name}.part.{os.getpid()}.{int(time.time() * 1000)}")
+    total_bytes = 0
+    owns_client = http_client is None
+    client = http_client or httpx.Client(
+        follow_redirects=False,
+        timeout=httpx.Timeout(180.0, connect=10.0),
+        headers={"User-Agent": DEFAULT_FETCH_USER_AGENT},
+    )
+    try:
+        cur = cleaned_url
+        downloaded = False
+        for _ in range(6):
+            target = resolve_public_http_target(cur)
+            req = _build_pinned_get_request(client, target)
+            resp = client.send(req, stream=True)
+            try:
+                if resp.status_code in {301, 302, 303, 307, 308} and "location" in resp.headers:
+                    cur = urllib.parse.urljoin(target.original_url, resp.headers["location"])
+                    continue
+                resp.raise_for_status()
+                cl_hdr = (resp.headers.get("content-length") or "").strip()
+                expected_bytes = int(cl_hdr) if cl_hdr.isdigit() else 0
+                if expected_bytes > MAX_CUSTOM_ZIM_DOWNLOAD_BYTES:
+                    raise ValueError("ZIM archive exceeds 120 GiB safety limit")
+                last_emit = 0.0
+                if progress_cb is not None:
+                    progress_cb(0, expected_bytes)
+                with part.open("wb") as fh:
+                    for chunk in resp.iter_bytes(1024 * 1024):
+                        if not chunk:
+                            continue
+                        total_bytes += len(chunk)
+                        if total_bytes > MAX_CUSTOM_ZIM_DOWNLOAD_BYTES:
+                            raise ValueError("ZIM archive exceeds 120 GiB safety limit")
+                        fh.write(chunk)
+                        if progress_cb is not None:
+                            now_t = time.monotonic()
+                            if now_t - last_emit >= 0.25:
+                                progress_cb(total_bytes, expected_bytes)
+                                last_emit = now_t
+                if progress_cb is not None:
+                    progress_cb(total_bytes, expected_bytes or total_bytes)
+                downloaded = True
+                break
+            finally:
+                resp.close()
+        if not downloaded:
+            raise ValueError("Exceeded maximum HTTP redirects (6) while downloading ZIM archive")
+
+        verify_magic_header(part, dest.name)
+        part.chmod(0o644)
+        part.replace(dest)
+    finally:
+        part.unlink(missing_ok=True)
+        if owns_client:
+            client.close()
+
+    return {
+        "saved": True,
+        "filename": dest.name,
+        "zim_id": dest.stem,
+        "path": str(dest),
+        "size_bytes": total_bytes,
     }
 
 

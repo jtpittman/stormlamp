@@ -135,11 +135,7 @@ services:
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=256m
     volumes:
-      - "${CORPUS_ROOT:-/data/stormlamp-corpus}:/corpus:ro"
-      - "${CORPUS_ROOT:-/data/stormlamp-corpus}/pdfs/local_custom_pdfs:/corpus/pdfs/local_custom_pdfs:rw"
-      - "${CORPUS_ROOT:-/data/stormlamp-corpus}/index:/corpus/index:rw"
-      - "${CORPUS_ROOT:-/data/stormlamp-corpus}/pages:/corpus/pages:rw"
-      - "${CORPUS_ROOT:-/data/stormlamp-corpus}/tables:/corpus/tables:rw"
+      - "${CORPUS_ROOT:-/data/stormlamp-corpus}:/corpus:rw"
       - "${MODELS_EMBED_ROOT:-/data/models/embeddings}:/models/embeddings:ro"
     networks:
       - stormlamp_internal
@@ -162,6 +158,9 @@ services:
         trap 'exit 0' TERM INT
         warned=0
         while :; do
+          if [ -f /corpus/zims/library.xml ]; then
+            exec kiwix-serve --port=8082 --urlRootLocation=/kiwix --library --monitorLibrary --skipInvalid /corpus/zims/library.xml
+          fi
           set --
           for f in /corpus/zims/*.zim /corpus/zims/*/*.zim; do
             if [ -f "$$f" ]; then
@@ -169,7 +168,7 @@ services:
             fi
           done
           if [ "$$#" -gt 0 ]; then
-            exec kiwix-serve --port=8082 --urlRootLocation=/kiwix "$$@"
+            exec kiwix-serve --port=8082 --urlRootLocation=/kiwix --skipInvalid "$$@"
           fi
           if [ "$$warned" -eq 0 ]; then
             printf 'stormlamp kiwix-serve: no .zim archives present in /corpus/zims yet; waiting cleanly.\n' >&2

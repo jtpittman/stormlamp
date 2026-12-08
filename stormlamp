@@ -130,17 +130,24 @@ compose_files_args() {
     return 0
   fi
   local args=("-f" "${REPO_DIR}/compose.yaml")
-  local mode llm_url llm_host
+  local mode llm_url llm_host strict_local airgap_only
   mode="$(read_env_var LLM_MODE "local" | tr '[:upper:]' '[:lower:]')"
   llm_url="$(read_env_var LLM_BASE_URL "$(read_env_var UPSTREAM_LLM_ORIGIN "")")"
   llm_host="$(read_env_var UPSTREAM_LLM_HOST "")"
+  strict_local="$(read_env_var STRICT_LOCAL_NO_CLOUD_KEYS "false" | tr '[:upper:]' '[:lower:]')"
+  airgap_only="$(read_env_var AIRGAP_ONLY "false" | tr '[:upper:]' '[:lower:]')"
   if [[ "$mode" == "none" ]]; then
     args+=("-f" "${REPO_DIR}/compose.lite.yaml")
-  elif [[ "$(uname -s)" == "Linux" ]] && {
-    [[ "$llm_url" =~ ^http://(127\.0\.0\.1|localhost)(:|/|$) ]] ||
-    [[ "$llm_host" == "127.0.0.1" || "$llm_host" == "localhost" ]];
-  }; then
-    args+=("-f" "${REPO_DIR}/compose.linux-hostnet.yaml")
+  else
+    if [[ "$(uname -s)" == "Linux" ]] && {
+      [[ "$llm_url" =~ ^http://(127\.0\.0\.1|localhost)(:|/|$) ]] ||
+      [[ "$llm_host" == "127.0.0.1" || "$llm_host" == "localhost" ]];
+    }; then
+      args+=("-f" "${REPO_DIR}/compose.linux-hostnet.yaml")
+    fi
+    if [[ ! "$strict_local" =~ ^(true|1|yes|on)$ && ! "$airgap_only" =~ ^(true|1|yes|on)$ ]]; then
+      args+=("-f" "${REPO_DIR}/compose.wan.yaml")
+    fi
   fi
   printf '%s\n' "${args[@]}"
 }

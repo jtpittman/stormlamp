@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import tarfile
@@ -21,7 +22,13 @@ from stormlamp.fetcher import (
     safe_extract_archive,
     verify_corpus,
 )
-from stormlamp.manifest import CorpusManifest, ManifestArtifact, ManifestPack, load_manifest
+from stormlamp.manifest import (
+    CorpusManifest,
+    ManifestArtifact,
+    ManifestPack,
+    load_lockfile,
+    load_manifest,
+)
 
 
 def test_fetch_enforces_strict_pin_by_default_and_pins_lockfile_on_tofu(tmp_path: Path) -> None:
@@ -490,3 +497,152 @@ def test_fetch_retries_transient_disconnect_and_succeeds(
     assert calls["n"] == 2
     assert res[0].status == "fetched"
     assert res[0].size_bytes == len(pdf_bytes)
+
+
+def test_fetch_update_upgrades_kiwix_dated_zims_manifest_pins_and_cli_add_zim(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    pdf_v1 = b"%PDF-1.7\n1 0 obj\n<< /Version 1 >>\nendobj\n%%EOF\n"
+    pdf_v2 = b"%PDF-1.7\n1 0 obj\n<< /Version 222 >>\nendobj\n%%EOF\n"
+    sha_v1 = hashlib.sha256(pdf_v1).hexdigest()
+    sha_v2 = hashlib.sha256(pdf_v2).hexdigest()
+    zim_v1 = b"ZIM\x04" + b"\x01" * 128
+    zim_v2 = b"ZIM\x04" + b"\x02" * 160
+
+    state = {"has_2026_07a": False, "pdf_bytes": pdf_v1, "downloads": 0}
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        path = req.url.path
+        if path == "/zim/other/":
+            links = '<a href="wikimed_en_all_maxi_2026-01.zim">jan</a>'
+            if state["has_2026_07a"]:
+                links += '<a href="wikimed_en_all_maxi_2026-07a.zim">jul-a</a>'
+            return httpx.Response(200, text=links)
+        if path == "/zim/other/wikimed_en_all_maxi_2026-01.zim":
+            state["downloads"] += 1
+            return httpx.Response(200, content=zim_v1, headers={"Content-Length": str(len(zim_v1))})
+        if path == "/zim/other/wikimed_en_all_maxi_2026-07a.zim":
+            state["downloads"] += 1
+            return httpx.Response(200, content=zim_v2, headers={"Content-Length": str(len(zim_v2))})
+        if path == "/guide.pdf":
+            state["downloads"] += 1
+            payload = bytes(state["pdf_bytes"])  # type: ignore[arg-type]
+            return httpx.Response(200, content=payload, headers={"Content-Length": str(len(payload))})
+        return httpx.Response(404, text="not found")
+
+    def build_manifest(pinned_sha: str) -> CorpusManifest:
+        return CorpusManifest(
+            schema_version=1,
+            profile_name="test-update",
+            description="update test",
+            packs=(
+                ManifestPack(
+                    id="pack_zim",
+                    title="Kiwix WikiMed",
+                    tier=2,
+                    kind="zim",
+                    category="clinical",
+                    trust_level="community_zim",
+                    default_enabled=False,
+                    estimated_size_mb=10,
+                    publisher="Kiwix",
+                    license="CC",
+                    description="WikiMed ZIM",
+                    artifacts=(
+                        ManifestArtifact(
+                            doc_id="wikimed-test",
+                            filename="wikimed_en_all_maxi.zim",
+                            url="https://download.kiwix.org/zim/other/wikimed_en_all_maxi_2026-01.zim",
+                            sha256="",
+                        ),
+                    ),
+                ),
+                ManifestPack(
+                    id="pack_pinned",
+                    title="Pinned Clinical PDF",
+                    tier=1,
+                    kind="pdf",
+                    category="clinical",
+                    trust_level="curated_clinical",
+                    default_enabled=True,
+                    estimated_size_mb=1,
+                    publisher="WHO",
+                    license="CC",
+                    description="Pinned PDF",
+                    artifacts=(
+                        ManifestArtifact(
+                            doc_id="guide-doc",
+                            filename="guide.pdf",
+                            url="https://example.org/guide.pdf",
+                            sha256=pinned_sha,
+                        ),
+                    ),
+                ),
+            ),
+        )
+
+    corpus = tmp_path / "corpus"
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    manifest_v1 = build_manifest(sha_v1)
+
+    progress_events: list[tuple[str, int, int]] = []
+    res1 = fetch_packs(
+        manifest_v1,
+        corpus,
+        repo_base=repo_root(),
+        pack_ids=["pack_zim", "pack_pinned"],
+        trust_first_use=True,
+        http_client=client,
+        progress_cb=lambda did, got, tot: progress_events.append((did, got, tot)),
+    )
+    assert [r.status for r in res1] == ["fetched", "fetched"]
+    assert state["downloads"] == 2
+    assert any(did == "wikimed-test" and got == len(zim_v1) for did, got, _ in progress_events)
+
+    # Running update=True when upstream hasn't changed does zero re-downloads
+    res_noop = fetch_packs(
+        manifest_v1,
+        corpus,
+        repo_base=repo_root(),
+        pack_ids=["pack_zim", "pack_pinned"],
+        update=True,
+        http_client=client,
+    )
+    assert [r.status for r in res_noop] == ["verified", "verified"]
+    assert state["downloads"] == 2
+
+    # Upstream publishes 2026-07a.zim and manifest updates guide-doc SHA-256 pin
+    state["has_2026_07a"] = True
+    state["pdf_bytes"] = pdf_v2
+    manifest_v2 = build_manifest(sha_v2)
+
+    res_up = fetch_packs(
+        manifest_v2,
+        corpus,
+        repo_base=repo_root(),
+        pack_ids=["pack_zim", "pack_pinned"],
+        update=True,
+        http_client=client,
+    )
+    assert [r.status for r in res_up] == ["fetched", "fetched"]
+    assert state["downloads"] == 4
+    zim_dest = corpus / "zims" / "pack_zim" / "wikimed_en_all_maxi.zim"
+    pdf_dest = corpus / "pdfs" / "pack_pinned" / "guide.pdf"
+    assert zim_dest.read_bytes() == zim_v2
+    assert pdf_dest.read_bytes() == pdf_v2
+    assert (zim_dest.stat().st_mode & 0o444) == 0o444
+
+    locks = load_lockfile(corpus / "corpus-lock.json")
+    assert locks["wikimed-test"].sha256 == hashlib.sha256(zim_v2).hexdigest()
+    assert locks["wikimed-test"].resolved_url.endswith("wikimed_en_all_maxi_2026-07a.zim")
+
+    # CLI `stormlamp add-zim <local-file>` copies into zims/local_custom_zims/ and writes library.xml
+    local_custom_src = tmp_path / "vet_emergency_2026-09.zim"
+    local_custom_src.write_bytes(b"ZIM\x04" + b"\x09" * 96)
+    rc = main(["--corpus-root", str(corpus), "add-zim", str(local_custom_src)])
+    assert rc == 0
+    out_json = json.loads(capsys.readouterr().out)
+    assert out_json["added_zims"][0]["zim_id"] == "vet_emergency_2026-09"
+    assert (corpus / "zims" / "local_custom_zims" / "vet_emergency_2026-09.zim").is_file()
+    assert (corpus / "zims" / "library.xml").is_file()

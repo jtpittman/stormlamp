@@ -19,6 +19,7 @@ import json
 import logging
 import os
 import re
+import sqlite3
 import threading
 import time
 import urllib.parse
@@ -51,12 +52,17 @@ from stormlamp.calculators import CALCULATOR_TOOL_SCHEMA, run_calculator
 from stormlamp.chat_store import ChatStoreReadOnlyError, HouseholdChatStore
 from stormlamp.chat_ui import render_admin_page, render_chat_page
 from stormlamp.config import OffgridSettings, load_settings
-from stormlamp.fetcher import VerificationError
+from stormlamp.fetcher import VerificationError, fetch_packs, resolve_artifact_path
 from stormlamp.gear import load_gear_items, render_gear_page
 from stormlamp.ingest import (
+    CUSTOM_ZIMS_PACK_ID,
+    catalog_custom_zim_file,
     custom_doc_id_for_path,
     delete_custom_document,
+    delete_custom_zim_file,
+    ingest_corpus,
     ingest_custom_file,
+    rename_custom_document,
 )
 from stormlamp.llm_client import (
     FINAL_SYNTHESIS_NUDGE,
@@ -119,10 +125,19 @@ from stormlamp.web_agent import (
     MultiProviderWebSearcher,
     SSRFBlockedError,
     browse_webpage_interactive,
+    infer_custom_manual_filename,
+    resolve_public_http_target,
+    save_custom_zim_from_url,
     save_document_to_custom_library,
     save_uploaded_bytes_to_custom_library,
 )
-from stormlamp.zim_search import ZimArchiveBackend, ZimArchiveInfo, ZimCorpusManager, ZimHit
+from stormlamp.zim_search import (
+    ZimArchiveBackend,
+    ZimArchiveInfo,
+    ZimCorpusManager,
+    ZimHit,
+    write_kiwix_library_xml,
+)
 
 OFFLINE_SEARCH_MODEL_ID = "stormlamp-offline-search"
 NAVIGATOR_MODEL_ID = "stormlamp-navigator"
@@ -326,6 +341,33 @@ class NativeAdminSettingsRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     default_model: str = Field(default="", max_length=256)
+
+
+class CustomManualUrlImportRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    url: str = Field(..., min_length=8, max_length=2048)
+    title: str = Field(default="", max_length=160)
+
+
+class CustomManualRenameRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: str = Field(..., min_length=1, max_length=160)
+
+
+class AdminPackActionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    update: bool = False
+
+
+class AdminCustomZimUrlRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    url: str = Field(..., min_length=8, max_length=2048)
+    filename: str = Field(default="", max_length=180)
+    title: str = Field(default="", max_length=160)
 
 
 _OPEN_WEBUI_JSON_TASK_RE = re.compile(
@@ -3422,6 +3464,7 @@ def create_app(
     injected_zim_archives: list[ZimArchiveBackend] | None = None,
     llm_client: ClinicalLLMClient | None = None,
     fallback_llm_client: ClinicalLLMClient | None = None,
+    pack_http_client: httpx.Client | None = None,
     allow_unsafe_model: bool = False,
 ) -> FastAPI:
     cfg = settings or load_settings()
@@ -3476,12 +3519,20 @@ def create_app(
     index_jobs_lock = threading.Lock()
     index_jobs: dict[str, dict[str, Any]] = {}
 
+    pack_executor = concurrent.futures.ThreadPoolExecutor(
+        max_workers=1,
+        thread_name_prefix="stormlamp-pack",
+    )
+    pack_jobs_lock = threading.Lock()
+    pack_jobs: dict[str, dict[str, Any]] = {}
+
     @contextlib.asynccontextmanager
     async def _lifespan(_: FastAPI) -> AsyncIterator[None]:
         try:
             yield
         finally:
             index_executor.shutdown(wait=False, cancel_futures=False)
+            pack_executor.shutdown(wait=False, cancel_futures=False)
             if owns_llm:
                 upstream_llm.close()
             if owns_fallback_llm and fallback_llm is not None:
@@ -6504,6 +6555,329 @@ def create_app(
             pass
         return total
 
+    def _is_corpus_pack_writable() -> bool:
+        return _is_path_writable(cfg.corpus_root) and _is_index_writable()
+
+    def _resolve_repo_base() -> Path:
+        if (cfg.manifest_path.parent / "binder").is_dir():
+            return cfg.manifest_path.parent
+        return cfg.binder_dir.parent
+
+    def _update_pack_job(job_id: str, **updates: Any) -> None:
+        with pack_jobs_lock:
+            job = pack_jobs.get(job_id)
+            if job is not None:
+                job.update(updates)
+                job["updated_at"] = time.time()
+
+    def _prune_old_pack_jobs() -> None:
+        with pack_jobs_lock:
+            if len(pack_jobs) <= 100:
+                return
+            ordered = sorted(
+                pack_jobs.items(),
+                key=lambda kv: float(kv[1].get("created_at", 0.0)),
+            )
+            for jid, job in ordered:
+                if len(pack_jobs) <= 60:
+                    break
+                if job.get("status") in {"ready", "error"}:
+                    pack_jobs.pop(jid, None)
+
+    def _list_pack_jobs_payload() -> list[dict[str, Any]]:
+        with pack_jobs_lock:
+            return sorted(
+                (dict(v) for v in pack_jobs.values()),
+                key=lambda item: float(item.get("created_at", 0.0)),
+                reverse=True,
+            )[:15]
+
+    def _list_content_packs_payload() -> list[dict[str, Any]]:
+        if not cfg.manifest_path.is_file():
+            return []
+        try:
+            manifest = load_manifest(cfg.manifest_path)
+        except (OSError, ValueError):
+            return []
+        out: list[dict[str, Any]] = []
+        for pack in manifest.packs:
+            if pack.kind == "custom_dir":
+                continue
+            artifact_total = len(pack.artifacts)
+            artifact_present = 0
+            installed_bytes = 0
+            for art in pack.artifacts:
+                dest = resolve_artifact_path(cfg.corpus_root, pack, art)
+                if dest.is_file():
+                    artifact_present += 1
+                    with contextlib.suppress(OSError):
+                        installed_bytes += dest.stat().st_size
+            if artifact_total > 0 and artifact_present == artifact_total:
+                state = "installed"
+            elif artifact_present > 0:
+                state = "partial"
+            else:
+                state = "available"
+            if pack.kind in {"pdf", "zim"}:
+                cli_install_cmd = (
+                    f"./stormlamp fetch --pack {pack.id} --trust-first-use "
+                    f"&& ./stormlamp ingest --pack {pack.id}"
+                )
+                cli_update_cmd = (
+                    f"./stormlamp fetch --pack {pack.id} --update "
+                    f"&& ./stormlamp ingest --pack {pack.id}"
+                )
+            else:
+                cli_install_cmd = f"./stormlamp fetch --pack {pack.id} --trust-first-use"
+                cli_update_cmd = f"./stormlamp fetch --pack {pack.id} --update"
+            out.append(
+                {
+                    "id": pack.id,
+                    "title": pack.title,
+                    "kind": pack.kind,
+                    "tier": pack.tier,
+                    "category": pack.category,
+                    "default_enabled": pack.default_enabled,
+                    "estimated_size_mb": pack.estimated_size_mb,
+                    "publisher": pack.publisher,
+                    "license": pack.license,
+                    "description": pack.description,
+                    "artifact_total": artifact_total,
+                    "artifact_present": artifact_present,
+                    "installed_bytes": installed_bytes,
+                    "state": state,
+                    "cli_install_cmd": cli_install_cmd,
+                    "cli_update_cmd": cli_update_cmd,
+                }
+            )
+        return out
+
+    def _list_custom_zims_payload() -> list[dict[str, Any]]:
+        custom_zims_dir = cfg.zims_dir / CUSTOM_ZIMS_PACK_ID
+        if not custom_zims_dir.is_dir():
+            return []
+        titles_by_id: dict[str, str] = {}
+        if cfg.index_db_path.is_file():
+            with contextlib.suppress(sqlite3.Error, OSError):
+                conn = sqlite3.connect(
+                    f"file:{cfg.index_db_path}?mode=ro",
+                    uri=True,
+                    timeout=2.0,
+                )
+                try:
+                    rows = conn.execute(
+                        "SELECT zim_id, title FROM zim_archives WHERE pack_id = ?",
+                        (CUSTOM_ZIMS_PACK_ID,),
+                    ).fetchall()
+                    for zid_val, title_val in rows:
+                        if zid_val and title_val:
+                            titles_by_id[str(zid_val)] = str(title_val)
+                finally:
+                    conn.close()
+        out: list[dict[str, Any]] = []
+        with contextlib.suppress(OSError):
+            for zp in sorted(custom_zims_dir.glob("*.zim")):
+                if not zp.is_file():
+                    continue
+                zid = zp.stem
+                zid_q = urllib.parse.quote(zid, safe="")
+                raw_browse = f"/kiwix/content/{zid_q}/"
+                with contextlib.suppress(OSError):
+                    sz = zp.stat().st_size
+                    out.append(
+                        {
+                            "zim_id": zid,
+                            "filename": zp.name,
+                            "title": titles_by_id.get(zid) or zid,
+                            "size_bytes": sz,
+                            "browse_url": "/kiwix/?" + urllib.parse.urlencode({"open": raw_browse}),
+                        }
+                    )
+        return out
+
+    def _run_background_pack_job(job_id: str, pack_id: str, do_update: bool) -> None:
+        try:
+            manifest = load_manifest(cfg.manifest_path)
+            pack = manifest.get_pack(pack_id)
+            total_arts = max(1, len(pack.artifacts))
+            seen_docs: list[str] = []
+            max_dl_pct = 72 if pack.kind in {"pdf", "zim"} else 94
+
+            def _on_fetch_progress(doc_id: str, got: int, total: int) -> None:
+                if doc_id not in seen_docs:
+                    seen_docs.append(doc_id)
+                idx = len(seen_docs)
+                mb_got = got / (1024 * 1024)
+                if total > 0:
+                    mb_tot = total / (1024 * 1024)
+                    frac = min(1.0, got / total)
+                    pct = int(6 + ((idx - 1 + frac) / total_arts) * (max_dl_pct - 6))
+                    stage = f"Downloading {doc_id} ({mb_got:.1f} / {mb_tot:.1f} MB)..."
+                else:
+                    pct = int(6 + ((idx - 0.5) / total_arts) * (max_dl_pct - 6))
+                    stage = f"Downloading {doc_id} ({mb_got:.1f} MB)..."
+                _update_pack_job(
+                    job_id,
+                    status="downloading",
+                    stage=stage,
+                    progress_pct=max(6, min(max_dl_pct, pct)),
+                    bytes_downloaded=got,
+                    bytes_total=total,
+                )
+
+            _update_pack_job(
+                job_id,
+                status="downloading",
+                stage=(
+                    f"Checking upstream releases for {pack.title}..."
+                    if do_update
+                    else f"Fetching {pack.title}..."
+                ),
+                progress_pct=6,
+            )
+            statuses = fetch_packs(
+                manifest,
+                cfg.corpus_root,
+                repo_base=_resolve_repo_base(),
+                pack_ids=[pack_id],
+                include_optional=True,
+                trust_first_use=True,
+                update=do_update,
+                http_client=pack_http_client,
+                progress_cb=_on_fetch_progress,
+            )
+            fetched_cnt = sum(1 for s in statuses if s.status == "fetched")
+            if pack.kind in {"pdf", "zim"}:
+                _update_pack_job(
+                    job_id,
+                    status="indexing",
+                    stage=f"Indexing {pack.title}...",
+                    progress_pct=78,
+                )
+                ing_res = ingest_corpus(
+                    manifest,
+                    cfg.corpus_root,
+                    embedder=emb,
+                    pack_ids=[pack_id],
+                    include_optional=True,
+                    parser_backend="poppler-xml",
+                    dpi=cfg.pdf_render_dpi,
+                )
+                indexed_cnt = sum(1 for r in ing_res if r.status == "indexed")
+                if pack.kind == "zim":
+                    zim_mgr.list_archives()
+                if fetched_cnt > 0:
+                    verb = "Updated" if do_update else "Installed"
+                    done_msg = f"{verb} {fetched_cnt} item(s) and indexed {indexed_cnt}."
+                elif do_update:
+                    done_msg = "Already up to date."
+                else:
+                    done_msg = f"Verified and indexed ({len(statuses)} item(s))."
+            else:
+                if pack.kind == "binder":
+                    _, refreshed_cards = load_binder_modules_and_cards(
+                        cfg.binder_dir,
+                        custom_binder_dir=custom_binder_dir,
+                    )
+                    cards[:] = refreshed_cards
+                if fetched_cnt > 0:
+                    verb = "Updated" if do_update else "Installed"
+                    done_msg = f"{verb} {fetched_cnt} item(s)."
+                elif do_update:
+                    done_msg = "Already up to date."
+                else:
+                    done_msg = f"Installed and verified ({len(statuses)} item(s))."
+
+            _update_pack_job(
+                job_id,
+                status="ready",
+                stage=done_msg,
+                progress_pct=100,
+                error="",
+            )
+        except Exception as exc:
+            logging.getLogger(__name__).exception("Pack operation failed for %s", pack_id)
+            _update_pack_job(
+                job_id,
+                status="error",
+                stage="Pack operation failed",
+                progress_pct=100,
+                error=str(exc),
+            )
+        finally:
+            _prune_old_pack_jobs()
+
+    def _run_background_custom_zim_job(
+        job_id: str,
+        raw_url: str,
+        clean_filename: str,
+        clean_title: str,
+    ) -> None:
+        try:
+            def _on_zim_dl(got: int, total: int) -> None:
+                mb_got = got / (1024 * 1024)
+                if total > 0:
+                    mb_tot = total / (1024 * 1024)
+                    pct = int(6 + min(1.0, got / total) * 82)
+                    stage = f"Downloading ZIM ({mb_got:.1f} / {mb_tot:.1f} MB)..."
+                else:
+                    pct = 45
+                    stage = f"Downloading ZIM ({mb_got:.1f} MB)..."
+                _update_pack_job(
+                    job_id,
+                    status="downloading",
+                    stage=stage,
+                    progress_pct=max(6, min(88, pct)),
+                    bytes_downloaded=got,
+                    bytes_total=total,
+                )
+
+            _update_pack_job(
+                job_id,
+                status="downloading",
+                stage="Connecting to ZIM archive host...",
+                progress_pct=6,
+            )
+            saved = save_custom_zim_from_url(
+                cfg.corpus_root,
+                source_url=raw_url,
+                filename=clean_filename,
+                http_client=pack_http_client,
+                progress_cb=_on_zim_dl,
+            )
+            _update_pack_job(
+                job_id,
+                status="indexing",
+                stage=f"Cataloging {saved['filename']} and refreshing Kiwix...",
+                progress_pct=92,
+            )
+            cat = catalog_custom_zim_file(
+                cfg.corpus_root,
+                Path(str(saved["path"])),
+                title=clean_title,
+            )
+            zim_mgr.list_archives()
+            _update_pack_job(
+                job_id,
+                status="ready",
+                target_id=str(cat["zim_id"]),
+                title=str(cat["title"]),
+                stage=f"Added {saved['filename']} — live in Encyclopedia and search.",
+                progress_pct=100,
+                error="",
+            )
+        except Exception as exc:
+            logging.getLogger(__name__).exception("Custom ZIM download failed for %s", raw_url)
+            _update_pack_job(
+                job_id,
+                status="error",
+                stage="ZIM download failed",
+                progress_pct=100,
+                error=str(exc),
+            )
+        finally:
+            _prune_old_pack_jobs()
+
     @app.get("/emergency/admin/api/status", include_in_schema=False)
     def emergency_admin_status(request: Request) -> JSONResponse:
         auth_err = _check_admin_auth(request, mutating=False)
@@ -6585,8 +6959,190 @@ def create_app(
                 "corpus_bytes": _compute_corpus_bytes(),
                 "custom_manuals": _list_custom_manuals_payload(),
                 "custom_writable": _is_custom_upload_writable() and _is_index_writable(),
+                "corpus_writable": _is_corpus_pack_writable(),
+                "content_packs": _list_content_packs_payload(),
+                "custom_zims": _list_custom_zims_payload(),
+                "pack_jobs": _list_pack_jobs_payload(),
             },
         )
+
+    @app.get("/emergency/admin/api/jobs/{job_id}", include_in_schema=False)
+    def emergency_admin_job_status(job_id: str, request: Request) -> JSONResponse:
+        auth_err = _check_admin_auth(request, mutating=False)
+        if auth_err is not None:
+            return auth_err
+        if not re.fullmatch(r"[a-f0-9]{6,32}", job_id):
+            return JSONResponse(status_code=400, content={"detail": "Invalid job ID"})
+        with pack_jobs_lock:
+            found = dict(pack_jobs[job_id]) if job_id in pack_jobs else None
+        if found is None:
+            return JSONResponse(status_code=404, content={"detail": f"Pack job {job_id!r} not found"})
+        return JSONResponse(status_code=200, content=found)
+
+    @app.post("/emergency/admin/api/packs/{pack_id}/install", include_in_schema=False)
+    def emergency_admin_install_pack(
+        pack_id: str,
+        req: AdminPackActionRequest,
+        request: Request,
+    ) -> JSONResponse:
+        auth_err = _check_admin_auth(request, mutating=True)
+        if auth_err is not None:
+            return auth_err
+        if not _is_corpus_pack_writable():
+            return JSONResponse(
+                status_code=403,
+                content={
+                    "detail": (
+                        "Content pack changes are disabled while /corpus is mounted read-only. "
+                        f"Run './stormlamp fetch --pack {pack_id} --trust-first-use' on the host."
+                    )
+                },
+            )
+        if not re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,120}", pack_id):
+            return JSONResponse(status_code=400, content={"detail": "Invalid pack ID"})
+        try:
+            manifest = load_manifest(cfg.manifest_path)
+            pack = manifest.get_pack(pack_id)
+        except KeyError:
+            return JSONResponse(status_code=404, content={"detail": f"Unknown pack {pack_id!r}"})
+        except (OSError, ValueError) as exc:
+            return JSONResponse(status_code=500, content={"detail": f"Manifest error: {exc}"})
+        if pack.kind == "custom_dir":
+            return JSONResponse(
+                status_code=400,
+                content={"detail": "Use Add Manuals (/emergency/upload) for custom household files"},
+            )
+
+        with pack_jobs_lock:
+            for existing in pack_jobs.values():
+                if existing.get("target_id") == pack.id and existing.get("status") in {
+                    "queued",
+                    "downloading",
+                    "indexing",
+                }:
+                    return JSONResponse(status_code=202, content=dict(existing))
+            job_id = uuid.uuid4().hex[:12]
+            now_ts = time.time()
+            job_record: dict[str, Any] = {
+                "job_id": job_id,
+                "kind": "pack",
+                "target_id": pack.id,
+                "title": pack.title,
+                "action": "update" if req.update else "install",
+                "status": "queued",
+                "stage": (
+                    f"Queued update check for {pack.title}..."
+                    if req.update
+                    else f"Queued download for {pack.title}..."
+                ),
+                "progress_pct": 5,
+                "bytes_downloaded": 0,
+                "bytes_total": 0,
+                "error": "",
+                "created_at": now_ts,
+                "updated_at": now_ts,
+            }
+            pack_jobs[job_id] = job_record
+
+        pack_executor.submit(_run_background_pack_job, job_id, pack.id, req.update)
+        return JSONResponse(status_code=202, content=dict(job_record))
+
+    @app.post("/emergency/admin/api/zims/url", include_in_schema=False)
+    def emergency_admin_add_custom_zim_url(
+        req: AdminCustomZimUrlRequest,
+        request: Request,
+    ) -> JSONResponse:
+        auth_err = _check_admin_auth(request, mutating=True)
+        if auth_err is not None:
+            return auth_err
+        if not _is_corpus_pack_writable():
+            return JSONResponse(
+                status_code=403,
+                content={
+                    "detail": (
+                        "Adding ZIM archives from the browser is disabled in read-only mode. "
+                        "Run './stormlamp add-zim <url>' on the host."
+                    )
+                },
+            )
+        raw_url = req.url.strip()
+        clean_fname = req.filename.strip()
+        clean_title = " ".join(req.title.strip().split())[:160]
+        if clean_fname and ("/" in clean_fname or "\\" in clean_fname or ".." in clean_fname):
+            return JSONResponse(status_code=400, content={"detail": "Invalid ZIM filename"})
+        try:
+            resolve_public_http_target(raw_url)
+        except (SSRFBlockedError, ValueError) as exc:
+            return JSONResponse(status_code=400, content={"detail": str(exc)})
+        except OSError as exc:
+            return JSONResponse(
+                status_code=503,
+                content={"detail": f"Cannot reach ZIM host while offline or DNS failed ({exc})"},
+            )
+
+        url_leaf = (
+            clean_fname
+            or Path(urllib.parse.unquote(urllib.parse.urlsplit(raw_url).path)).name
+            or "custom.zim"
+        )
+        job_id = uuid.uuid4().hex[:12]
+        now_ts = time.time()
+        job_record: dict[str, Any] = {
+            "job_id": job_id,
+            "kind": "custom_zim",
+            "target_id": url_leaf,
+            "title": clean_title or url_leaf,
+            "action": "install",
+            "status": "queued",
+            "stage": f"Queued ZIM download ({url_leaf})...",
+            "progress_pct": 5,
+            "bytes_downloaded": 0,
+            "bytes_total": 0,
+            "error": "",
+            "created_at": now_ts,
+            "updated_at": now_ts,
+        }
+        with pack_jobs_lock:
+            pack_jobs[job_id] = job_record
+        pack_executor.submit(
+            _run_background_custom_zim_job,
+            job_id,
+            raw_url,
+            clean_fname,
+            clean_title,
+        )
+        return JSONResponse(status_code=202, content=dict(job_record))
+
+    @app.delete("/emergency/admin/api/zims/custom/{zim_id}", include_in_schema=False)
+    async def emergency_admin_delete_custom_zim(zim_id: str, request: Request) -> JSONResponse:
+        auth_err = _check_admin_auth(request, mutating=True)
+        if auth_err is not None:
+            return auth_err
+        if not _is_corpus_pack_writable():
+            return JSONResponse(
+                status_code=403,
+                content={
+                    "detail": (
+                        "Deleting custom ZIM archives from the browser is disabled in read-only mode."
+                    )
+                },
+            )
+        try:
+            result = await asyncio.to_thread(delete_custom_zim_file, cfg.corpus_root, zim_id)
+            zim_mgr.list_archives()
+        except ValueError as exc:
+            return JSONResponse(status_code=400, content={"detail": str(exc)})
+        except KeyError as exc:
+            return JSONResponse(status_code=404, content={"detail": str(exc.args[0])})
+        except PermissionError as exc:
+            return JSONResponse(status_code=403, content={"detail": str(exc)})
+        except OSError as exc:
+            is_ro = exc.errno in {errno.EROFS, errno.EACCES, errno.EPERM}
+            return JSONResponse(
+                status_code=403 if is_ro else 500,
+                content={"detail": f"Could not delete ZIM archive ({exc})"},
+            )
+        return JSONResponse(status_code=200, content=result)
 
     @app.post("/emergency/admin/api/settings", include_in_schema=False)
     def emergency_admin_save_settings(
@@ -7933,12 +8489,21 @@ def create_app(
             scheme, _, bearer_tok = auth_hdr.partition(" ")
             candidate_tok = (
                 bearer_tok.strip()
-                if scheme.lower() == "bearer"
-                else (request.headers.get("x-upload-key") or "").strip()
+                if scheme.lower() == "bearer" and bearer_tok.strip()
+                else (
+                    (request.headers.get("x-upload-key") or "").strip()
+                    or (request.headers.get("x-stormlamp-admin-key") or "").strip()
+                )
             )
-            if not candidate_tok or not hmac.compare_digest(
-                candidate_tok, cfg.upload_api_key
-            ):
+            matches_upload = bool(
+                candidate_tok and hmac.compare_digest(candidate_tok, cfg.upload_api_key)
+            )
+            matches_admin = bool(
+                candidate_tok
+                and cfg.admin_passcode
+                and hmac.compare_digest(candidate_tok, cfg.admin_passcode)
+            )
+            if not (matches_upload or matches_admin):
                 return JSONResponse(
                     status_code=401,
                     headers={"WWW-Authenticate": "Bearer"},
@@ -7964,7 +8529,12 @@ def create_app(
                 if job.get("status") in {"ready", "error"}:
                     index_jobs.pop(jid, None)
 
-    def _run_background_index_job(job_id: str, saved_path: Path) -> None:
+    def _run_background_index_job(
+        job_id: str,
+        saved_path: Path,
+        *,
+        title_override: str = "",
+    ) -> None:
         _update_index_job(
             job_id,
             status="indexing",
@@ -7987,6 +8557,7 @@ def create_app(
                 embedder=emb,
                 parser_backend="poppler-xml",
                 dpi=cfg.pdf_render_dpi,
+                title_override=title_override,
                 progress_cb=_on_progress,
             )
             unit = "section" if res.kind == "markdown" else "page"
@@ -8030,6 +8601,72 @@ def create_app(
                 error=str(exc),
             )
         finally:
+            _prune_old_jobs()
+
+    def _run_background_url_import_job(
+        job_id: str,
+        raw_url: str,
+        target_filename: str,
+        title_override: str,
+    ) -> None:
+        def _on_dl(got: int, total: int) -> None:
+            mb_got = got / (1024 * 1024)
+            if total > 0:
+                mb_tot = total / (1024 * 1024)
+                pct = int(5 + min(1.0, got / total) * 25)
+                stage = f"Downloading {target_filename} ({mb_got:.1f} / {mb_tot:.1f} MB)..."
+            else:
+                pct = 15
+                stage = f"Downloading {target_filename} ({mb_got:.1f} MB)..."
+            _update_index_job(
+                job_id,
+                status="downloading",
+                stage=stage,
+                progress_pct=max(5, min(30, pct)),
+            )
+
+        _update_index_job(
+            job_id,
+            status="downloading",
+            stage=f"Downloading {target_filename}...",
+            progress_pct=5,
+        )
+        try:
+            saved_info = save_document_to_custom_library(
+                cfg.corpus_root,
+                filename=target_filename,
+                source_url=raw_url,
+                http_client=pack_http_client,
+                progress_cb=_on_dl,
+            )
+        except Exception as exc:
+            logging.getLogger(__name__).warning("Custom manual URL import failed for %s: %s", raw_url, exc)
+            _update_index_job(
+                job_id,
+                status="error",
+                stage="Download failed",
+                progress_pct=100,
+                error=str(exc),
+            )
+            _prune_old_jobs()
+            return
+
+        saved_path = cfg.pdfs_dir / "local_custom_pdfs" / str(saved_info["filename"])
+        _update_index_job(
+            job_id,
+            filename=str(saved_info["filename"]),
+            doc_id=custom_doc_id_for_path(saved_path),
+        )
+        if _is_index_writable():
+            _run_background_index_job(job_id, saved_path, title_override=title_override)
+        else:
+            _update_index_job(
+                job_id,
+                status="ready",
+                progress_pct=100,
+                stage="Saved to local_custom_pdfs. Run './stormlamp ingest' on the host to index pages.",
+                error="",
+            )
             _prune_old_jobs()
 
     def _list_custom_manuals_payload() -> list[dict[str, Any]]:
@@ -8210,6 +8847,64 @@ def create_app(
     text-decoration: none;
   }}
   .dz-sub a:hover {{ text-decoration: underline; }}
+  .url-fetch-form {{
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    align-items: center;
+    margin-top: 0.75rem;
+    padding-top: 0.75rem;
+    border-top: 1px solid var(--line);
+  }}
+  .url-fetch-form input[type="url"] {{
+    flex: 2 1 260px;
+    min-width: 0;
+    min-height: 40px;
+    padding: 0.42rem 0.65rem;
+    font-size: 0.88rem;
+    font-family: inherit;
+    border: 1px solid var(--line-strong);
+    border-radius: 7px;
+    background: var(--card);
+    color: var(--ink);
+  }}
+  .url-fetch-form input[type="text"] {{
+    flex: 1 1 150px;
+    min-width: 0;
+    min-height: 40px;
+    padding: 0.42rem 0.65rem;
+    font-size: 0.88rem;
+    font-family: inherit;
+    border: 1px solid var(--line-strong);
+    border-radius: 7px;
+    background: var(--card);
+    color: var(--ink);
+  }}
+  .url-fetch-form input:focus, .rename-inp:focus {{
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px rgba(29, 53, 87, 0.14);
+  }}
+  .rename-bar {{
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    align-items: center;
+    margin-bottom: 0.15rem;
+  }}
+  .rename-inp {{
+    flex: 1 1 200px;
+    min-width: 0;
+    max-width: 380px;
+    min-height: 34px;
+    padding: 0.3rem 0.55rem;
+    font-size: 0.88rem;
+    font-family: inherit;
+    border: 1px solid var(--line-strong);
+    border-radius: 6px;
+    background: var(--card);
+    color: var(--ink);
+  }}
   #status-list {{ margin-top: 0.85rem; }}
   .status-item {{
     border: 1px solid var(--line);
@@ -8400,6 +9095,13 @@ def create_app(
       font-size: 0.85rem;
     }}
     .c-del[hidden] {{ display: none; }}
+    .c-btn[hidden] {{ display: none; }}
+    .url-fetch-form input[type="url"],
+    .url-fetch-form input[type="text"],
+    .url-fetch-form button {{
+      flex: 1 1 100%;
+      width: 100%;
+    }}
   }}
   </style>
 </head>
@@ -8415,6 +9117,15 @@ def create_app(
       <span class="dz-sub">or click to choose files from your computer or phone</span>
       <input id="file-input" type="file" accept=".pdf,.md,.txt" multiple style="display:none">
     </div>
+    <form id="url-form" class="url-fetch-form">
+      <input id="url-input" type="url" required
+        placeholder="Or paste a direct .pdf or .md URL (manufacturer manual, city plan...)"
+        aria-label="Direct PDF or Markdown URL">
+      <input id="url-title-input" type="text" maxlength="160"
+        placeholder="Title (optional)"
+        aria-label="Optional manual title">
+      <button id="url-submit-btn" type="submit" class="btn">Fetch URL</button>
+    </form>
     <div id="status-list" aria-live="polite"></div>
   </section>
   <section class="panel" id="custom-manuals-panel">
@@ -8440,6 +9151,10 @@ def create_app(
   const canIndex = wrap && wrap.getAttribute('data-can-index') === '1';
   const dz = document.getElementById('dropzone');
   const fi = document.getElementById('file-input');
+  const urlForm = document.getElementById('url-form');
+  const urlInput = document.getElementById('url-input');
+  const urlTitleInput = document.getElementById('url-title-input');
+  const urlSubmitBtn = document.getElementById('url-submit-btn');
   const list = document.getElementById('status-list');
   const keyInput = document.getElementById('api-key');
   const customList = document.getElementById('custom-list');
@@ -8529,7 +9244,9 @@ def create_app(
       ui.stageEl.textContent = (job.stage || 'Indexing failed') + (job.error ? ': ' + job.error : '');
     }} else {{
       ui.card.setAttribute('data-job-status', st);
-      ui.badgeEl.textContent = st === 'indexing' ? 'Indexing' : 'Queued';
+      ui.badgeEl.textContent = st === 'downloading'
+        ? 'Downloading'
+        : (st === 'indexing' ? 'Indexing' : 'Queued');
       ui.stageEl.textContent = job.stage || 'Indexing in background...';
     }}
   }}
@@ -8548,7 +9265,56 @@ def create_app(
         renderJobState(ui, job);
         if (job.status === 'ready') {{
           active = false;
-          loadCustomManuals();
+          if (urlForm && urlInput) {{
+    urlForm.addEventListener('submit', async (e) => {{
+      e.preventDefault();
+      const rawUrl = urlInput.value.trim();
+      if (!rawUrl) return;
+      const customTitle = urlTitleInput ? urlTitleInput.value.trim() : '';
+      const displayLabel = customTitle || rawUrl.split('/').pop() || rawUrl;
+      const ui = createJobCard(displayLabel, 'Connecting to remote URL...');
+      ui.badgeEl.textContent = 'Downloading';
+      ui.fill.style.width = '8%';
+      if (urlSubmitBtn) urlSubmitBtn.disabled = true;
+      try {{
+        const resp = await fetch('/emergency/upload/url', {{
+          method: 'POST',
+          headers: authHeaders({{ 'Content-Type': 'application/json' }}),
+          body: JSON.stringify({{ url: rawUrl, title: customTitle }})
+        }});
+        const data = await resp.json().catch(() => ({{}}));
+        if (!resp.ok) {{
+          ui.card.classList.add('err');
+          ui.card.setAttribute('data-job-status', 'error');
+          ui.badgeEl.textContent = 'Error';
+          ui.stageEl.textContent = data.detail || resp.statusText || 'URL fetch failed';
+          ui.fill.style.width = '100%';
+        }} else if (data.job_id) {{
+          urlInput.value = '';
+          if (urlTitleInput) urlTitleInput.value = '';
+          jobCards.set(data.job_id, ui);
+          renderJobState(ui, {{
+            filename: data.filename,
+            title: data.title || displayLabel,
+            status: data.status || 'downloading',
+            stage: data.indexing_note || 'Downloading manual...',
+            progress_pct: 10
+          }});
+          pollJob(data.job_id, ui);
+        }}
+      }} catch (err) {{
+        ui.card.classList.add('err');
+        ui.card.setAttribute('data-job-status', 'error');
+        ui.badgeEl.textContent = 'Error';
+        ui.stageEl.textContent = 'URL fetch failed: ' + err;
+        ui.fill.style.width = '100%';
+      }} finally {{
+        if (urlSubmitBtn) urlSubmitBtn.disabled = false;
+      }}
+    }});
+  }}
+
+  loadCustomManuals();
           return;
         }}
         if (job.status === 'error') {{
@@ -8611,6 +9377,86 @@ def create_app(
         acts.appendChild(searchA);
 
         if (canIndex) {{
+          const renBtn = document.createElement('button');
+          renBtn.type = 'button';
+          renBtn.className = 'c-btn sec';
+          renBtn.textContent = 'Rename';
+          renBtn.addEventListener('click', () => {{
+            renBtn.hidden = true;
+            link.hidden = true;
+            const bar = document.createElement('div');
+            bar.className = 'rename-bar';
+            const inp = document.createElement('input');
+            inp.type = 'text';
+            inp.className = 'rename-inp';
+            inp.maxLength = 160;
+            inp.value = m.title;
+            inp.setAttribute('aria-label', 'Rename manual');
+            const saveBtn = document.createElement('button');
+            saveBtn.type = 'button';
+            saveBtn.className = 'c-btn';
+            saveBtn.textContent = 'Save';
+            const cancelBtn = document.createElement('button');
+            cancelBtn.type = 'button';
+            cancelBtn.className = 'c-cancel';
+            cancelBtn.textContent = 'Cancel';
+
+            function closeRename() {{
+              bar.remove();
+              link.hidden = false;
+              renBtn.hidden = false;
+            }}
+
+            async function submitRename() {{
+              const nextTitle = inp.value.trim();
+              if (!nextTitle || nextTitle === m.title) {{
+                closeRename();
+                return;
+              }}
+              saveBtn.disabled = true;
+              cancelBtn.disabled = true;
+              saveBtn.textContent = 'Saving...';
+              try {{
+                const r = await fetch('/emergency/manuals/custom/' + encodeURIComponent(m.doc_id), {{
+                  method: 'PATCH',
+                  headers: authHeaders({{ 'Content-Type': 'application/json' }}),
+                  body: JSON.stringify({{ title: nextTitle }})
+                }});
+                const payload = await r.json().catch(() => ({{}}));
+                if (!r.ok) {{
+                  const errTxt = 'Could not rename: ' + (payload.detail || r.statusText);
+                  const ui = createJobCard(m.title, errTxt);
+                  ui.card.classList.add('err');
+                  ui.badgeEl.textContent = 'Error';
+                  ui.fill.style.width = '100%';
+                  closeRename();
+                  return;
+                }}
+                loadCustomManuals();
+              }} catch (err) {{
+                const ui = createJobCard(m.title, 'Rename failed: ' + err);
+                ui.card.classList.add('err');
+                ui.badgeEl.textContent = 'Error';
+                ui.fill.style.width = '100%';
+                closeRename();
+              }}
+            }}
+
+            cancelBtn.addEventListener('click', closeRename);
+            saveBtn.addEventListener('click', submitRename);
+            inp.addEventListener('keydown', (ev) => {{
+              if (ev.key === 'Enter') {{ ev.preventDefault(); submitRename(); }}
+              else if (ev.key === 'Escape') {{ ev.preventDefault(); closeRename(); }}
+            }});
+            bar.appendChild(inp);
+            bar.appendChild(saveBtn);
+            bar.appendChild(cancelBtn);
+            main.insertBefore(bar, meta);
+            inp.focus();
+            inp.select();
+          }});
+          acts.appendChild(renBtn);
+
           const delBtn = document.createElement('button');
           delBtn.type = 'button';
           delBtn.className = 'c-del';
@@ -8651,7 +9497,56 @@ def create_app(
                   delBtn.hidden = false;
                   return;
                 }}
-                loadCustomManuals();
+                if (urlForm && urlInput) {{
+    urlForm.addEventListener('submit', async (e) => {{
+      e.preventDefault();
+      const rawUrl = urlInput.value.trim();
+      if (!rawUrl) return;
+      const customTitle = urlTitleInput ? urlTitleInput.value.trim() : '';
+      const displayLabel = customTitle || rawUrl.split('/').pop() || rawUrl;
+      const ui = createJobCard(displayLabel, 'Connecting to remote URL...');
+      ui.badgeEl.textContent = 'Downloading';
+      ui.fill.style.width = '8%';
+      if (urlSubmitBtn) urlSubmitBtn.disabled = true;
+      try {{
+        const resp = await fetch('/emergency/upload/url', {{
+          method: 'POST',
+          headers: authHeaders({{ 'Content-Type': 'application/json' }}),
+          body: JSON.stringify({{ url: rawUrl, title: customTitle }})
+        }});
+        const data = await resp.json().catch(() => ({{}}));
+        if (!resp.ok) {{
+          ui.card.classList.add('err');
+          ui.card.setAttribute('data-job-status', 'error');
+          ui.badgeEl.textContent = 'Error';
+          ui.stageEl.textContent = data.detail || resp.statusText || 'URL fetch failed';
+          ui.fill.style.width = '100%';
+        }} else if (data.job_id) {{
+          urlInput.value = '';
+          if (urlTitleInput) urlTitleInput.value = '';
+          jobCards.set(data.job_id, ui);
+          renderJobState(ui, {{
+            filename: data.filename,
+            title: data.title || displayLabel,
+            status: data.status || 'downloading',
+            stage: data.indexing_note || 'Downloading manual...',
+            progress_pct: 10
+          }});
+          pollJob(data.job_id, ui);
+        }}
+      }} catch (err) {{
+        ui.card.classList.add('err');
+        ui.card.setAttribute('data-job-status', 'error');
+        ui.badgeEl.textContent = 'Error';
+        ui.stageEl.textContent = 'URL fetch failed: ' + err;
+        ui.fill.style.width = '100%';
+      }} finally {{
+        if (urlSubmitBtn) urlSubmitBtn.disabled = false;
+      }}
+    }});
+  }}
+
+  loadCustomManuals();
               }} catch (err) {{
                 const ui = createJobCard(m.title, 'Remove failed: ' + err);
                 ui.card.classList.add('err');
@@ -8684,7 +9579,7 @@ def create_app(
       const data = await resp.json();
       const jobs = Array.isArray(data.jobs) ? data.jobs : [];
       for (const job of jobs.slice(0, 5)) {{
-        if (job.status === 'queued' || job.status === 'indexing') {{
+        if (job.status === 'queued' || job.status === 'downloading' || job.status === 'indexing') {{
           if (!jobCards.has(job.job_id)) {{
             const ui = createJobCard(job.filename, job.stage || 'Indexing...');
             jobCards.set(job.job_id, ui);
@@ -8758,6 +9653,55 @@ def create_app(
     }}
   }}
 
+  if (urlForm && urlInput) {{
+    urlForm.addEventListener('submit', async (e) => {{
+      e.preventDefault();
+      const rawUrl = urlInput.value.trim();
+      if (!rawUrl) return;
+      const customTitle = urlTitleInput ? urlTitleInput.value.trim() : '';
+      const displayLabel = customTitle || rawUrl.split('/').pop() || rawUrl;
+      const ui = createJobCard(displayLabel, 'Connecting to remote URL...');
+      ui.badgeEl.textContent = 'Downloading';
+      ui.fill.style.width = '8%';
+      if (urlSubmitBtn) urlSubmitBtn.disabled = true;
+      try {{
+        const resp = await fetch('/emergency/upload/url', {{
+          method: 'POST',
+          headers: authHeaders({{ 'Content-Type': 'application/json' }}),
+          body: JSON.stringify({{ url: rawUrl, title: customTitle }})
+        }});
+        const data = await resp.json().catch(() => ({{}}));
+        if (!resp.ok) {{
+          ui.card.classList.add('err');
+          ui.card.setAttribute('data-job-status', 'error');
+          ui.badgeEl.textContent = 'Error';
+          ui.stageEl.textContent = data.detail || resp.statusText || 'URL fetch failed';
+          ui.fill.style.width = '100%';
+        }} else if (data.job_id) {{
+          urlInput.value = '';
+          if (urlTitleInput) urlTitleInput.value = '';
+          jobCards.set(data.job_id, ui);
+          renderJobState(ui, {{
+            filename: data.filename,
+            title: data.title || displayLabel,
+            status: data.status || 'downloading',
+            stage: data.indexing_note || 'Downloading manual...',
+            progress_pct: 10
+          }});
+          pollJob(data.job_id, ui);
+        }}
+      }} catch (err) {{
+        ui.card.classList.add('err');
+        ui.card.setAttribute('data-job-status', 'error');
+        ui.badgeEl.textContent = 'Error';
+        ui.stageEl.textContent = 'URL fetch failed: ' + err;
+        ui.fill.style.width = '100%';
+      }} finally {{
+        if (urlSubmitBtn) urlSubmitBtn.disabled = false;
+      }}
+    }});
+  }}
+
   loadCustomManuals();
   restoreActiveJobs();
 }})();
@@ -8826,6 +9770,130 @@ def create_app(
                 content={"detail": f"Could not delete manual ({exc})"},
             )
         return JSONResponse(status_code=200, content=result)
+
+    @app.patch("/emergency/manuals/custom/{doc_id}", include_in_schema=False)
+    async def emergency_rename_custom_manual(
+        doc_id: str,
+        req: CustomManualRenameRequest,
+        request: Request,
+    ) -> JSONResponse:
+        auth_err = _check_upload_auth(request)
+        if auth_err is not None:
+            return auth_err
+        if not (_is_custom_upload_writable() and _is_index_writable()):
+            return JSONResponse(
+                status_code=403,
+                content={
+                    "detail": "Renaming manuals is disabled while the library is mounted read-only."
+                },
+            )
+        try:
+            result = await asyncio.to_thread(
+                rename_custom_document,
+                cfg.corpus_root,
+                doc_id,
+                req.title,
+            )
+        except ValueError as exc:
+            return JSONResponse(status_code=400, content={"detail": str(exc)})
+        except KeyError as exc:
+            return JSONResponse(status_code=404, content={"detail": str(exc.args[0])})
+        except PermissionError as exc:
+            return JSONResponse(status_code=403, content={"detail": str(exc)})
+        except OSError as exc:
+            is_ro = exc.errno in {errno.EROFS, errno.EACCES, errno.EPERM}
+            return JSONResponse(
+                status_code=403 if is_ro else 500,
+                content={"detail": f"Could not rename manual ({exc})"},
+            )
+        return JSONResponse(status_code=200, content=result)
+
+    @app.post("/emergency/upload/url", include_in_schema=False)
+    async def emergency_upload_url_post(
+        req: CustomManualUrlImportRequest,
+        request: Request,
+    ) -> JSONResponse:
+        auth_err = _check_upload_auth(request)
+        if auth_err is not None:
+            return auth_err
+        if not _is_custom_upload_writable():
+            return JSONResponse(
+                status_code=403,
+                content={
+                    "detail": (
+                        "Uploads are disabled in read-only / Lite mode. Run "
+                        "'./stormlamp add-doc <url>' on the host."
+                    )
+                },
+            )
+        raw_url = req.url.strip()
+        clean_title = " ".join(req.title.strip().split())[:160]
+        try:
+            await asyncio.to_thread(resolve_public_http_target, raw_url)
+            target_filename = infer_custom_manual_filename(raw_url, title=clean_title)
+        except (SSRFBlockedError, ValueError) as exc:
+            return JSONResponse(status_code=400, content={"detail": str(exc)})
+        except OSError as exc:
+            return JSONResponse(
+                status_code=503,
+                content={"detail": f"Cannot reach URL while offline or DNS failed ({exc})"},
+            )
+
+        dest_check = cfg.pdfs_dir / "local_custom_pdfs" / target_filename
+        if dest_check.exists():
+            return JSONResponse(
+                status_code=400,
+                content={
+                    "detail": (
+                        f"\u201c{target_filename}\u201d is already in your library. "
+                        "Enter a different title or remove the existing manual first."
+                    )
+                },
+            )
+
+        job_id = uuid.uuid4().hex[:12]
+        initial_doc_id = custom_doc_id_for_path(dest_check)
+        display_title = clean_title or dest_check.stem.replace("-", " ").replace("_", " ").title()
+        now_ts = time.time()
+        job_record: dict[str, Any] = {
+            "job_id": job_id,
+            "filename": target_filename,
+            "doc_id": initial_doc_id,
+            "title": display_title,
+            "status": "downloading",
+            "stage": f"Downloading {target_filename}...",
+            "progress_pct": 8,
+            "pages_indexed": 0,
+            "chunks_indexed": 0,
+            "reader_url": "",
+            "search_url": "",
+            "error": "",
+            "created_at": now_ts,
+            "updated_at": now_ts,
+        }
+        with index_jobs_lock:
+            index_jobs[job_id] = job_record
+        index_executor.submit(
+            _run_background_url_import_job,
+            job_id,
+            raw_url,
+            target_filename,
+            clean_title,
+        )
+        return JSONResponse(
+            status_code=202,
+            content={
+                "saved": False,
+                "filename": target_filename,
+                "title": display_title,
+                "job_id": job_id,
+                "job_url": f"/emergency/upload/jobs/{job_id}",
+                "doc_id": initial_doc_id,
+                "status": "downloading",
+                "indexed_now": False,
+                "indexing_note": f"Downloading {target_filename} and indexing in the background...",
+            },
+        )
 
     @app.delete("/emergency/manuals/custom/{doc_id}", include_in_schema=False)
     async def emergency_delete_custom_manual(doc_id: str, request: Request) -> JSONResponse:
@@ -9034,6 +10102,11 @@ def create_app(
     def emergency_maps_pmtiles(rel_path: str) -> FileResponse:
         pmtiles_file = _safe_static_file(cfg.maps_dir, rel_path, {".pmtiles"})
         return FileResponse(pmtiles_file, media_type="application/vnd.pmtiles")
+
+    if cfg.zims_dir.is_dir() and _is_path_writable(cfg.zims_dir):
+        with contextlib.suppress(OSError):
+            if any(cfg.zims_dir.rglob("*.zim")):
+                write_kiwix_library_xml(cfg.zims_dir)
 
     return app
 
