@@ -14,7 +14,19 @@ http://:8081 {
 	encode zstd gzip
 
 	@root path /
-	redir @root /emergency 307
+	handle @root {
+		header Cache-Control "no-cache"
+		redir /emergency 307
+	}
+
+	# Escape hatch for browsers still holding Open WebUI's 21-day heuristic-cached `/` shell
+	# after upgrading to native Stormlamp chat (prevents SvelteKit's client-side `500: Internal Error`).
+	@legacy_owui_js path_regexp ^/(_app/.+\.js|static/loader\.js)$
+	handle @legacy_owui_js {
+		header Content-Type "application/javascript; charset=utf-8"
+		header Cache-Control "no-store"
+		respond `window.location.replace("/emergency"); export default {};` 200
+	}
 
 	@maps path /maps /maps/*
 	redir @maps /emergency{uri} 307
@@ -68,10 +80,23 @@ http://:8084 {
 		expression "{$LITE_STATIC_ONLY:false}" == "true"
 		path /
 	}
-	redir @lite_root84 http://{host}:{$EMERGENCY_HTTP_PORT:8081}/emergency 307
+	handle @lite_root84 {
+		header Cache-Control "no-cache"
+		redir http://{host}:{$EMERGENCY_HTTP_PORT:8081}/emergency 307
+	}
 
 	@root84 path /
-	redir @root84 http://{host}:{$EMERGENCY_HTTP_PORT:8081}/emergency/chat 307
+	handle @root84 {
+		header Cache-Control "no-cache"
+		redir http://{host}:{$EMERGENCY_HTTP_PORT:8081}/emergency/chat 307
+	}
+
+	@legacy_owui_js84 path_regexp ^/(_app/.+\.js|static/loader\.js)$
+	handle @legacy_owui_js84 {
+		header Content-Type "application/javascript; charset=utf-8"
+		header Cache-Control "no-store"
+		respond `window.location.replace("http://" + window.location.hostname + ":{$EMERGENCY_HTTP_PORT:8081}/emergency/chat"); export default {};` 200
+	}
 
 	@portal84 path /emergency* /maps /maps/* /kiwix* /favicon.ico
 	redir @portal84 http://{host}:{$EMERGENCY_HTTP_PORT:8081}{uri} 307
@@ -86,7 +111,17 @@ http://:8083 {
 	encode zstd gzip
 
 	@root83 path /
-	redir @root83 /emergency 307
+	handle @root83 {
+		header Cache-Control "no-cache"
+		redir /emergency 307
+	}
+
+	@legacy_owui_js83 path_regexp ^/(_app/.+\.js|static/loader\.js)$
+	handle @legacy_owui_js83 {
+		header Content-Type "application/javascript; charset=utf-8"
+		header Cache-Control "no-store"
+		respond `window.location.replace("/emergency"); export default {};` 200
+	}
 
 	@maps83 path /maps /maps/*
 	redir @maps83 /emergency{uri} 307

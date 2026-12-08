@@ -365,6 +365,8 @@ def test_edge_proxy_serves_plain_http_only_with_unified_8081_and_8084_redirect()
     block83 = caddy[caddy.index("http://:8083 {") :]
     assert "path /tools /tools/* /mcp /mcp/* /docs /docs/* /redoc /openapi.json" in block83
     assert 'respond "Not Found" 404' in block83
+    assert r"path_regexp ^/(_app/.+\.js|static/loader\.js)$" in block83
+    assert 'window.location.replace("/emergency")' in block83
 
     for rel in (".env.example", "README.md", "binder/cards.toml", "systemd/avahi-stormlamp.service"):
         text = (root / rel).read_text(encoding="utf-8")
