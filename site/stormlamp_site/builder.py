@@ -98,17 +98,11 @@ def _render_binder_with_header(
     if count != 1:
         raise RuntimeError("Failed to replace binder site header for public static build")
 
-    # Wire print button via addEventListener inside the inline script so strict hash-based
-    # CSP works without 'unsafe-inline' or inline onclick attributes.
+    # Header print button (#btn-print-binder) is wired via addEventListener inside binder.py's
+    # inline script so strict hash-based CSP works without 'unsafe-inline' or onclick attributes.
     anchor = "\n  syncCardsFromUI();\n})();"
     if anchor not in replaced:
         raise RuntimeError("Expected top-level syncCardsFromUI() anchor in binder inline script")
-    print_wire = (
-        "\n  const printBtn = document.getElementById('btn-print-binder');\n"
-        "  if (printBtn) printBtn.addEventListener('click', function() { window.print(); });\n\n"
-        "  syncCardsFromUI();\n})();"
-    )
-    replaced = replaced.replace(anchor, print_wire, 1)
 
     if footer_html:
         main_end = "\n  </main>\n"
@@ -126,8 +120,8 @@ def _render_public_binder_html(repo_root: Path, *, base_path: str) -> str:
     public_hdr = render_public_header(
         title="Printable Emergency Cards",
         subtitle=(
-            "Pick the modules that fit your household, optionally pre-fill local numbers "
-            "and shutoffs, and print on any monochrome printer."
+            "Pick the modules that fit your household, pre-fill local numbers "
+            "and shutoffs, and print on any black-and-white printer."
         ),
         active="binder",
         base_path=base_path,
@@ -170,8 +164,8 @@ def _write_offline_zip_bundle(repo_root: Path, zip_path: Path) -> None:
     cards_hdr = render_offline_header(
         title="Printable Emergency Cards",
         subtitle=(
-            "Pick the modules that fit your household, optionally pre-fill local numbers "
-            "and shutoffs, and print on any monochrome printer."
+            "Pick the modules that fit your household, pre-fill local numbers "
+            "and shutoffs, and print on any black-and-white printer."
         ),
         active="binder",
         right_html=(

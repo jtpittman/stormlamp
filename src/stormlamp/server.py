@@ -24,7 +24,7 @@ import time
 import urllib.parse
 import uuid
 from collections.abc import AsyncIterator, Callable, Iterator
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
@@ -34,16 +34,22 @@ from fastapi.responses import (
     FileResponse,
     HTMLResponse,
     JSONResponse,
-    PlainTextResponse,
     RedirectResponse,
     StreamingResponse,
 )
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
 
 from stormlamp import __version__
-from stormlamp.binder import render_interactive_binder_html
+from stormlamp.binder import (
+    render_card_diagram_html,
+    render_card_steps_items_html,
+    render_card_table_html,
+    render_interactive_binder_html,
+)
 from stormlamp.calc_ui import render_calculators_page
 from stormlamp.calculators import CALCULATOR_TOOL_SCHEMA, run_calculator
+from stormlamp.chat_store import ChatStoreReadOnlyError, HouseholdChatStore
+from stormlamp.chat_ui import render_admin_page, render_chat_page
 from stormlamp.config import OffgridSettings, load_settings
 from stormlamp.fetcher import VerificationError
 from stormlamp.gear import load_gear_items, render_gear_page
@@ -282,6 +288,37 @@ class ChatCompletionsRequest(BaseModel):
     stream_options: dict[str, Any] | None = None
     tools: list[dict[str, Any]] | None = None
     tool_choice: str | dict[str, Any] | None = None
+
+
+class NativeChatProfileCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(..., min_length=1, max_length=40)
+
+
+class NativeChatThreadPatchRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: str | None = Field(default=None, max_length=160)
+    profile_id: str | None = Field(default=None, max_length=64)
+
+
+class NativeChatTurnRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    profile_id: str = Field(default="shared", max_length=64)
+    thread_id: str = Field(default="", max_length=64)
+    model: str = Field(default="", max_length=256)
+    message: str = Field(default="", max_length=32000)
+    image_data_url: str = Field(default="", max_length=4_500_000)
+    household_context: str = Field(default="", max_length=2000)
+    history: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class NativeAdminSettingsRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    default_model: str = Field(default="", max_length=256)
 
 
 _OPEN_WEBUI_JSON_TASK_RE = re.compile(
@@ -823,6 +860,12 @@ def _match_golden_cards(
             continue
         title_raw, title_stems = _token_forms(card.title)
         use_raw, use_stems = _token_forms(f"{card.summary} {card.use_when}")
+        table_text = " ".join(
+            [
+                " ".join(card.table_headers),
+                *(" ".join(row) for row in card.table_rows),
+            ]
+        )
         body_text = " ".join(
             [
                 card.title,
@@ -831,6 +874,7 @@ def _match_golden_cards(
                 card.first_action,
                 " ".join(card.never_do),
                 " ".join(card.steps),
+                table_text,
             ]
         )
         all_raw, all_stems = _token_forms(body_text)
@@ -884,8 +928,187 @@ def _match_golden_cards(
             scored.append(
                 ((species_rank, int(title_hit), core_hits, int(use_hit), extra_hits), card)
             )
+    if len(core) >= 2 and any(item[0][2] >= 2 for item in scored):
+        scored = [item for item in scored if item[0][1] or item[0][2] >= 2]
     scored.sort(key=lambda item: item[0], reverse=True)
     return [c for _, c in scored[:3]]
+
+
+@dataclass(frozen=True)
+class GuideSectionHit:
+    guide_id: str
+    badge: str
+    title: str
+    summary: str
+    href: str
+
+
+def _match_plan_and_gear_guides(
+    query: str,
+    *,
+    plans_path: Path,
+    gear_path: Path,
+    limit: int = 4,
+) -> list[GuideSectionHit]:
+    """Match household Stay/Leave plan items and Gear buying specs against a search query."""
+    raw_core, expanded = expand_query_tokens(query)
+    core = [t for t in raw_core if len(t) >= 3]
+    if not core:
+        return []
+    core_stems = {_stem_lite(t) for t in core}
+    extra_stems = {
+        _stem_lite(t)
+        for t in expanded
+        if len(t) >= 3 and _stem_lite(t) not in core_stems
+    }
+
+    candidates: list[GuideSectionHit] = []
+    if plans_path.is_file():
+        with contextlib.suppress(Exception):
+            pdata = load_plans(plans_path)
+            stay = pdata.get("stay", {})
+            for part in stay.get("parts", []):
+                for item in part.get("items", []):
+                    iid = str(item.get("id", "")).strip()
+                    ititle = str(item.get("title", "")).strip()
+                    target_txt = str(item.get("target", "")).strip()
+                    why_txt = str(item.get("why", "")).strip()
+                    summary = " ".join(s for s in (target_txt, why_txt) if s)
+                    if iid and ititle:
+                        candidates.append(
+                            GuideSectionHit(
+                                guide_id=f"stay:{iid}",
+                                badge="Stay Plan",
+                                title=ititle,
+                                summary=summary,
+                                href=f"/emergency/stay#t-{iid}",
+                            )
+                        )
+            for sec in stay.get("household", []):
+                for item in sec.get("items", []):
+                    iid = str(item.get("id", "")).strip()
+                    ititle = str(item.get("title", "")).strip()
+                    summary = str(item.get("why", "")).strip()
+                    if iid and ititle:
+                        candidates.append(
+                            GuideSectionHit(
+                                guide_id=f"stay:{iid}",
+                                badge="Stay Plan",
+                                title=ititle,
+                                summary=summary,
+                                href=f"/emergency/stay#t-{iid}",
+                            )
+                        )
+            never = stay.get("never", {})
+            if never.get("title"):
+                candidates.append(
+                    GuideSectionHit(
+                        guide_id="stay:never-co",
+                        badge="Stay Plan",
+                        title=str(never["title"]).strip(),
+                        summary=str(never.get("why", "")).strip(),
+                        href="/emergency/stay",
+                    )
+                )
+            leave = pdata.get("leave", {})
+            for trig in leave.get("when", {}).get("triggers", []):
+                tid = str(trig.get("id", "")).strip()
+                ttitle = str(trig.get("title", "")).strip()
+                if tid and ttitle:
+                    candidates.append(
+                        GuideSectionHit(
+                            guide_id=f"leave:trigger-{tid}",
+                            badge="Leave Plan",
+                            title=ttitle,
+                            summary=str(trig.get("why", "")).strip(),
+                            href="/emergency/leave#when",
+                        )
+                    )
+            where_blk = leave.get("where", {})
+            if where_blk.get("heading"):
+                candidates.append(
+                    GuideSectionHit(
+                        guide_id="leave:where",
+                        badge="Leave Plan",
+                        title=str(where_blk["heading"]).strip(),
+                        summary=" ".join(
+                            s
+                            for s in (
+                                str(where_blk.get("intro", "")).strip(),
+                                str(where_blk.get("evidence", "")).strip(),
+                            )
+                            if s
+                        ),
+                        href="/emergency/leave#where",
+                    )
+                )
+            for item in leave.get("how", {}).get("items", []):
+                iid = str(item.get("id", "")).strip()
+                ititle = str(item.get("title", "")).strip()
+                if iid and ititle:
+                    candidates.append(
+                        GuideSectionHit(
+                            guide_id=f"leave:{iid}",
+                            badge="Leave Plan",
+                            title=ititle,
+                            summary=str(item.get("why", "")).strip(),
+                            href=f"/emergency/leave#t-{iid}",
+                        )
+                    )
+            for sec in leave.get("household", []):
+                for item in sec.get("items", []):
+                    iid = str(item.get("id", "")).strip()
+                    ititle = str(item.get("title", "")).strip()
+                    if iid and ititle:
+                        candidates.append(
+                            GuideSectionHit(
+                                guide_id=f"leave:{iid}",
+                                badge="Leave Plan",
+                                title=ititle,
+                                summary=str(item.get("why", "")).strip(),
+                                href=f"/emergency/leave#t-{iid}",
+                            )
+                        )
+
+    if gear_path.is_file():
+        with contextlib.suppress(Exception):
+            for g in load_gear_items(gear_path):
+                comp_names = ", ".join(c.name for c in g.components[:3])
+                spec_preview = " ".join(g.specs[:2])
+                summary = " ".join(s for s in (g.summary, comp_names, spec_preview) if s)
+                candidates.append(
+                    GuideSectionHit(
+                        guide_id=f"gear:{g.id}",
+                        badge="Gear Guide",
+                        title=g.title,
+                        summary=summary,
+                        href=f"/emergency/gear#item-{g.id}",
+                    )
+                )
+
+    def _matches(tok: str, raw_set: set[str], stem_set: set[str]) -> bool:
+        if tok in raw_set:
+            return True
+        return len(tok) >= 4 and _stem_lite(tok) in stem_set
+
+    scored_guides: list[tuple[tuple[int, int, int], GuideSectionHit]] = []
+    for cand in candidates:
+        t_raw, t_stems = _token_forms(cand.title)
+        b_raw, b_stems = _token_forms(f"{cand.title} {cand.summary}")
+        title_hits = sum(
+            1 for tok in core if tok not in _GENERIC_TITLE_WORDS and _matches(tok, t_raw, t_stems)
+        )
+        core_hits = len({_stem_lite(tok) for tok in core if _matches(tok, b_raw, b_stems)})
+        extra_hits = len({st for st in extra_stems if st in b_stems or st in b_raw})
+        if len(core) == 1:
+            ok = title_hits >= 1 or (core_hits >= 1 and extra_hits >= 1)
+        else:
+            ok = core_hits >= 2 or (title_hits >= 1 and (core_hits >= 2 or extra_hits >= 1))
+        if ok:
+            scored_guides.append(((title_hits, core_hits, extra_hits), cand))
+
+    scored_guides.sort(key=lambda item: item[0], reverse=True)
+    return [g for _, g in scored_guides[:limit]]
 
 
 def _to_root_relative_emergency_url(raw_url: str) -> str:
@@ -1108,7 +1331,7 @@ def _html_response_with_csp(
 ) -> HTMLResponse:
     script_hashes = [
         f"'sha256-{base64.b64encode(hashlib.sha256(m.group(1).encode('utf-8')).digest()).decode('ascii')}'"
-        for m in re.finditer(r"<script[^>]*>(.*?)</script>", html_doc, re.DOTALL)
+        for m in re.finditer(r"<script(?![^>]*\bsrc=)[^>]*>(.*?)</script>", html_doc, re.DOTALL)
     ]
     script_src = " ".join(script_hashes) if script_hashes else "'none'"
     connect_part = "connect-src 'self'; " if allow_same_origin_connect else ""
@@ -1116,6 +1339,26 @@ def _html_response_with_csp(
         f"default-src 'none'; style-src 'unsafe-inline'; script-src {script_src}; "
         f"{connect_part}"
         "img-src 'self' data: blob:; base-uri 'none'; form-action 'self'; frame-ancestors 'self'"
+    )
+    return HTMLResponse(content=html_doc, headers={"Content-Security-Policy": csp})
+
+
+def _maps_html_response_with_csp(html_doc: str) -> HTMLResponse:
+    script_hashes = [
+        f"'sha256-{base64.b64encode(hashlib.sha256(m.group(1).encode('utf-8')).digest()).decode('ascii')}'"
+        for m in re.finditer(r"<script(?![^>]*\bsrc=)[^>]*>(.*?)</script>", html_doc, re.DOTALL)
+    ]
+    hash_part = (" " + " ".join(script_hashes)) if script_hashes else ""
+    csp = (
+        "default-src 'none'; "
+        "style-src 'self' 'unsafe-inline'; "
+        f"script-src 'self'{hash_part}; "
+        "worker-src 'self' blob:; "
+        "child-src 'self' blob:; "
+        "connect-src 'self' blob: data:; "
+        "img-src 'self' data: blob:; "
+        "font-src 'self' data:; "
+        "base-uri 'none'; form-action 'self'; frame-ancestors 'self'"
     )
     return HTMLResponse(content=html_doc, headers={"Content-Security-Policy": csp})
 
@@ -1153,6 +1396,7 @@ def _render_emergency_portal_html(
     cards_outside_filter: list[GoldenMinuteCard] | None = None,
     kiwix_installed: bool = True,
     doc_return_page: int | None = None,
+    guide_hits: list[GuideSectionHit] | None = None,
 ) -> str:
     """Render the library home / search results page.
 
@@ -1169,13 +1413,25 @@ def _render_emergency_portal_html(
     active_cards = matched_cards if has_query and matched_cards else default_cards
 
     def _render_card_article(c: GoldenMinuteCard) -> str:
+        first_txt = html.escape(c.first_action.replace(" -> ", " → "))
         first_html = (
-            f'<div class="first-act"><strong>First:</strong> {html.escape(c.first_action)}</div>'
+            f'<div class="first-act"><strong>First:</strong> {first_txt}</div>'
             if c.first_action
             else ""
         )
-        never_items = "".join(f"<li>{html.escape(n)}</li>" for n in c.never_do)
-        step_items = "".join(f"<li>{html.escape(s)}</li>" for s in c.steps)
+        diagram_html = render_card_diagram_html(c)
+        raw_table = render_card_table_html(c, table_class="card-ref-table")
+        table_html = f'<div class="card-table-wrap">{raw_table}</div>' if raw_table else ""
+        step_items = render_card_steps_items_html(c)
+        never_items = "".join(
+            f"<li>{html.escape(n.replace(' -> ', ' → '))}</li>" for n in c.never_do
+        )
+        never_html = (
+            f'  <div class="never"><strong>Do not:</strong><ul>{never_items}</ul></div>\n'
+            if c.never_do
+            else ""
+        )
+        steps_html = f'  <ol class="card-steps">{step_items}</ol>\n' if step_items else ""
         code_txt = html.escape(c.code or c.urgency.upper())
         return (
             f'<article class="emerg-card" id="{html.escape(c.id)}">\n'
@@ -1185,8 +1441,10 @@ def _render_emergency_portal_html(
             f"  </div>\n"
             f'  <p class="card-summary">{html.escape(c.summary)}</p>\n'
             f"  {first_html}\n"
-            f'  <ol class="card-steps">{step_items}</ol>\n'
-            f'  <div class="never"><strong>Do not:</strong><ul>{never_items}</ul></div>\n'
+            f"  {diagram_html}\n"
+            f"{steps_html}"
+            f"  {table_html}\n"
+            f"{never_html}"
             f"</article>"
         )
 
@@ -1466,9 +1724,39 @@ def _render_emergency_portal_html(
             if zim_hits or clean_scope == "kiwix"
             else "Manual pages that mention your words"
         )
+        guide_hits_section = ""
+        if guide_hits and not doc_filter and clean_scope in ("all", "water_food", "household"):
+            guide_cards: list[str] = []
+            for gh in guide_hits:
+                excerpt = gh.summary
+                if len(excerpt) > 260:
+                    excerpt = excerpt[:257].rsplit(" ", 1)[0] + "..."
+                hi_excerpt = _highlight_terms(html.escape(excerpt), highlight_terms)
+                guide_cards.append(
+                    f'<article class="guide-hit">\n'
+                    f'  <div class="hit-head">\n'
+                    f'    <h3><a href="{html.escape(gh.href)}">{html.escape(gh.title)}</a></h3>\n'
+                    f'    <span class="pill-tag accent">{html.escape(gh.badge)}</span>\n'
+                    f"  </div>\n"
+                    f'  <p class="zim-snippet">{hi_excerpt}</p>\n'
+                    f'  <div class="actions"><a class="btn" href="{html.escape(gh.href)}">'
+                    f"Open {html.escape(gh.badge)} &rarr;</a></div>\n"
+                    f"</article>"
+                )
+            guide_hits_section = (
+                '<section class="section-blk" id="matching-guides">\n'
+                '  <div class="section-hdr">\n'
+                f"    <h2>Household Plans &amp; Gear Guides ({len(guide_hits)})</h2>\n"
+                '    <a class="section-link" href="/emergency/plan">All plans &rarr;</a>\n'
+                "  </div>\n"
+                f"  {''.join(guide_cards)}\n"
+                "</section>"
+            )
+
         results_html = (
             f"{spelling_note_html}\n"
             f"{matched_cards_section}\n"
+            f"{guide_hits_section}\n"
             f"{outside_cards_html}\n"
             '<section class="section-blk">\n'
             '  <div class="section-hdr">\n'
@@ -1492,6 +1780,34 @@ def _render_emergency_portal_html(
         active="emergency",
         show_ai_chat=show_ai_chat,
     )
+
+    prep_ahead_html = ""
+    if not has_query and not doc_filter:
+        empty_corpus_note = (
+            '<div class="prep-empty-note">'
+            "No PDF manuals are indexed yet. Run "
+            "<code>./stormlamp fetch --preset starter &amp;&amp; ./stormlamp ingest</code> "
+            'on the host, or <a href="/emergency/upload">upload household PDFs</a>.'
+            "</div>"
+            if doc_cnt == 0
+            else ""
+        )
+        prep_ahead_html = (
+            '<section class="prep-ahead-bar" aria-label="Prepare ahead of time">\n'
+            '  <div class="prep-ahead-main">\n'
+            '    <div><strong>Preparing ahead of time?</strong> '
+            "Fill out your household Stay &amp; Leave plans, size water and food stores, "
+            "and print emergency cards before power or internet drops.</div>\n"
+            '    <div class="prep-ahead-links">\n'
+            '      <a class="btn primary" href="/emergency/plan">Make Stay &amp; Leave Plans &rarr;</a>\n'
+            '      <a class="btn" href="/emergency/prep">Supply Planner</a>\n'
+            '      <a class="btn" href="/emergency/binder">Print Cards</a>\n'
+            '      <a class="btn" href="/emergency/gear">Gear Specs</a>\n'
+            "    </div>\n"
+            "  </div>\n"
+            f"  {empty_corpus_note}\n"
+            "</section>"
+        )
 
     # Results pages drop the starter chips and the tagline on phones, so the matched card's
     # first action and its steps are on screen without scrolling.
@@ -1570,12 +1886,46 @@ def _render_emergency_portal_html(
     font-weight: 600;
     margin-right: 0.15rem;
   }}
+  .prep-ahead-bar {{
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-left: 3px solid var(--accent);
+    border-radius: var(--radius);
+    padding: 0.75rem 1rem;
+    margin-bottom: 0.9rem;
+    font-size: 0.88rem;
+  }}
+  .prep-ahead-main {{
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.65rem 1rem;
+    flex-wrap: wrap;
+  }}
+  .prep-ahead-links {{
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    flex-wrap: wrap;
+  }}
+  .prep-empty-note {{
+    margin-top: 0.55rem;
+    padding-top: 0.5rem;
+    border-top: 1px solid var(--line);
+    font-size: 0.83rem;
+    color: var(--muted);
+  }}
+  .prep-empty-note a {{ color: var(--accent); font-weight: 600; text-decoration: none; }}
+  .prep-empty-note a:hover {{ text-decoration: underline; }}
   .topic-chip {{
+    display: inline-flex;
+    align-items: center;
+    min-height: 34px;
     color: var(--muted);
     background: var(--subtle);
     border: 1px solid var(--line);
     border-radius: 999px;
-    padding: 0.16rem 0.6rem;
+    padding: 0.16rem 0.68rem;
     text-decoration: none;
     font-weight: 500;
   }}
@@ -1667,11 +2017,12 @@ def _render_emergency_portal_html(
   .jump-pill {{
     display: inline-flex;
     align-items: center;
+    min-height: 36px;
     gap: 0.32rem;
     background: var(--card);
     border: 1px solid var(--line);
     border-radius: 7px;
-    padding: 0.28rem 0.6rem;
+    padding: 0.28rem 0.65rem;
     font-size: 0.8rem;
     font-weight: 600;
     color: var(--ink);
@@ -1691,13 +2042,83 @@ def _render_emergency_portal_html(
     border-radius: 4px;
   }}
 
-  .emerg-card, .hit {{
+  .emerg-card, .hit, .guide-hit {{
     background: var(--card);
     border: 1px solid var(--line);
     border-radius: var(--radius);
     padding: 0.95rem 1.1rem;
     margin-bottom: 0.8rem;
     scroll-margin-top: 1rem;
+  }}
+  .guide-hit h3 {{
+    margin: 0;
+    font-size: 1rem;
+    font-weight: 700;
+    line-height: 1.25;
+  }}
+  .guide-hit h3 a {{
+    color: var(--ink);
+    text-decoration: none;
+  }}
+  .guide-hit h3 a:hover {{
+    color: var(--accent);
+    text-decoration: underline;
+  }}
+  .guide-hit mark {{
+    background: #fff1a8;
+    color: inherit;
+    padding: 0 0.1em;
+    border-radius: 2px;
+  }}
+  .emerg-card .card-diagram {{
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.65rem;
+    margin: 0.45rem 0 0.65rem 0;
+    padding: 0.5rem 0.65rem;
+    background: var(--subtle);
+    border: 1px solid var(--line);
+    border-radius: 7px;
+  }}
+  .emerg-card .diag-box {{
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.2rem;
+    text-align: center;
+  }}
+  .emerg-card .diag-cap, .emerg-card .diag-mid {{
+    font-size: 0.72rem;
+    font-weight: 700;
+    line-height: 1.2;
+    color: var(--ink);
+    text-align: center;
+  }}
+  .emerg-card .card-diagram svg {{
+    max-width: 120px;
+    height: auto;
+    display: block;
+  }}
+  .card-table-wrap {{
+    overflow-x: auto;
+    margin: 0.45rem 0 0.6rem 0;
+  }}
+  .card-ref-table {{
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.85rem;
+  }}
+  .card-ref-table th, .card-ref-table td {{
+    border: 1px solid var(--line-strong);
+    padding: 0.36rem 0.52rem;
+    text-align: left;
+    vertical-align: top;
+  }}
+  .card-ref-table th {{
+    background: var(--subtle);
+    font-weight: 700;
+    color: var(--ink);
   }}
   .card-head {{
     display: flex;
@@ -1919,6 +2340,7 @@ def _render_emergency_portal_html(
 <body class="{body_class}">
 <div class="wrap">
   {site_hdr}
+  {prep_ahead_html}
   <section class="search-panel" aria-label="Search offline library">
     <form class="search" action="/emergency/search" method="get">
       {doc_hidden_input}
@@ -1987,6 +2409,7 @@ def create_app(
     )
     custom_binder_dir = cfg.corpus_root / "binder"
     _, cards = load_binder_modules_and_cards(cfg.binder_dir, custom_binder_dir=custom_binder_dir)
+    chat_store = HouseholdChatStore(cfg.chats_db_path)
     web_searcher = MultiProviderWebSearcher()
     owns_llm = llm_client is None
     upstream_llm = llm_client or ClinicalLLMClient(cfg)
@@ -2082,16 +2505,34 @@ def create_app(
             tier1_hits = raw_tier1
         matched_cards = _match_golden_cards(cards, req.query)
         zim_hits = zim_mgr.search_all(req.query, limit=4) if req.include_zim else []
+        guide_hits = (
+            _match_plan_and_gear_guides(
+                req.query, plans_path=cfg.plans_path, gear_path=cfg.gear_path, limit=3
+            )
+            if not req.category
+            else []
+        )
 
         wrapped_blocks: list[str] = []
         for card in matched_cards:
-            card_body = (
-                f"SUMMARY: {card.summary}\n"
-                "NEVER DO:\n"
-                + "\n".join(f"- {item}" for item in card.never_do)
-                + "\nSTEPS:\n"
-                + "\n".join(f"{i + 1}. {step}" for i, step in enumerate(card.steps))
-            )
+            table_lines: list[str] = []
+            if card.table_headers and card.table_rows:
+                table_lines.append("REFERENCE TABLE:")
+                table_lines.append(" | ".join(card.table_headers))
+                for row in card.table_rows:
+                    table_lines.append(" | ".join(row))
+            card_parts = [f"SUMMARY: {card.summary}"]
+            if card.first_action:
+                card_parts.append(f"FIRST ACTION: {card.first_action}")
+            if card.never_do:
+                card_parts.append("NEVER DO:\n" + "\n".join(f"- {item}" for item in card.never_do))
+            if card.steps:
+                card_parts.append(
+                    "STEPS:\n" + "\n".join(f"{i + 1}. {step}" for i, step in enumerate(card.steps))
+                )
+            if table_lines:
+                card_parts.append("\n".join(table_lines))
+            card_body = "\n".join(card_parts)
             wrapped_blocks.append(
                 wrap_retrieved_evidence(
                     tier=0,
@@ -2099,6 +2540,17 @@ def create_app(
                     title=card.title,
                     citation=f"[tier0:{card.id}]",
                     content=card_body,
+                )
+            )
+        for gh in guide_hits:
+            wrapped_blocks.append(
+                wrap_retrieved_evidence(
+                    tier=0,
+                    trust_level="curated_clinical",
+                    title=f"{gh.badge}: {gh.title}",
+                    citation=f"[guide:{gh.guide_id}]",
+                    content=gh.summary,
+                    pdf_url=gh.href,
                 )
             )
         for h in tier1_hits:
@@ -2135,6 +2587,7 @@ def create_app(
         return {
             "query": req.query,
             "golden_minute_cards": [asdict(c) for c in matched_cards],
+            "plan_and_gear_guides": [asdict(g) for g in guide_hits],
             "tier1_hits": [asdict(h) for h in tier1_hits],
             "tier2_zim_hits": [asdict(z) for z in zim_hits],
             "private_hits_redacted": redacted_count,
@@ -2705,6 +3158,19 @@ def create_app(
                                 ),
                             )
                         )
+                for gh in out.get("plan_and_gear_guides", []):
+                    gcid = f"[guide:{gh['guide_id']}]"
+                    if gcid not in citations:
+                        citations.append(gcid)
+                    if source_refs is not None:
+                        source_refs.append(
+                            SourcePageRef(
+                                kind="plan_guide",
+                                title=f"{gh['badge']}: {gh['title']}",
+                                citation=gcid,
+                                reader_url=f"{base_prefix}{gh['href']}",
+                            )
+                        )
                 summary = (
                     f"[Tool: search_library({s_req.query!r}) -> "
                     f"{len(out['tier1_hits'])} manual hits, "
@@ -3195,19 +3661,15 @@ def create_app(
             if current_resp is not None:
                 current_resp.close()
 
-    @app.get("/v1/models", include_in_schema=False)
-    def openai_list_models() -> Response:
+    def _collect_models_payload() -> dict[str, Any]:
         created_now = int(time.time())
         if cfg.llm_mode == "none":
-            return JSONResponse(
-                status_code=200,
-                content={
-                    "object": "list",
-                    "data": [_offline_search_model_entry(created_now)],
-                    "stormlamp_mode": "none",
-                    "stormlamp_upstream_available": False,
-                },
-            )
+            return {
+                "object": "list",
+                "data": [_offline_search_model_entry(created_now)],
+                "stormlamp_mode": "none",
+                "stormlamp_upstream_available": False,
+            }
 
         active_client = upstream_llm
         failover_used = False
@@ -3225,32 +3687,26 @@ def create_app(
                         if cfg.offline_search_fallback
                         else []
                     )
-                    return JSONResponse(
-                        status_code=200,
-                        content={
-                            "object": "list",
-                            "data": fallback_data,
-                            "stormlamp_mode": cfg.llm_mode,
-                            "stormlamp_upstream_available": False,
-                            "stormlamp_detail": f"primary={exc}; fallback={fb_exc}",
-                        },
-                    )
+                    return {
+                        "object": "list",
+                        "data": fallback_data,
+                        "stormlamp_mode": cfg.llm_mode,
+                        "stormlamp_upstream_available": False,
+                        "stormlamp_detail": f"primary={exc}; fallback={fb_exc}",
+                    }
             else:
                 fallback_data = (
                     [_offline_search_model_entry(created_now)]
                     if cfg.offline_search_fallback
                     else []
                 )
-                return JSONResponse(
-                    status_code=200,
-                    content={
-                        "object": "list",
-                        "data": fallback_data,
-                        "stormlamp_mode": cfg.llm_mode,
-                        "stormlamp_upstream_available": False,
-                        "stormlamp_detail": str(exc),
-                    },
-                )
+                return {
+                    "object": "list",
+                    "data": fallback_data,
+                    "stormlamp_mode": cfg.llm_mode,
+                    "stormlamp_upstream_available": False,
+                    "stormlamp_detail": str(exc),
+                }
 
         annotated: list[dict[str, Any]] = []
         alias_to_id: dict[str, str] = {}
@@ -3311,7 +3767,11 @@ def create_app(
         }
         if failover_used:
             body_out["stormlamp_failover_active"] = True
-        return JSONResponse(status_code=200, content=body_out)
+        return body_out
+
+    @app.get("/v1/models", include_in_schema=False)
+    def openai_list_models() -> Response:
+        return JSONResponse(status_code=200, content=_collect_models_payload())
 
     @app.post("/v1/chat/completions", include_in_schema=False)
     def openai_chat_completions(req: ChatCompletionsRequest) -> Response:
@@ -4193,38 +4653,462 @@ def create_app(
             media_type="application/json",
         )
 
-    def _is_library_only_port(request: Request) -> bool:
-        """True on the plain :8081 library port, where `/` is the library, not the chat."""
-        if request.headers.get("x-stormlamp-fallback", "").strip() == "1":
-            return True
-        host_hdr = (request.headers.get("host") or "").strip().lower()
-        return host_hdr.endswith(":8081")
-
     def _has_ai_chat_route(request: Request) -> bool:
-        """Whether pages show the AI Chat link: whenever an AI mode is set up.
-
-        The link is `/emergency/chat` on every port; that route sends the person on to
-        where the chat is served.
-        """
+        """Whether pages show the AI Chat link: whenever an AI mode is set up."""
+        _ = request
         return cfg.llm_mode != "none"
 
-    @app.get("/emergency/chat", include_in_schema=False)
-    def open_ai_chat(request: Request) -> Response:
+    def _check_chat_csrf(request: Request, *, mutating: bool = True) -> JSONResponse | None:
+        if request.headers.get("sec-fetch-site", "").strip().lower() == "cross-site":
+            return JSONResponse(
+                status_code=403,
+                content={"detail": "Cross-site chat request blocked"},
+            )
+        if mutating and request.headers.get("x-stormlamp-chat", "").strip() != "1":
+            return JSONResponse(
+                status_code=403,
+                content={"detail": "Missing X-Stormlamp-Chat header"},
+            )
+        return None
+
+    def _check_admin_auth(request: Request, *, mutating: bool = False) -> JSONResponse | None:
+        csrf_err = _check_chat_csrf(request, mutating=mutating)
+        if csrf_err is not None:
+            return csrf_err
+        if cfg.admin_passcode:
+            auth_hdr = request.headers.get("authorization") or ""
+            scheme, _, bearer_tok = auth_hdr.partition(" ")
+            candidate = (
+                bearer_tok.strip()
+                if scheme.lower() == "bearer" and bearer_tok.strip()
+                else (request.headers.get("x-stormlamp-admin-key") or "").strip()
+            )
+            if not candidate or not hmac.compare_digest(candidate, cfg.admin_passcode):
+                return JSONResponse(
+                    status_code=401,
+                    headers={"WWW-Authenticate": "Bearer"},
+                    content={"detail": "Admin passcode required"},
+                )
+        return None
+
+    @app.get("/emergency/chat", response_class=HTMLResponse, include_in_schema=False)
+    def emergency_native_chat_page(request: Request) -> HTMLResponse:
         if cfg.llm_mode == "none":
             raise HTTPException(status_code=404, detail="AI chat is not set up on this Stormlamp")
-        if not _is_library_only_port(request):
-            return RedirectResponse(url="/", status_code=307)
-        # The library port cannot serve the chat (both need the root of an address), so
-        # send the person to the chat port on the same host they already reached.
-        host_only = _hostname_from_host_header(request.headers.get("host") or "")
-        if not host_only:
-            return PlainTextResponse(
-                f"AI chat is on port {cfg.chat_http_port} of this Stormlamp's address.",
-                status_code=400,
-            )
-        return RedirectResponse(
-            url=f"http://{host_only}:{cfg.chat_http_port}/", status_code=307
+        _ = request
+        return _html_response_with_csp(
+            render_chat_page(show_ai_chat=True),
+            allow_same_origin_connect=True,
         )
+
+    @app.get("/emergency/admin", response_class=HTMLResponse, include_in_schema=False)
+    def emergency_admin_page(request: Request) -> HTMLResponse:
+        return _html_response_with_csp(
+            render_admin_page(
+                show_ai_chat=_has_ai_chat_route(request),
+                requires_passcode=bool(cfg.admin_passcode),
+            ),
+            allow_same_origin_connect=True,
+        )
+
+    @app.get("/emergency/chat/api/bootstrap", include_in_schema=False)
+    def emergency_chat_bootstrap(
+        request: Request,
+        profile_id: str = Query(default="shared", max_length=64),
+    ) -> JSONResponse:
+        if cfg.llm_mode == "none":
+            raise HTTPException(status_code=404, detail="AI chat is not set up on this Stormlamp")
+        csrf_err = _check_chat_csrf(request, mutating=False)
+        if csrf_err is not None:
+            return csrf_err
+        profiles = chat_store.list_profiles()
+        valid_ids = {str(p["id"]) for p in profiles}
+        active_prof = profile_id.strip() if profile_id.strip() in valid_ids else "shared"
+        threads = chat_store.list_threads(active_prof)
+        models_body = _collect_models_payload()
+        upstream_ok = bool(models_body.get("stormlamp_upstream_available"))
+        return JSONResponse(
+            status_code=200,
+            content={
+                "profiles": profiles,
+                "active_profile_id": active_prof,
+                "threads": threads,
+                "models": models_body.get("data", []),
+                "default_model": chat_store.get_setting("default_model", ""),
+                "llm_mode": cfg.llm_mode,
+                "mode_info": {
+                    "mode": cfg.llm_mode,
+                    "upstream_available": upstream_ok,
+                    "failover_active": bool(models_body.get("stormlamp_failover_active")),
+                    "offline_degraded": not upstream_ok,
+                },
+                "writable": chat_store.is_writable(),
+            },
+        )
+
+    @app.post("/emergency/chat/api/profiles", include_in_schema=False)
+    def emergency_chat_create_profile(
+        req: NativeChatProfileCreateRequest, request: Request
+    ) -> JSONResponse:
+        csrf_err = _check_chat_csrf(request, mutating=True)
+        if csrf_err is not None:
+            return csrf_err
+        try:
+            created = chat_store.create_profile(req.name)
+        except ChatStoreReadOnlyError as exc:
+            return JSONResponse(status_code=403, content={"detail": str(exc)})
+        except ValueError as exc:
+            return JSONResponse(status_code=400, content={"detail": str(exc)})
+        return JSONResponse(status_code=201, content=created)
+
+    @app.get("/emergency/chat/api/threads", include_in_schema=False)
+    def emergency_chat_list_threads(
+        request: Request,
+        profile_id: str = Query(default="shared", max_length=64),
+    ) -> JSONResponse:
+        csrf_err = _check_chat_csrf(request, mutating=False)
+        if csrf_err is not None:
+            return csrf_err
+        return JSONResponse(
+            status_code=200,
+            content={"threads": chat_store.list_threads(profile_id)},
+        )
+
+    @app.get("/emergency/chat/api/threads/{thread_id}", include_in_schema=False)
+    def emergency_chat_get_thread(thread_id: str, request: Request) -> JSONResponse:
+        csrf_err = _check_chat_csrf(request, mutating=False)
+        if csrf_err is not None:
+            return csrf_err
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", thread_id):
+            return JSONResponse(status_code=400, content={"detail": "Invalid thread ID"})
+        found = chat_store.get_thread(thread_id)
+        if found is None:
+            return JSONResponse(status_code=404, content={"detail": "Conversation not found"})
+        return JSONResponse(status_code=200, content=found)
+
+    @app.patch("/emergency/chat/api/threads/{thread_id}", include_in_schema=False)
+    def emergency_chat_patch_thread(
+        thread_id: str,
+        req: NativeChatThreadPatchRequest,
+        request: Request,
+    ) -> JSONResponse:
+        csrf_err = _check_chat_csrf(request, mutating=True)
+        if csrf_err is not None:
+            return csrf_err
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", thread_id):
+            return JSONResponse(status_code=400, content={"detail": "Invalid thread ID"})
+        try:
+            updated = chat_store.update_thread(
+                thread_id, title=req.title, profile_id=req.profile_id
+            )
+        except ChatStoreReadOnlyError as exc:
+            return JSONResponse(status_code=403, content={"detail": str(exc)})
+        except ValueError as exc:
+            return JSONResponse(status_code=400, content={"detail": str(exc)})
+        except KeyError as exc:
+            return JSONResponse(status_code=404, content={"detail": str(exc.args[0])})
+        return JSONResponse(status_code=200, content=updated)
+
+    @app.delete("/emergency/chat/api/threads/{thread_id}", include_in_schema=False)
+    def emergency_chat_delete_thread(thread_id: str, request: Request) -> JSONResponse:
+        csrf_err = _check_chat_csrf(request, mutating=True)
+        if csrf_err is not None:
+            return csrf_err
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", thread_id):
+            return JSONResponse(status_code=400, content={"detail": "Invalid thread ID"})
+        try:
+            removed = chat_store.delete_thread(thread_id)
+        except ChatStoreReadOnlyError as exc:
+            return JSONResponse(status_code=403, content={"detail": str(exc)})
+        if not removed:
+            return JSONResponse(status_code=404, content={"detail": "Conversation not found"})
+        return JSONResponse(status_code=200, content={"deleted": True, "id": thread_id})
+
+    @app.post("/emergency/chat/api/completions", include_in_schema=False)
+    def emergency_chat_completions(req: NativeChatTurnRequest, request: Request) -> Response:
+        if cfg.llm_mode == "none":
+            raise HTTPException(status_code=404, detail="AI chat is not set up on this Stormlamp")
+        csrf_err = _check_chat_csrf(request, mutating=True)
+        if csrf_err is not None:
+            return csrf_err
+
+        msg_text = req.message.strip()
+        img_url = req.image_data_url.strip()
+        if not msg_text and not img_url:
+            return JSONResponse(
+                status_code=400,
+                content={"detail": "Message text or attached image is required"},
+            )
+        if img_url and not re.match(r"^data:image/[a-zA-Z0-9.+-]+;base64,", img_url):
+            return JSONResponse(
+                status_code=400,
+                content={"detail": "Attached image must be a base64 data:image/* URL"},
+            )
+
+        effective_model = req.model.strip() or chat_store.get_setting("default_model", "")
+        can_write = chat_store.is_writable()
+        thread_id = ""
+        openai_msgs: list[dict[str, Any]] = []
+
+        def _format_user_turn(text_val: str, img_val: str, *, include_ctx: bool) -> dict[str, Any]:
+            body_txt = text_val
+            if include_ctx and req.household_context.strip():
+                ctx_prefix = f"[Household context: {req.household_context.strip()}]"
+                body_txt = f"{ctx_prefix}\n\n{body_txt}".strip() if body_txt else ctx_prefix
+            if img_val:
+                prompt_txt = body_txt or "Inspect the attached photo and help with my question."
+                return {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": prompt_txt},
+                        {"type": "image_url", "image_url": {"url": img_val}},
+                    ],
+                }
+            return {"role": "user", "content": body_txt}
+
+        if can_write:
+            try:
+                cand_tid = req.thread_id.strip()
+                existing_th = chat_store.get_thread(cand_tid) if cand_tid else None
+                if existing_th is None:
+                    created_th = chat_store.create_thread(
+                        profile_id=req.profile_id,
+                        model=effective_model,
+                    )
+                    thread_id = str(created_th["id"])
+                    prior_msgs: list[dict[str, Any]] = []
+                else:
+                    thread_id = str(existing_th["id"])
+                    prior_msgs = list(existing_th.get("messages") or [])
+                chat_store.append_message(
+                    thread_id,
+                    role="user",
+                    content=msg_text,
+                    image_data_url=img_url,
+                    model=effective_model,
+                )
+                for pm in prior_msgs[-24:]:
+                    p_role = str(pm.get("role", ""))
+                    if p_role == "assistant":
+                        openai_msgs.append(
+                            {"role": "assistant", "content": str(pm.get("content") or "")}
+                        )
+                    elif p_role == "user":
+                        openai_msgs.append(
+                            _format_user_turn(
+                                str(pm.get("content") or ""),
+                                str(pm.get("image_data_url") or ""),
+                                include_ctx=False,
+                            )
+                        )
+                openai_msgs.append(_format_user_turn(msg_text, img_url, include_ctx=True))
+            except ChatStoreReadOnlyError:
+                can_write = False
+                thread_id = ""
+                openai_msgs = []
+
+        if not openai_msgs:
+            for hm in req.history[-20:]:
+                if not isinstance(hm, dict):
+                    continue
+                h_role = str(hm.get("role", ""))
+                if h_role in {"user", "assistant"}:
+                    openai_msgs.append({"role": h_role, "content": str(hm.get("content") or "")})
+            openai_msgs.append(_format_user_turn(msg_text, img_url, include_ctx=True))
+
+        inner_resp = openai_chat_completions(
+            ChatCompletionsRequest(
+                model=effective_model or None,
+                messages=openai_msgs,
+                stream=True,
+            )
+        )
+        if not isinstance(inner_resp, StreamingResponse):
+            return inner_resp
+
+        async def _tee_and_persist_sse() -> AsyncIterator[bytes]:
+            acc_content: list[str] = []
+            acc_reasoning: list[str] = []
+            served_model = effective_model
+            line_buf = ""
+            try:
+                async for raw_chunk in inner_resp.body_iterator:
+                    chunk_bytes = (
+                        raw_chunk.encode("utf-8")
+                        if isinstance(raw_chunk, str)
+                        else bytes(raw_chunk)
+                    )
+                    line_buf += chunk_bytes.decode("utf-8", errors="replace")
+                    while "\n" in line_buf:
+                        raw_ln, line_buf = line_buf.split("\n", 1)
+                        ln = raw_ln.strip()
+                        if not ln.startswith("data:"):
+                            continue
+                        payload_str = ln[5:].strip()
+                        if not payload_str or payload_str == "[DONE]":
+                            continue
+                        try:
+                            evt = json.loads(payload_str)
+                        except json.JSONDecodeError:
+                            continue
+                        if isinstance(evt, dict):
+                            if isinstance(evt.get("model"), str) and evt["model"]:
+                                served_model = evt["model"]
+                            choices = evt.get("choices")
+                            if (
+                                isinstance(choices, list)
+                                and choices
+                                and isinstance(choices[0], dict)
+                            ):
+                                delta = choices[0].get("delta")
+                                if isinstance(delta, dict):
+                                    rc = delta.get("reasoning_content")
+                                    if isinstance(rc, str) and rc:
+                                        acc_reasoning.append(rc)
+                                    cc = delta.get("content")
+                                    if isinstance(cc, str) and cc:
+                                        acc_content.append(cc)
+                    yield chunk_bytes
+            finally:
+                if can_write and thread_id and (acc_content or acc_reasoning):
+                    with contextlib.suppress(ChatStoreReadOnlyError):
+                        chat_store.append_message(
+                            thread_id,
+                            role="assistant",
+                            content="".join(acc_content),
+                            reasoning="".join(acc_reasoning),
+                            model=served_model,
+                        )
+
+        stream_headers = {
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+        }
+        if thread_id:
+            stream_headers["X-Stormlamp-Thread-Id"] = thread_id
+        return StreamingResponse(
+            _tee_and_persist_sse(),
+            media_type="text/event-stream",
+            headers=stream_headers,
+        )
+
+    def _compute_corpus_bytes() -> int:
+        if not cfg.corpus_root.exists():
+            return 0
+        total = 0
+        try:
+            for item in cfg.corpus_root.rglob("*"):
+                try:
+                    if item.is_file():
+                        total += item.stat().st_size
+                except OSError:
+                    continue
+        except OSError:
+            pass
+        return total
+
+    @app.get("/emergency/admin/api/status", include_in_schema=False)
+    def emergency_admin_status(request: Request) -> JSONResponse:
+        auth_err = _check_admin_auth(request, mutating=False)
+        if auth_err is not None:
+            return auth_err
+
+        upstream_reachable = False
+        upstream_model_count = 0
+        if cfg.llm_mode != "none":
+            try:
+                up_models, _ = upstream_llm.list_upstream_models()
+                upstream_reachable = True
+                upstream_model_count = len(up_models)
+            except httpx.HTTPError:
+                upstream_reachable = False
+
+        fallback_configured = fallback_llm is not None
+        fallback_reachable = False
+        if fallback_llm is not None:
+            try:
+                fallback_llm.list_upstream_models()
+                fallback_reachable = True
+            except httpx.HTTPError:
+                fallback_reachable = False
+
+        pmtiles_archives: list[str] = []
+        if cfg.maps_dir.is_dir():
+            pmtiles_archives = sorted(p.name for p in cfg.maps_dir.glob("*.pmtiles") if p.is_file())
+
+        stats = searcher.stats()
+        models_body = _collect_models_payload()
+        return JSONResponse(
+            status_code=200,
+            content={
+                "llm_mode": cfg.llm_mode,
+                "upstream_reachable": upstream_reachable,
+                "upstream_model_count": upstream_model_count,
+                "fallback_configured": fallback_configured,
+                "fallback_reachable": fallback_reachable,
+                "offline_search_fallback": cfg.offline_search_fallback,
+                "passcode_configured": bool(cfg.admin_passcode),
+                "chat_store": chat_store.status(),
+                "models": models_body.get("data", []),
+                "default_model": chat_store.get_setting("default_model", ""),
+                "profiles": chat_store.list_profiles(),
+                "documents": stats.get("documents", 0),
+                "pages": stats.get("pages", 0),
+                "zim_archives": list(zim_mgr.archive_ids),
+                "pmtiles_archives": pmtiles_archives,
+                "corpus_bytes": _compute_corpus_bytes(),
+                "custom_manuals": _list_custom_manuals_payload(),
+                "custom_writable": _is_custom_upload_writable() and _is_index_writable(),
+            },
+        )
+
+    @app.post("/emergency/admin/api/settings", include_in_schema=False)
+    def emergency_admin_save_settings(
+        req: NativeAdminSettingsRequest, request: Request
+    ) -> JSONResponse:
+        auth_err = _check_admin_auth(request, mutating=True)
+        if auth_err is not None:
+            return auth_err
+        try:
+            chat_store.set_setting("default_model", req.default_model.strip())
+        except ChatStoreReadOnlyError as exc:
+            return JSONResponse(status_code=403, content={"detail": str(exc)})
+        return JSONResponse(
+            status_code=200,
+            content={"default_model": chat_store.get_setting("default_model", "")},
+        )
+
+    @app.delete("/emergency/admin/api/profiles/{profile_id}", include_in_schema=False)
+    def emergency_admin_delete_profile(profile_id: str, request: Request) -> JSONResponse:
+        auth_err = _check_admin_auth(request, mutating=True)
+        if auth_err is not None:
+            return auth_err
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", profile_id):
+            return JSONResponse(status_code=400, content={"detail": "Invalid profile ID"})
+        try:
+            chat_store.delete_profile(profile_id)
+        except ChatStoreReadOnlyError as exc:
+            return JSONResponse(status_code=403, content={"detail": str(exc)})
+        except ValueError as exc:
+            return JSONResponse(status_code=400, content={"detail": str(exc)})
+        except KeyError as exc:
+            return JSONResponse(status_code=404, content={"detail": str(exc.args[0])})
+        return JSONResponse(status_code=200, content={"deleted": True, "id": profile_id})
+
+    @app.delete("/emergency/admin/api/threads", include_in_schema=False)
+    def emergency_admin_clear_threads(
+        request: Request,
+        profile_id: str = Query(default="", max_length=64),
+    ) -> JSONResponse:
+        auth_err = _check_admin_auth(request, mutating=True)
+        if auth_err is not None:
+            return auth_err
+        clean_prof = profile_id.strip() or None
+        try:
+            deleted_cnt = chat_store.clear_threads(profile_id=clean_prof)
+        except ChatStoreReadOnlyError as exc:
+            return JSONResponse(status_code=403, content={"detail": str(exc)})
+        return JSONResponse(status_code=200, content={"deleted": deleted_cnt})
 
     @app.get("/", include_in_schema=False)
     def root_redirect() -> RedirectResponse:
@@ -4250,7 +5134,7 @@ def create_app(
             stats=searcher.stats(),
             show_ai_chat=_has_ai_chat_route(request),
         )
-        return HTMLResponse(content=html_doc)
+        return _html_response_with_csp(html_doc)
 
     @app.get("/emergency/search", response_class=HTMLResponse, include_in_schema=False)
     def emergency_search(
@@ -4349,6 +5233,15 @@ def create_app(
             ]
             tier1 = [h for h in tier1 if h.chunk_id in typed_ids]
 
+        guide_hits: list[GuideSectionHit] = []
+        if cleaned and not clean_doc and clean_scope in ("all", "water_food", "household"):
+            guide_hits = _match_plan_and_gear_guides(
+                effective or cleaned,
+                plans_path=cfg.plans_path,
+                gear_path=cfg.gear_path,
+                limit=4,
+            )
+
         html_doc = _render_emergency_portal_html(
             query=cleaned,
             cards=cards,
@@ -4366,8 +5259,9 @@ def create_app(
             cards_outside_filter=outside_cards,
             kiwix_installed=bool(zim_mgr.archive_ids),
             doc_return_page=p if clean_doc else None,
+            guide_hits=guide_hits,
         )
-        return HTMLResponse(content=html_doc)
+        return _html_response_with_csp(html_doc)
 
     @app.get("/emergency/manuals", response_class=HTMLResponse, include_in_schema=False)
     def emergency_manuals_catalog(request: Request) -> HTMLResponse:
@@ -4997,7 +5891,7 @@ def create_app(
             standalone=False,
             show_ai_chat=_has_ai_chat_route(request),
         )
-        return HTMLResponse(content=html_doc)
+        return _html_response_with_csp(html_doc)
 
     @app.get("/emergency/calc", response_class=HTMLResponse, include_in_schema=False)
     def emergency_calculators_portal(request: Request) -> HTMLResponse:
@@ -5090,6 +5984,8 @@ def create_app(
             indexed_doc_ids=set(indexed_doc_pages),
             indexed_doc_pages=indexed_doc_pages,
             show_ai_chat=_has_ai_chat_route(request),
+            plans_path=cfg.plans_path,
+            gear_path=cfg.gear_path,
         )
         return _html_response_with_csp(html_doc)
 
@@ -5240,6 +6136,13 @@ def create_app(
             f'<a class="btn pager-pdf" href="{html.escape(pdf_href)}" target="_blank" '
             f'rel="noopener">Open PDF (p. {page_num})</a>'
             if is_pdf_doc
+            else ""
+        )
+        ask_prompt = urllib.parse.quote(f"Explain {rec.title}, page {page_num}, in plain steps.")
+        ask_ai_btn = (
+            f'<a class="btn" href="/emergency/chat?q={html.escape(ask_prompt, quote=True)}">'
+            "Ask AI</a>"
+            if _has_ai_chat_route(request)
             else ""
         )
         check_original_html = (
@@ -5478,6 +6381,7 @@ def create_app(
         {prev_btn}
         {next_btn}
         {pdf_btn}
+        {ask_ai_btn}
       </div>
     </div>
     {jump_note}
@@ -6613,10 +7517,10 @@ def create_app(
     def maps_root_redirect() -> RedirectResponse:
         return RedirectResponse(url="/emergency/maps", status_code=307)
 
-    @app.get("/emergency/maps", include_in_schema=False)
-    def emergency_maps_viewer() -> FileResponse:
+    @app.get("/emergency/maps", response_class=HTMLResponse, include_in_schema=False)
+    def emergency_maps_viewer() -> HTMLResponse:
         viewer_html = _safe_static_file(bundled_maps_dir, "viewer.html", {".html"})
-        return FileResponse(viewer_html, media_type="text/html; charset=utf-8")
+        return _maps_html_response_with_csp(viewer_html.read_text(encoding="utf-8"))
 
     @app.get("/emergency/maps/catalog.json", include_in_schema=False)
     def emergency_maps_catalog(request: Request) -> dict[str, Any]:

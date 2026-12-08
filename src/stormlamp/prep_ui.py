@@ -10,6 +10,10 @@ from __future__ import annotations
 
 import html
 import json
+import re
+import tomllib
+from pathlib import Path
+from typing import Any
 
 from stormlamp.prep_specs import get_prep_buying_specs_payload
 from stormlamp.ui_theme import render_nav_links
@@ -50,7 +54,7 @@ _CSS = """
   }
 
   .wrap {
-    max-width: 880px;
+    max-width: 1040px;
     margin: 0 auto;
     padding: 1rem;
   }
@@ -98,7 +102,7 @@ _CSS = """
     padding: 0.3rem 0.65rem;
     border-radius: 5px;
     cursor: pointer;
-    min-height: 30px;
+    min-height: 36px;
   }
   .unit-switch button.active {
     background: var(--card);
@@ -129,6 +133,10 @@ _CSS = """
     color: var(--accent);
     background: var(--accent-soft);
     font-weight: 700;
+  }
+  .nav-toggle-chk,
+  .nav-toggle-lbl {
+    display: none;
   }
 
   .setup-card {
@@ -244,8 +252,8 @@ _CSS = """
     gap: 0.25rem;
   }
   .step-btn {
-    width: 30px;
-    height: 30px;
+    width: 36px;
+    height: 36px;
     border: 1px solid var(--line-strong);
     background: var(--card);
     color: var(--ink);
@@ -296,7 +304,7 @@ _CSS = """
     padding: 0.22rem 0.55rem;
     border-radius: 6px;
     cursor: pointer;
-    min-height: 30px;
+    min-height: 36px;
   }
   .mini-pill.active {
     background: var(--accent);
@@ -685,6 +693,38 @@ _CSS = """
     font-size: 0.8rem;
     color: var(--warn-ink);
   }
+  .spec-comp-card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 0.45rem 0.6rem;
+    margin-bottom: 0.35rem;
+  }
+  .spec-comp-name {
+    font-weight: 700;
+    color: var(--ink);
+    font-size: 0.82rem;
+  }
+  .spec-comp-detail {
+    color: var(--muted);
+    font-size: 0.79rem;
+    margin-top: 0.14rem;
+  }
+  .spec-comp-local {
+    color: var(--ink);
+    font-size: 0.79rem;
+    margin-top: 0.2rem;
+  }
+  .spec-gear-link {
+    margin: 0.45rem 0 0;
+    font-size: 0.81rem;
+  }
+  .spec-gear-link a {
+    color: var(--accent);
+    font-weight: 600;
+    text-decoration: none;
+  }
+  .spec-gear-link a:hover { text-decoration: underline; }
 
   .ref-links {
     margin-top: 0.65rem;
@@ -762,13 +802,47 @@ _CSS = """
     }
     h1 { font-size: 1.22rem; }
     /* Thumb-sized on phones, same as the other Stormlamp pages: these links were 26px tall. */
-    .navlinks { gap: 0.25rem 0.3rem; font-size: 0.8rem; }
+    .navlinks { position: relative; gap: 0.25rem 0.3rem; font-size: 0.8rem; }
     .navlinks a {
       display: inline-flex;
       align-items: center;
       min-height: 40px;
       padding: 0 0.55rem;
     }
+    .nav-toggle-chk {
+      display: block;
+      position: absolute;
+      opacity: 0;
+      width: 1px;
+      height: 1px;
+      pointer-events: none;
+    }
+    .nav-toggle-lbl {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 40px;
+      padding: 0 0.65rem;
+      margin-left: auto;
+      border: 1px solid var(--line-strong);
+      border-radius: 6px;
+      background: var(--subtle);
+      color: var(--ink);
+      font-weight: 600;
+      cursor: pointer;
+      user-select: none;
+    }
+    .nav-toggle-lbl .nav-lbl-close { display: none; }
+    .nav-toggle-chk:not(:checked) ~ a:not(.active):not([data-nav-pin]) {
+      display: none;
+    }
+    .nav-toggle-chk:checked ~ .nav-toggle-lbl {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+    .nav-toggle-chk:checked ~ .nav-toggle-lbl .nav-lbl-open { display: none; }
+    .nav-toggle-chk:checked ~ .nav-toggle-lbl .nav-lbl-close { display: inline; }
     .setup-label { min-width: 100%; margin-bottom: -0.25rem; }
     .people-grid {
       grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -802,7 +876,7 @@ _CSS = """
       padding-bottom: 0.4rem;
       margin-bottom: 0.6rem;
     }
-    .print-header h1 { font-size: 15pt; margin: 0 0 0.15rem; }
+    .print-header .print-title { font-size: 15pt; font-weight: 700; margin: 0 0 0.15rem; }
     .print-header p { margin: 0; font-size: 9.5pt; color: #333333; }
     .summary-strip {
       border: 1px solid #999999;
@@ -1065,6 +1139,26 @@ _SCRIPT = r"""
         ulSpec.appendChild(el("li", "", line));
       });
       panel.appendChild(ulSpec);
+    }
+    if (Array.isArray(spec.components) && spec.components.length) {
+      panel.appendChild(el("div", "spec-drawer-heading", "Components & local options"));
+      spec.components.forEach(function (comp) {
+        const card = el("div", "spec-comp-card");
+        if (comp.name) card.appendChild(el("div", "spec-comp-name", comp.name));
+        if (comp.spec) card.appendChild(el("div", "spec-comp-detail", "Spec: " + comp.spec));
+        if (comp.buy_locally_note) {
+          card.appendChild(el("div", "spec-comp-local", comp.buy_locally_note));
+        }
+        panel.appendChild(card);
+      });
+    }
+    if (spec.gear_href) {
+      const linkP = el("p", "spec-gear-link");
+      const a = document.createElement("a");
+      a.href = spec.gear_href;
+      a.textContent = "Full specs & tradeoffs in Hardware & Gear Guide \u2192";
+      linkP.appendChild(a);
+      panel.appendChild(linkP);
     }
     return {
       buttonLabel: "Buying specs",
@@ -1778,8 +1872,8 @@ _SCRIPT = r"""
         fmtNum(p.dailyKcal, 0) + " kcal/day (~" + fmtWt(p.totalFoodLb, 0) +
         " food, " + foodPlan + ").",
       "Setup: " + document.getElementById("setup-summary-tags").textContent + ".",
-      "Please suggest a practical Costco/grocery shopping list matching these totals " +
-        "(accounting for our preferences/allergies below) and flag what to prioritize first:"
+      "Please suggest a grocery shopping list matching these totals " +
+        "(accounting for our preferences and allergies below) and flag what to buy first:"
     ].join("\n");
   }
 
@@ -2006,6 +2100,15 @@ _SCRIPT = r"""
   document.getElementById("btn-prompt").addEventListener("click", function () {
     copyStr(buildChatPrompt(), "Copied. Paste it into an AI assistant.");
   });
+  const openChatBtn = document.getElementById("btn-open-chat");
+  if (openChatBtn && openChatBtn.dataset.chatUrl) {
+    openChatBtn.addEventListener("click", function () {
+      try {
+        sessionStorage.setItem("stormlamp_chat_prefill", buildChatPrompt());
+      } catch (_) {}
+      window.location.assign(openChatBtn.dataset.chatUrl);
+    });
+  }
   // "Clear checks" asks once before wiping. A stray tap used to erase every tick at once,
   // with no way back. The question sits in the button itself, so there is no browser dialog,
   // and it goes back to normal by itself after a few seconds.
@@ -2061,6 +2164,63 @@ _SCRIPT = r"""
 """
 
 
+_GO_BAG_SOURCE_LABELS: tuple[str, ...] = (
+    "Human Rights Watch: Mariupol report",
+    "UNICEF Ukraine: safety backpacks",
+    "AJPH 2006: Katrina evacuees in Houston shelters",
+    "Banco de Espa\u00f1a: 2025 blackout and payments",
+    "France 24: Sudanese flee to Egypt (2023)",
+    "Tribun: what displaced Ukrainians regret leaving",
+    "NPR: leaving Ukraine by train (2022)",
+    "Ready.gov: Evacuation",
+    "Otago Daily Times: Christchurch phone data (2011)",
+    "ICRC: information for people affected by the conflict in Ukraine",
+)
+
+
+def _collect_plan_source_urls(node: Any, found: dict[str, str]) -> dict[str, str]:
+    if isinstance(node, dict):
+        if isinstance(node.get("label"), str) and isinstance(node.get("url"), str):
+            found.setdefault(node["label"], node["url"])
+        for val in node.values():
+            _collect_plan_source_urls(val, found)
+    elif isinstance(node, list):
+        for val in node:
+            _collect_plan_source_urls(val, found)
+    return found
+
+
+def _build_self_hosted_evac_refs(plans_path: Path | None) -> str:
+    resolved_plans = (
+        plans_path
+        if plans_path is not None
+        else Path(__file__).resolve().parents[2] / "plans" / "plans.toml"
+    )
+    parts: list[str] = [
+        '<div class="ref-links"><span>Plan:</span> '
+        '<a href="/emergency/leave">Make your Leave Plan &rarr;</a></div>'
+    ]
+    if resolved_plans.is_file():
+        try:
+            plans_data = tomllib.loads(resolved_plans.read_text(encoding="utf-8"))
+            urls = _collect_plan_source_urls(plans_data, {})
+            items: list[str] = []
+            for label in _GO_BAG_SOURCE_LABELS:
+                url = urls.get(label)
+                if not url:
+                    continue
+                bare = re.sub(r"^https?://(www\.)?", "", url)
+                items.append(f"<li>{html.escape(label)} <span>{html.escape(bare)}</span></li>")
+            if items:
+                parts.append(
+                    f'<details class="sources"><summary>Sources ({len(items)})</summary>'
+                    f"<ul>{''.join(items)}</ul></details>"
+                )
+        except Exception:
+            pass
+    return "\n    ".join(parts)
+
+
 def _ref_link(href: str, label: str) -> str:
     return f'<a href="{html.escape(href, quote=True)}">{html.escape(label)}</a>'
 
@@ -2070,6 +2230,7 @@ def _build_reference_bars(
     indexed_doc_pages: dict[str, int] | None = None,
     *,
     static_site: bool = False,
+    plans_path: Path | None = None,
 ) -> dict[str, str]:
     sep = " &middot; "
     if static_site:
@@ -2170,6 +2331,7 @@ def _build_reference_bars(
         "water": sep.join(water_links),
         "food": sep.join(food_links),
         "health": sep.join(health_links),
+        "evac": _build_self_hosted_evac_refs(plans_path),
         "power": sep.join(power_links),
     }
 
@@ -2186,6 +2348,8 @@ def render_prep_planner_page(
     extra_css: str = "",
     extra_body_end_html: str = "",
     export_hint: str | None = None,
+    plans_path: Path | None = None,
+    gear_path: Path | None = None,
 ) -> str:
     """Render the standalone, zero-CDN Household Supply Planner page."""
     refs = (
@@ -2195,6 +2359,7 @@ def render_prep_planner_page(
             indexed_doc_ids,
             indexed_doc_pages=indexed_doc_pages,
             static_site=static_site,
+            plans_path=plans_path,
         )
     )
     resolved_nav = (
@@ -2207,18 +2372,36 @@ def render_prep_planner_page(
             static_prefix="../",
         )
     )
-    default_prompt_hint = (
-        "“Copy for AI Assistant” copies a ready-made request you can paste into any AI "
-        "chat (ChatGPT, Claude, a local model) to tailor this list for dietary preferences, "
-        "allergies, budget, or specific stores. Stays on your device until pasted."
-        if static_site
-        else "“Copy for AI Assistant” copies a ready-made request you can paste into AI "
-        "Chat to tailor this list for dietary preferences, allergies, budget, or specific "
-        "stores. Stays on your device until pasted."
-    )
+    if static_site:
+        default_prompt_hint = (
+            "“Copy for AI Assistant” copies a ready-made request you can paste into any AI "
+            "chat (ChatGPT, Claude, a local model) to tailor this list for dietary preferences, "
+            "allergies, budget, or specific stores. Stays on your device until pasted."
+        )
+    elif show_ai_chat:
+        default_prompt_hint = (
+            "“Copy for AI Assistant” copies a ready-made request you can paste into AI "
+            "Chat (or click “Open in AI Chat” to load it directly) to tailor this list for "
+            "dietary preferences, allergies, budget, or specific stores."
+        )
+    else:
+        default_prompt_hint = (
+            "“Copy for AI Assistant” copies a ready-made request you can save or paste into "
+            "an AI assistant later to tailor this list for dietary preferences, allergies, "
+            "or budget."
+        )
     resolved_export_hint = export_hint if export_hint is not None else default_prompt_hint
-    specs_json = json.dumps(get_prep_buying_specs_payload(), separators=(",", ":")).replace(
-        "</", "<\\/"
+    gear_href_prefix = "/emergency/gear" if (not static_site and nav_html is None) else ""
+    specs_json = json.dumps(
+        get_prep_buying_specs_payload(gear_path=gear_path, gear_href_prefix=gear_href_prefix),
+        separators=(",", ":"),
+    ).replace("</", "<\\/")
+    open_chat_btn_html = (
+        '\n        <button type="button" class="btn" id="btn-open-chat" '
+        'data-chat-url="/emergency/chat?prefill=1">'
+        "Open in AI Chat &rarr;</button>"
+        if (not static_site and show_ai_chat and nav_html is None)
+        else ""
     )
     script_body = _SCRIPT.replace("__STORMLAMP_PREP_SPECS__", specs_json)
     head_extra = f"\n{extra_head_html}" if extra_head_html else ""
@@ -2235,7 +2418,7 @@ def render_prep_planner_page(
 <body>
 <div class="wrap">
   <div class="print-header" id="print-header">
-    <h1>Household Supply Checklist</h1>
+    <div class="print-title">Household Supply Checklist</div>
     <p id="print-meta"></p>
   </div>
 
@@ -2248,7 +2431,7 @@ def render_prep_planner_page(
       </div>
     </div>
     <p class="subtitle">
-      Practical water, food, and home supply checklist for any disruption. Works offline once
+      Water, food, and home supply checklist for days to months without services. Works offline once
       this page is open.
     </p>
     <nav class="navlinks" aria-label="Stormlamp sections">
@@ -2513,7 +2696,7 @@ def render_prep_planner_page(
       <div class="export-btns">
         <button type="button" class="btn primary" id="btn-print">Print Checklist</button>
         <button type="button" class="btn" id="btn-copy">Copy Plain-Text Checklist</button>
-        <button type="button" class="btn" id="btn-prompt">Copy for AI Assistant</button>
+        <button type="button" class="btn" id="btn-prompt">Copy for AI Assistant</button>{open_chat_btn_html}
       </div>
       <p class="export-hint">
         {html.escape(resolved_export_hint)}
@@ -2540,13 +2723,13 @@ def render_prep_planner_page(
       </li>
       <li>
         <strong>No artificial caps:</strong> Every total reflects the exact number of days
-        you enter. Weight and storage notes are practical guidance so you can decide how much
+        you enter. Weight and storage notes show where jugs get heavy so you can decide how much
         to store vs. filter or replenish.
       </li>
       <li>
         <strong>Grounded in real prolonged disruptions:</strong> Alongside official FEMA, WHO,
-        and CDC guidance, these lists fold in practical lessons from multi-day urban blackouts,
-        hurricanes, and sudden evacuations &mdash; such as carryable water jugs for stairs,
+        and CDC guidance, these lists draw on multi-day urban blackouts,
+        hurricanes, and sudden evacuations: carryable water jugs for stairs,
         off-season warm layers, plastic sheeting and duct tape, and 12V router backups.
       </li>
     </ul>

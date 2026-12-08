@@ -8,11 +8,6 @@ services:
       - stormlamp_internal
       - stormlamp_wan
 
-  open-webui:
-    networks:
-      - stormlamp_internal
-      - stormlamp_wan
-
 networks:
   stormlamp_wan:
     name: "${STORMLAMP_WAN_NETWORK:-stormlamp-wan}"

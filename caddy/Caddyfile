@@ -7,9 +7,9 @@
 	auto_https off
 }
 
-# 1. Plain-HTTP Zero-Setup Emergency Static Library (:8081)
-# Accessible from ANY unconfigured household phone/tablet, and remains 100% functional even
-# if the LLM engine is stopped or powered down.
+# 1. Unified Plain-HTTP Emergency Library & Native Grounded AI Chat (:8081)
+# Single canonical origin on BIND_IP so browser localStorage (Stay/Leave plans, Supply Planner,
+# situation bar, and selected household chat profile) is shared across every page.
 http://:8081 {
 	encode zstd gzip
 
@@ -20,9 +20,7 @@ http://:8081 {
 	redir @maps /emergency{uri} 307
 
 	handle /emergency* {
-		reverse_proxy tool-server:8090 {
-			header_up X-Stormlamp-Fallback 1
-		}
+		reverse_proxy tool-server:8090
 	}
 
 	handle /favicon.ico {
@@ -44,7 +42,7 @@ http://:8081 {
 		}
 		handle @kiwix_empty {
 			header Content-Type "text/html; charset=utf-8"
-			respond "<!doctype html><html><head><meta charset='utf-8'><title>No Kiwix ZIMs Installed — Stormlamp</title></head><body style='font-family:system-ui,sans-serif;max-width:680px;margin:2rem auto;padding:0 1rem;line-height:1.5'><h1>No Kiwix ZIM Archives Installed Yet</h1><p>This appliance is running without Tier 2 offline encyclopedias (such as the Starter preset). Your Tier 1 emergency manuals, printable cards, and offline search remain live at <a href='/emergency'>/emergency</a>.</p><p>To add WikiMed and offline survival encyclopedias, run:</p><pre style='background:#f1f5f9;padding:.75rem;border-radius:6px'>./stormlamp fetch --preset standard --trust-first-use &amp;&amp; ./stormlamp ingest</pre></body></html>" 503
+			respond "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>No Offline Encyclopedia Installed | Stormlamp</title><style>body{margin:0;padding:1.5rem 1rem;background:#f6f5f2;color:#18181b;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;line-height:1.5}.card{max-width:680px;margin:1rem auto;background:#fff;border:1px solid #e4e1d9;border-top:3px solid #991b1b;border-radius:10px;padding:1.1rem 1.25rem}h1{margin:0 0 .5rem;font-size:1.25rem}p{margin:.5rem 0;color:#57534e}pre{background:#f1efe9;border:1px solid #e4e1d9;padding:.75rem;border-radius:7px;overflow-x:auto;color:#18181b}a.btn{display:inline-block;margin-top:.5rem;padding:.45rem .85rem;border-radius:7px;background:#1d3557;color:#fff;text-decoration:none;font-weight:600;font-size:.88rem}</style></head><body><div class='card'><h1>No Offline Encyclopedia Installed Yet</h1><p>This Stormlamp does not have Kiwix encyclopedia (.zim) files installed yet. Your emergency manuals, household plans, printable cards, and offline search are ready in the library.</p><p><a class='btn' href='/emergency'>&larr; Back to Emergency Library</a></p><p>To download WikiMed and offline reference encyclopedias on the host, run:</p><pre>./stormlamp fetch --preset standard --trust-first-use &amp;&amp; ./stormlamp ingest</pre></div></body></html>" 503
 		}
 	}
 
@@ -53,19 +51,51 @@ http://:8081 {
 	}
 }
 
-# 2. Plain-HTTP Grounded Chat + Full Portal (:8084 on the LAN, :8083 on loopback)
-# Same routes on both ports: the library, maps and Kiwix, with AI chat at `/`.
-#   - :8084 is published on BIND_IP for household phones and laptops.
-#   - :8083 is bound strictly to 127.0.0.1 on the host, for optional host reverse proxies
-#     (Caddy, Nginx, Traefik, Tailscale) that front Stormlamp with their own TLS.
-http://:8083, http://:8084 {
+# 2. Legacy Chat Bookmark Compatibility Port (:8084 on BIND_IP)
+# Redirects browsers cleanly onto the canonical :8081 origin so saved plans never split across
+# ports, while keeping /tools*, /mcp*, /v1*, and OpenAPI endpoints closed with 404.
+http://:8084 {
+	@blocked84 path /tools /tools/* /mcp /mcp/* /v1 /v1/* /docs /docs/* /redoc /openapi.json
+	handle @blocked84 {
+		respond "Not Found" 404
+	}
+
+	handle /healthz {
+		reverse_proxy tool-server:8090
+	}
+
+	@lite_root84 {
+		expression "{$LITE_STATIC_ONLY:false}" == "true"
+		path /
+	}
+	redir @lite_root84 http://{host}:{$EMERGENCY_HTTP_PORT:8081}/emergency 307
+
+	@root84 path /
+	redir @root84 http://{host}:{$EMERGENCY_HTTP_PORT:8081}/emergency/chat 307
+
+	@portal84 path /emergency* /maps /maps/* /kiwix* /favicon.ico
+	redir @portal84 http://{host}:{$EMERGENCY_HTTP_PORT:8081}{uri} 307
+
+	handle {
+		respond "Not Found" 404
+	}
+}
+
+# 3. Loopback Reverse-Proxy & Authenticated /v1 Hook (:8083 on 127.0.0.1 only)
+http://:8083 {
 	encode zstd gzip
-	header Content-Security-Policy "img-src 'self' data: blob:; frame-ancestors 'self'"
+
+	@root83 path /
+	redir @root83 /emergency 307
 
 	@maps83 path /maps /maps/*
 	redir @maps83 /emergency{uri} 307
 
 	handle /emergency* {
+		reverse_proxy tool-server:8090
+	}
+
+	handle /favicon.ico {
 		reverse_proxy tool-server:8090
 	}
 
@@ -84,7 +114,7 @@ http://:8083, http://:8084 {
 		}
 		handle @kiwix_empty83 {
 			header Content-Type "text/html; charset=utf-8"
-			respond "<!doctype html><html><head><meta charset='utf-8'><title>No Kiwix ZIMs Installed — Stormlamp</title></head><body style='font-family:system-ui,sans-serif;max-width:680px;margin:2rem auto;padding:0 1rem;line-height:1.5'><h1>No Kiwix ZIM Archives Installed Yet</h1><p>This appliance is running without Tier 2 offline encyclopedias (such as the Starter preset). Your Tier 1 emergency manuals, printable cards, and offline search remain live at <a href='/emergency'>/emergency</a>.</p><p>To add WikiMed and offline survival encyclopedias, run:</p><pre style='background:#f1f5f9;padding:.75rem;border-radius:6px'>./stormlamp fetch --preset standard --trust-first-use &amp;&amp; ./stormlamp ingest</pre></body></html>" 503
+			respond "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>No Offline Encyclopedia Installed | Stormlamp</title><style>body{margin:0;padding:1.5rem 1rem;background:#f6f5f2;color:#18181b;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;line-height:1.5}.card{max-width:680px;margin:1rem auto;background:#fff;border:1px solid #e4e1d9;border-top:3px solid #991b1b;border-radius:10px;padding:1.1rem 1.25rem}h1{margin:0 0 .5rem;font-size:1.25rem}p{margin:.5rem 0;color:#57534e}pre{background:#f1efe9;border:1px solid #e4e1d9;padding:.75rem;border-radius:7px;overflow-x:auto;color:#18181b}a.btn{display:inline-block;margin-top:.5rem;padding:.45rem .85rem;border-radius:7px;background:#1d3557;color:#fff;text-decoration:none;font-weight:600;font-size:.88rem}</style></head><body><div class='card'><h1>No Offline Encyclopedia Installed Yet</h1><p>This Stormlamp does not have Kiwix encyclopedia (.zim) files installed yet. Your emergency manuals, household plans, printable cards, and offline search are ready in the library.</p><p><a class='btn' href='/emergency'>&larr; Back to Emergency Library</a></p><p>To download WikiMed and offline reference encyclopedias on the host, run:</p><pre>./stormlamp fetch --preset standard --trust-first-use &amp;&amp; ./stormlamp ingest</pre></div></body></html>" 503
 		}
 	}
 
@@ -93,18 +123,16 @@ http://:8083, http://:8084 {
 		respond "Not Found" 404
 	}
 
-	@lite_root83 {
-		expression "{$LITE_STATIC_ONLY:false}" == "true"
-		path /
-	}
-	redir @lite_root83 /emergency 307
-
 	@lite_other83 expression "{$LITE_STATIC_ONLY:false}" == "true"
 	handle @lite_other83 {
 		respond "Not Found — Lite mode serves only /emergency, /maps, /kiwix, and /healthz" 404
 	}
 
+	handle /v1* {
+		reverse_proxy tool-server:8090
+	}
+
 	handle {
-		reverse_proxy {$WEBUI_UPSTREAM:open-webui:8080}
+		respond "Not Found" 404
 	}
 }

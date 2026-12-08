@@ -101,13 +101,15 @@ def test_render_html_structure_and_zero_cdn() -> None:
     # Clear bottle concentration chip labels
     assert "Bottle: 160 mg / 5 mL (verify label)" in page
 
-    # Top nav matching /emergency
+    # Top nav matching unified primary Stormlamp destinations
     for href in (
         'href="/emergency"',
-        'href="/emergency/maps"',
+        'href="/emergency/plan"',
+        'href="/emergency/prep"',
         'href="/emergency/binder"',
-        'href="/emergency/manuals"',
-        'href="/kiwix/"',
+        'href="/emergency/calc"',
+        'href="/emergency/gear"',
+        'href="/emergency/maps"',
     ):
         assert href in page
 

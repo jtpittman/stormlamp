@@ -43,7 +43,7 @@
   }
 
   .wrap {
-    max-width: 880px;
+    max-width: 1040px;
     margin: 0 auto;
     padding: 1rem;
   }
@@ -102,6 +102,45 @@
   .navlinks a.active {
     color: var(--accent);
     background: var(--accent-soft);
+    font-weight: 700;
+  }
+  .nav-toggle-chk,
+  .nav-toggle-lbl {
+    display: none;
+  }
+  .subnav {
+    display: flex;
+    gap: 0.25rem 0.4rem;
+    flex-wrap: wrap;
+    align-items: center;
+    margin-top: 0.45rem;
+    padding-top: 0.45rem;
+    border-top: 1px dashed var(--line);
+    font-size: 0.8rem;
+  }
+  .subnav-lbl {
+    color: var(--muted);
+    font-weight: 600;
+    font-size: 0.76rem;
+    margin-right: 0.15rem;
+  }
+  .subnav a {
+    color: var(--muted);
+    text-decoration: none;
+    font-weight: 500;
+    padding: 0.18rem 0.5rem;
+    border-radius: 6px;
+    border: 1px solid transparent;
+    white-space: nowrap;
+  }
+  .subnav a:hover {
+    color: var(--accent);
+    background: var(--subtle);
+  }
+  .subnav a.active {
+    color: var(--accent);
+    background: var(--subtle);
+    border-color: var(--line-strong);
     font-weight: 700;
   }
 
@@ -256,13 +295,67 @@
     header.site-hdr { padding: 0.75rem 0.85rem 0.65rem; }
     header.site-hdr h1 { font-size: 1.18rem; }
     .panel { padding: 0.8rem 0.85rem; }
-    .navlinks { gap: 0.25rem 0.3rem; font-size: 0.8rem; }
+    .navlinks { position: relative; gap: 0.25rem 0.3rem; font-size: 0.8rem; }
     /* Thumb-sized on phones: these links were 27px tall. */
     .navlinks a {
       display: inline-flex;
       align-items: center;
       min-height: 40px;
       padding: 0 0.55rem;
+    }
+    .nav-toggle-chk {
+      display: block;
+      position: absolute;
+      opacity: 0;
+      width: 1px;
+      height: 1px;
+      pointer-events: none;
+    }
+    .nav-toggle-lbl {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 40px;
+      margin-left: auto;
+      padding: 0 0.65rem;
+      border-radius: 6px;
+      border: 1px solid var(--line-strong);
+      background: var(--subtle);
+      color: var(--ink);
+      font-weight: 600;
+      cursor: pointer;
+      user-select: none;
+    }
+    .nav-toggle-lbl .nav-lbl-close { display: none; }
+    .nav-toggle-chk:not(:checked) ~ a:not(.active):not([data-nav-pin]) {
+      display: none;
+    }
+    .nav-toggle-chk:checked ~ .nav-toggle-lbl {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+    .nav-toggle-chk:checked ~ .nav-toggle-lbl .nav-lbl-open { display: none; }
+    .nav-toggle-chk:checked ~ .nav-toggle-lbl .nav-lbl-close { display: inline; }
+    .nav-toggle-chk:focus-visible ~ .nav-toggle-lbl {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+    .subnav {
+      flex-wrap: nowrap;
+      gap: 0.18rem;
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+      scrollbar-width: none;
+      font-size: 0.75rem;
+    }
+    .subnav::-webkit-scrollbar { display: none; }
+    .subnav-lbl { display: none; }
+    .subnav a {
+      display: inline-flex;
+      align-items: center;
+      min-height: 36px;
+      padding: 0 0.42rem;
     }
   }
 
@@ -272,7 +365,7 @@
   }
   /* Screen-only builder toolbar (never printed) */
   .binder-shell {
-    max-width: 880px;
+    max-width: 1040px;
     margin: 0 auto;
     padding: 1rem 1rem 0 1rem;
   }
@@ -304,6 +397,32 @@
      1,400px above the first card on a phone. */
   .print-row { margin-top: 0.8rem; }
   .print-row .print-btn { min-height: 44px; padding: 0.55rem 1.2rem; font-size: 0.95rem; }
+  #infant-reminder {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+    margin: 0.65rem 0 0;
+    padding: 0.5rem 0.7rem;
+    border-radius: 7px;
+    background: var(--warn-bg);
+    border: 1px solid var(--warn-line);
+    color: var(--warn-ink);
+    font-size: 0.85rem;
+  }
+  #infant-reminder[hidden] { display: none; }
+  #include-infant {
+    min-height: 36px;
+    padding: 0.3rem 0.7rem;
+    border-radius: 6px;
+    border: 1px solid var(--accent);
+    background: var(--card);
+    color: var(--accent);
+    font-size: 0.83rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  #include-infant:hover { background: var(--accent-soft); }
   @media (max-width: 640px) {
     .print-row .print-btn { width: 100%; }
   }
@@ -665,9 +784,9 @@
     <header class="site-hdr screen-only">
     <div class="hdr-top">
       <h1>Printable Emergency Cards</h1>
-      <button type="button" class="btn primary print-btn" onclick="window.print()">Print / Save PDF</button>
+      <button type="button" id="btn-print-binder" class="btn primary print-btn">Print / Save PDF</button>
     </div>
-    <p class="subtitle">Pick the modules that fit your household, optionally pre-fill local numbers and shutoffs, and print on any monochrome printer.</p>
+    <p class="subtitle">Pick the modules that fit your household, pre-fill local numbers and shutoffs, and print on any black-and-white printer.</p>
     <nav class="navlinks" aria-label="Stormlamp navigation">
       <a href="./" class="active" aria-current="page">Print Cards</a>
       <a href="./prep/">Supply Planner</a>
@@ -695,7 +814,7 @@
       </div>
 
       <div class="mod-grid">
-        <label class="mod-chip"><input type="checkbox" class="mod-toggle" value="grid" checked> Grid-Down Water &amp; Dehydration (ORS) <span class="mod-cnt">(1)</span></label><label class="mod-chip"><input type="checkbox" class="mod-toggle" value="climate"> Extreme Heat, Cold &amp; Air/Fallout Shelter <span class="mod-cnt">(2)</span></label><label class="mod-chip"><input type="checkbox" class="mod-toggle" value="evac" checked> Leaving Fast (Go Bag &amp; Reunion Plan) <span class="mod-cnt">(1)</span></label><label class="mod-chip"><input type="checkbox" class="mod-toggle" value="housing"> High-Rise Apartment (Floor 4+) <span class="mod-cnt">(1)</span></label><label class="mod-chip"><input type="checkbox" class="mod-toggle" value="home" checked> Home Fire, Gas/CO &amp; Downed Wires <span class="mod-cnt">(2)</span></label><label class="mod-chip"><input type="checkbox" class="mod-toggle" value="power"> Generator, LiFePO4 Battery &amp; Blackout Radio <span class="mod-cnt">(2)</span></label><label class="mod-chip"><input type="checkbox" class="mod-toggle" value="pets"> Dogs &amp; Cats <span class="mod-cnt">(1)</span></label><label class="mod-chip"><input type="checkbox" class="mod-toggle" value="birth"> Pregnancy, Emergency Birth &amp; Newborn <span class="mod-cnt">(3)</span></label><label class="mod-chip"><input type="checkbox" class="mod-toggle" value="infant"> Infant Under 1 Year <span class="mod-cnt">(2)</span></label><label class="mod-chip"><input type="checkbox" class="mod-toggle" value="medical"> Household Medical Kits (EpiPen, Naloxone, Stroke/Seizure/Glucose) <span class="mod-cnt">(3)</span></label><label class="mod-chip"><input type="checkbox" class="mod-toggle" value="core" checked> Everyday emergencies (CPR, choking, bleeding, burns, poison) <span class="mod-cnt">(6)</span></label>
+        <label class="mod-chip"><input type="checkbox" class="mod-toggle" value="grid" checked> Grid-Down Water &amp; Dehydration (ORS) <span class="mod-cnt">(1)</span></label><label class="mod-chip"><input type="checkbox" class="mod-toggle" value="climate"> Extreme Heat, Cold &amp; Air/Fallout Shelter <span class="mod-cnt">(2)</span></label><label class="mod-chip"><input type="checkbox" class="mod-toggle" value="evac" checked> Leaving Fast (Go Bag &amp; Reunion Plan) <span class="mod-cnt">(1)</span></label><label class="mod-chip"><input type="checkbox" class="mod-toggle" value="housing"> High-Rise Apartment (Floor 5+) <span class="mod-cnt">(1)</span></label><label class="mod-chip"><input type="checkbox" class="mod-toggle" value="home" checked> Home Fire, Gas/CO &amp; Downed Wires <span class="mod-cnt">(2)</span></label><label class="mod-chip"><input type="checkbox" class="mod-toggle" value="power"> Generator, LiFePO4 Battery &amp; Blackout Radio <span class="mod-cnt">(2)</span></label><label class="mod-chip"><input type="checkbox" class="mod-toggle" value="pets"> Dogs &amp; Cats <span class="mod-cnt">(1)</span></label><label class="mod-chip"><input type="checkbox" class="mod-toggle" value="birth"> Pregnancy, Emergency Birth &amp; Newborn <span class="mod-cnt">(3)</span></label><label class="mod-chip"><input type="checkbox" class="mod-toggle" value="infant"> Infant Under 1 Year <span class="mod-cnt">(2)</span></label><label class="mod-chip"><input type="checkbox" class="mod-toggle" value="medical"> Household Medical Kits (EpiPen, Naloxone, Stroke/Seizure/Glucose) <span class="mod-cnt">(3)</span></label><label class="mod-chip"><input type="checkbox" class="mod-toggle" value="core" checked> Everyday emergencies (CPR, choking, bleeding, burns, poison) <span class="mod-cnt">(6)</span></label>
       </div>
 
       <div class="layout-row">
@@ -758,7 +877,7 @@
 <li>DO NOT exceed 1/2 level tsp salt per Liter in ORS, and NEVER give honey to infants &lt;12 months.</li></ul></div><div class="fill-grid"><div class="fill-hdr">WRITE IN BEFORE POSTING<span class="screen-only"> (OR PRE-FILL ABOVE)</span>:</div><div class="fill-item"><span class="fill-lbl">Stored Water &amp; Unscented Bleach Location:</span><span class="fill-val"></span></div></div><footer class="card-ftr"><span>Sources &amp; deeper manuals: EPA Emergency Water Disinfection · FEMA Food &amp; Water in an Emergency · WHO Pocket Book of Hospital Care for Children · Full EPA/WHO water &amp; pediatric tables: EPA Emergency Water Disinfection, WHO Pocket Book of Hospital Care for Children</span><span>Emergency Reference Card · Verify local numbers yearly</span></footer></section><section class="prep-card" id="card-fire-gas-co" data-card-id="fire-gas-co" data-mod="home"><header class="card-hdr"><div class="hdr-left"><span class="code-badge">H1</span><h2>Home Fire, Natural Gas Smell &amp; Carbon Monoxide (CO)</h2></div><div class="hdr-right"><span class="place-badge">POST AT: Exit Door / Utility Area</span></div></header><p class="use-when"><strong>USE WHEN:</strong> Smoke/fire, rotten-egg gas odor or hissing pipe, CO alarm beeping, or sudden household headaches/nausea.</p><div class="first-box"><span class="first-tag">FIRST:</span> GET EVERYONE OUTDOORS TO FRESH AIR IMMEDIATELY — do not stop for belongings.</div><ol class="step-list"><li><strong>ROTTEN-EGG GAS SMELL:</strong> Walk straight outside WITHOUT touching light switches, phones, garage openers, or appliances. Only if meter is safely outdoors, turn main gas valve 1/4 turn with wrench until the flat valve bar crosses the pipe (+ shape, see diagram below).</li>
 <li><strong>CARBON MONOXIDE (CO):</strong> Move everyone to fresh air if alarm sounds or multiple people feel dizzy/nauseated. Place portable generators &gt;=20 feet (6 m) outdoors with exhaust pointed away from all windows/eaves.</li>
 <li><strong>SMOKE / HOUSE FIRE:</strong> Crawl low under smoke, feel closed doors with back of hand before opening, close doors behind you, meet at outdoor rally spot.</li>
-<li><strong>GREASE OR LITHIUM BATTERY FIRE:</strong> Grease pan -&gt; slide metal lid over pan &amp; turn burner off (NEVER throw water!). Swelling/smoking lithium battery -&gt; evacuate room immediately, close door, call fire dept.</li></ol><div class="card-diagram" role="img" aria-label="Gas meter valve: parallel to pipe is ON, turn 1/4 turn with wrench until flat bar is crosswise (+) to pipe for OFF"><div class="diag-box"><svg width="110" height="42" viewBox="0 0 110 42" aria-hidden="true"><rect x="48" y="3" width="14" height="36" fill="#fff" stroke="#000" stroke-width="2.2"/><rect x="41" y="12" width="28" height="18" rx="2" fill="#fff" stroke="#000" stroke-width="2.2"/><rect x="52" y="7" width="6" height="28" fill="#000"/></svg><span class="diag-cap">GAS ON: Bar in line with pipe</span></div><div class="diag-mid">1/4 TURN<br>WITH WRENCH<br><span aria-hidden="true">&#8594;</span></div><div class="diag-box"><svg width="110" height="42" viewBox="0 0 110 42" aria-hidden="true"><rect x="48" y="3" width="14" height="36" fill="#fff" stroke="#000" stroke-width="2.2"/><rect x="41" y="12" width="28" height="18" rx="2" fill="#fff" stroke="#000" stroke-width="2.2"/><rect x="35" y="18" width="40" height="6" fill="#000"/></svg><span class="diag-cap">GAS OFF: Bar CROSSWISE (+) to pipe</span></div></div><div class="dont-box"><div class="dont-hdr">&#10005; DO NOT:</div><ul><li>DO NOT flip ANY electrical switch, unplug cords, or strike flames if you smell gas.</li>
+<li><strong>GREASE OR LITHIUM BATTERY FIRE:</strong> Grease pan → slide metal lid over pan &amp; turn burner off (NEVER throw water!). Swelling/smoking lithium battery → evacuate room immediately, close door, call fire dept.</li></ol><div class="card-diagram" role="img" aria-label="Gas meter valve: parallel to pipe is ON, turn 1/4 turn with wrench until flat bar is crosswise (+) to pipe for OFF"><div class="diag-box"><svg width="110" height="42" viewBox="0 0 110 42" aria-hidden="true"><rect x="48" y="3" width="14" height="36" fill="#fff" stroke="#000" stroke-width="2.2"/><rect x="41" y="12" width="28" height="18" rx="2" fill="#fff" stroke="#000" stroke-width="2.2"/><rect x="52" y="7" width="6" height="28" fill="#000"/></svg><span class="diag-cap">GAS ON: Bar in line with pipe</span></div><div class="diag-mid">1/4 TURN<br>WITH WRENCH<br><span aria-hidden="true">&#8594;</span></div><div class="diag-box"><svg width="110" height="42" viewBox="0 0 110 42" aria-hidden="true"><rect x="48" y="3" width="14" height="36" fill="#fff" stroke="#000" stroke-width="2.2"/><rect x="41" y="12" width="28" height="18" rx="2" fill="#fff" stroke="#000" stroke-width="2.2"/><rect x="35" y="18" width="40" height="6" fill="#000"/></svg><span class="diag-cap">GAS OFF: Bar CROSSWISE (+) to pipe</span></div></div><div class="dont-box"><div class="dont-hdr">&#10005; DO NOT:</div><ul><li>DO NOT flip ANY electrical switch, unplug cords, or strike flames if you smell gas.</li>
 <li>DO NOT run a generator in a house, basement, or garage — even with garage door wide open.</li></ul></div><div class="fill-grid"><div class="fill-hdr">WRITE IN BEFORE POSTING<span class="screen-only"> (OR PRE-FILL ABOVE)</span>:</div><div class="fill-item"><span class="fill-lbl">Gas Meter &amp; Wrench Location:</span><span class="fill-val" data-prefill-key="shutoffs"></span></div><div class="fill-item"><span class="fill-lbl">Outdoor Family Meeting Point:</span><span class="fill-val" data-prefill-key="meeting"></span></div></div><footer class="card-ftr"><span>Sources &amp; deeper manuals: FEMA Food &amp; Water in an Emergency · Post-disaster utility safety: FEMA Food &amp; Water in an Emergency</span><span>Emergency Reference Card · Verify local numbers yearly</span></footer></section><section class="prep-card" id="card-downed-lines-electrical" data-card-id="downed-lines-electrical" data-mod="home"><header class="card-hdr"><div class="hdr-left"><span class="code-badge">H2</span><h2>Downed Power Lines, Car on Wire &amp; Electrical Shock</h2></div><div class="hdr-right"><span class="place-badge">POST AT: Breaker Panel / Glovebox</span></div></header><p class="use-when"><strong>USE WHEN:</strong> Storm-downed wire on ground/car, or person frozen to a live household circuit.</p><div class="first-box"><span class="first-tag">FIRST:</span> DO NOT TOUCH PERSON OR WIRE — keep everyone &gt;=35 ft (10 m) back and kill power first.</div><ol class="step-list"><li><strong>DOWNED OUTDOOR POWER LINE:</strong> Stay &gt;=35 feet (10 meters) away — farther on wet ground or if sparking. Assume EVERY fallen wire (even silent) is energized and lethal.</li>
 <li><strong>WIRE ON YOUR VEHICLE:</strong> STAY INSIDE CAR and warn others to stay 35 ft back. ONLY if vehicle catches fire: open door without touching metal frame, JUMP CLEAR with BOTH feet landing together (never touch car and ground at once), and SHUFFLE away keeping feet pressed together.</li>
 <li><strong>INDOOR ELECTRICAL SHOCK:</strong> Shut off main breaker or unplug cord FIRST before touching victim. Once power is confirmed off, check breathing and start CPR + AED (Card C1) if needed.</li></ol><div class="dont-box"><div class="dont-hdr">&#10005; DO NOT:</div><ul><li>DO NOT try to push a high-voltage wire off a victim or car with a wooden broomstick, branch, or rope.</li>
@@ -778,7 +897,7 @@
 <li>DO NOT pause chest compressions for more than 10 seconds.</li></ul></div><div class="fill-grid"><div class="fill-hdr">WRITE IN BEFORE POSTING<span class="screen-only"> (OR PRE-FILL ABOVE)</span>:</div><div class="fill-item"><span class="fill-lbl">Local Emergency #:</span><span class="fill-val" data-prefill-key="emergency"></span></div><div class="fill-item"><span class="fill-lbl">Nearest AED Location:</span><span class="fill-val"></span></div></div><footer class="card-ftr"><span>Sources &amp; deeper manuals: WHO Pocket Book of Hospital Care for Children · Dedicated nursery card if infant at home: Card I2</span><span>Emergency Reference Card · Verify local numbers yearly</span></footer></section><section class="prep-card" id="card-choking" data-card-id="choking" data-mod="core"><header class="card-hdr"><div class="hdr-left"><span class="code-badge">C2</span><h2>Severe Choking (Adult, Child &amp; Infant)</h2></div><div class="hdr-right"><span class="place-badge">POST AT: Kitchen / Fridge</span></div></header><p class="use-when"><strong>USE WHEN:</strong> Cannot speak, cry, cough forcefully, or breathe (clutching throat, silent cough, turning blue).</p><div class="first-box"><span class="first-tag">FIRST:</span> LEAN FORWARD &amp; GIVE 5 FIRM BACK BLOWS between shoulder blades with heel of hand.</div><ol class="step-list"><li><strong>IF COUGHING LOUDLY:</strong> Encourage coughing; do not slap back while airflow is strong.</li>
 <li><strong>ADULT OR CHILD</strong> (1+ YR) — 5 BACK BLOWS: Stand to the side/behind, support chest with one arm, bend person forward at waist, strike firmly 5 times between shoulder blades.</li>
 <li><strong>ADULT OR CHILD</strong> (1+ YR) — 5 ABDOMINAL THRUSTS: Stand behind, wrap arms around waist, place fist thumb-side in JUST ABOVE navel (below breastbone), pull sharply inward and upward 5 times. (Pregnant or cannot wrap waist: 5 inward chest thrusts on breastbone.)</li>
-<li><strong>INFANT UNDER 1 YEAR:</strong> Hold face-down along your forearm (head lower than chest, support jaw — NEVER throat) -&gt; 5 firm back blows -&gt; turn face-up -&gt; 5 chest thrusts with HEEL OF 1 HAND on lower breastbone (1.5 in / 4 cm deep).</li>
+<li><strong>INFANT UNDER 1 YEAR:</strong> Hold face-down along your forearm (head lower than chest, support jaw — NEVER throat) → 5 firm back blows → turn face-up → 5 chest thrusts with HEEL OF 1 HAND on lower breastbone (1.5 in / 4 cm deep).</li>
 <li><strong>REPEAT 5</strong> back blows + 5 thrusts until object comes out. IF PERSON OR BABY GOES LIMP: Lower to firm surface, start CPR (Card C1), and look in mouth before breaths (remove ONLY visible object).</li></ol><div class="card-diagram" role="img" aria-label="Choking body positions: bend forward for 5 back blows, fist above navel for 5 inward-up thrusts, and infant face-down along forearm for 5 back blows and heel-of-1-hand chest thrusts"><div class="diag-box"><svg width="96" height="44" viewBox="0 0 96 44" aria-hidden="true"><circle cx="32" cy="14" r="5" fill="none" stroke="#000" stroke-width="2.2"/><path d="M32 19 L32 39 M24 26 L32 21" stroke="#000" stroke-width="2.2" fill="none"/><circle cx="62" cy="18" r="5" fill="none" stroke="#000" stroke-width="2.2"/><path d="M58 21 L44 28 L44 40" stroke="#000" stroke-width="2.2" fill="none"/><path d="M37 14 L46 21 M46 16 L47 22 L41 22" stroke="#000" stroke-width="2" fill="none"/></svg><span class="diag-cap">1. BEND FORWARD:<br>5 FIRM BACK BLOWS</span></div><div class="diag-box"><svg width="96" height="44" viewBox="0 0 96 44" aria-hidden="true"><circle cx="42" cy="11" r="4.8" fill="none" stroke="#000" stroke-width="2.2"/><circle cx="53" cy="12" r="4.8" fill="none" stroke="#000" stroke-width="2.2"/><rect x="40" y="18" width="16" height="21" rx="4" fill="none" stroke="#000" stroke-width="2.2"/><circle cx="51" cy="29" r="3" fill="#000"/><path d="M59 33 L52 26 M52 31 L52 26 L57 26" stroke="#000" stroke-width="2" fill="none"/></svg><span class="diag-cap">2. FIST ABOVE NAVEL:<br>5 INWARD-UP THRUSTS</span></div><div class="diag-box"><svg width="96" height="44" viewBox="0 0 96 44" aria-hidden="true"><path d="M20 20 L74 33" stroke="#000" stroke-width="3" stroke-linecap="round"/><ellipse cx="48" cy="23" rx="13" ry="5" transform="rotate(14 48 23)" fill="#fff" stroke="#000" stroke-width="2.2"/><circle cx="65" cy="28" r="4.5" fill="#fff" stroke="#000" stroke-width="2.2"/><path d="M47 7 L47 16 M43 13 L47 17 L51 13" stroke="#000" stroke-width="2.2" fill="none"/></svg><span class="diag-cap">INFANT &lt;1 YR: FACE-DOWN<br>5 BACK BLOWS + 1-HAND CHEST</span></div></div><div class="dont-box"><div class="dont-hdr">&#10005; DO NOT:</div><ul><li>DO NOT do blind finger sweeps in the throat (pushes object deeper).</li>
 <li>DO NOT use abdominal thrusts on infants under 1 year — use face-down back blows + heel-of-1-hand chest thrusts (Step 4).</li></ul></div><div class="fill-grid"><div class="fill-hdr">WRITE IN BEFORE POSTING<span class="screen-only"> (OR PRE-FILL ABOVE)</span>:</div><div class="fill-item"><span class="fill-lbl">Local Emergency #:</span><span class="fill-val" data-prefill-key="emergency"></span></div></div><footer class="card-ftr"><span>Sources &amp; deeper manuals: WHO Pocket Book of Hospital Care for Children · Dedicated nursery card if infant at home: Card I1</span><span>Emergency Reference Card · Verify local numbers yearly</span></footer></section><section class="prep-card" id="card-severe-bleeding" data-card-id="severe-bleeding" data-mod="core"><header class="card-hdr"><div class="hdr-left"><span class="code-badge">C3</span><h2>Severe Bleeding: Direct Pressure, Packing &amp; Tourniquet</h2></div><div class="hdr-right"><span class="place-badge">POST AT: Trauma / First-Aid Kit</span></div></header><p class="use-when"><strong>USE WHEN:</strong> Blood spurting, pooling on ground, soaking through clothing/bandages, or amputated limb.</p><div class="first-box"><span class="first-tag">FIRST:</span> PRESS HARD directly on the bleeding wound with both hands over gauze or clean cloth.</div><ol class="step-list"><li><strong>ARM OR LEG SPURTING / NOT STOPPING:</strong> Strap a commercial windlass tourniquet (CAT / SOFTT-W) 2–3 inches (5–7 cm) ABOVE the wound directly on skin (never over knee or elbow).</li>
 <li><strong>TWIST WINDLASS ROD</strong> until bright red bleeding stops completely, lock rod in clip, and write exact time on strap/forehead (&#x27;TK 14:35&#x27;). Add a 2nd tourniquet side-by-side above first if bleeding continues.</li>
@@ -803,8 +922,8 @@
 <li><strong>CONTINUE 30</strong> pushes : 2 breaths (if alone with no phone, do 2 minutes / 5 cycles BEFORE running to call help).</li></ol><div class="dont-box"><div class="dont-hdr">&#10005; DO NOT:</div><ul><li>DO NOT tilt an infant&#x27;s head sharply backward or blow full adult lungfuls.</li>
 <li>DO NOT shake an infant to wake them.</li></ul></div><div class="fill-grid"><div class="fill-hdr">WRITE IN BEFORE POSTING<span class="screen-only"> (OR PRE-FILL ABOVE)</span>:</div><div class="fill-item"><span class="fill-lbl">Local Emergency #:</span><span class="fill-val" data-prefill-key="emergency"></span></div><div class="fill-item"><span class="fill-lbl">Nearest Pediatric ER:</span><span class="fill-val" data-prefill-key="er"></span></div></div><footer class="card-ftr"><span>Sources &amp; deeper manuals: WHO Pocket Book of Hospital Care for Children · AAP / WHO Helping Babies Breathe · Infant resuscitation: WHO Pocket Book of Hospital Care for Children</span><span>Emergency Reference Card · Verify local numbers yearly</span></footer></section><section class="prep-card card-hidden" id="card-birth-imminent" data-card-id="birth-imminent" data-mod="birth"><header class="card-hdr"><div class="hdr-left"><span class="code-badge">OB1</span><h2>Baby Coming Now: Emergency Uncomplicated Delivery</h2></div><div class="hdr-right"><span class="place-badge">POST AT: Prepared Birth Kit / Bedroom</span></div></header><p class="use-when"><strong>USE WHEN:</strong> Mother has involuntary urge to push, bulging perineum, or baby&#x27;s head visible and hospital cannot be reached.</p><div class="first-box"><span class="first-tag">FIRST:</span> WASH HANDS, lay clean towels + warm dry blankets out, and DO NOT PULL ON THE BABY.</div><ol class="step-list"><li><strong>POSITION COMFORTABLY</strong> (side-lying, hands-and-knees, or propped upright). Encourage slow panting as head crowns; support perineum gently with a clean pad without blocking head.</li>
 <li><strong>CHECK NECK GENTLY</strong> once head emerges and turns: if cord is loose around neck, slip gently over head; if tight, tie/clamp firmly in two spots 2 in (5 cm) apart and cut between ties with boiled/sterile scissors.</li>
-<li><strong>GUIDE SHOULDERS GENTLY</strong> with next push (if stuck/retracting -&gt; see Card OB3 immediately), then lift baby straight onto mother&#x27;s bare chest.</li>
-<li><strong>DRY &amp; WARM IMMEDIATELY:</strong> Rub baby dry, discard wet towel, cover head and body with dry warm blanket, verify crying/breathing within 60 seconds (if not breathing -&gt; Card OB2!).</li>
+<li><strong>GUIDE SHOULDERS GENTLY</strong> with next push (if stuck/retracting → see Card OB3 immediately), then lift baby straight onto mother&#x27;s bare chest.</li>
+<li><strong>DRY &amp; WARM IMMEDIATELY:</strong> Rub baby dry, discard wet towel, cover head and body with dry warm blanket, verify crying/breathing within 60 seconds (if not breathing → Card OB2!).</li>
 <li><strong>CORD &amp; PLACENTA:</strong> Wait 1–3 min until cord stops pulsing before tying/clamping sterilely in two spots (leave cord uncut if no sterile blade!). Let placenta deliver on its own (5–30 min).</li></ol><div class="dont-box"><div class="dont-hdr">&#10005; DO NOT:</div><ul><li>DO NOT pull on the baby&#x27;s head, neck, or umbilical cord.</li>
 <li>DO NOT push down on the top of the mother&#x27;s belly (fundal pressure).</li>
 <li>DO NOT cut the cord with an unboiled/unsterile blade (causes fatal neonatal tetanus).</li></ul></div><div class="fill-grid"><div class="fill-hdr">WRITE IN BEFORE POSTING<span class="screen-only"> (OR PRE-FILL ABOVE)</span>:</div><div class="fill-item"><span class="fill-lbl">24/7 Labor &amp; Delivery Hospital:</span><span class="fill-val"></span></div><div class="fill-item"><span class="fill-lbl">Midwife / OB Emergency #:</span><span class="fill-val"></span></div></div><footer class="card-ftr"><span>Sources &amp; deeper manuals: MSF Essential Obstetric &amp; Newborn Care · Hesperian A Book for Midwives · Full birth &amp; cord care diagrams: MSF Essential Obstetric &amp; Newborn Care, Hesperian A Book for Midwives</span><span>Emergency Reference Card · Verify local numbers yearly</span></footer></section><section class="prep-card card-hidden" id="card-newborn-breathing" data-card-id="newborn-breathing" data-mod="birth"><header class="card-hdr"><div class="hdr-left"><span class="code-badge">OB2</span><h2>Newborn Not Breathing at Birth (The First 60 Seconds)</h2></div><div class="hdr-right"><span class="place-badge">POST AT: Prepared Birth Kit</span></div></header><p class="use-when"><strong>USE WHEN:</strong> Newborn is limp, silent, blue, or only gasping after birth.</p><div class="first-box"><span class="first-tag">FIRST:</span> DRY BRISKLY (0–20s), discard wet towel, position head neutral, &amp; BREATHE BY 60 SECONDS.</div><ol class="step-list"><li>0–20 SECONDS (DRY &amp; WARM): Dry head, torso, and limbs briskly with warm clean towel (rubbing back/soles stimulates breathing), swap wet towel for dry warm blanket.</li>
@@ -824,21 +943,21 @@
 <li>DO NOT leave person alone after they wake up.</li></ul></div><div class="fill-grid"><div class="fill-hdr">WRITE IN BEFORE POSTING<span class="screen-only"> (OR PRE-FILL ABOVE)</span>:</div><div class="fill-item"><span class="fill-lbl">Naloxone Kit Location:</span><span class="fill-val"></span></div><div class="fill-item"><span class="fill-lbl">Local Emergency #:</span><span class="fill-val" data-prefill-key="emergency"></span></div></div><footer class="card-ftr"><span>Sources &amp; deeper manuals: MSF Clinical Guidelines · Overdose supportive care: MSF Clinical Guidelines</span><span>Emergency Reference Card · Verify local numbers yearly</span></footer></section><section class="prep-card card-hidden" id="card-stroke-chest-seizure-glucose" data-card-id="stroke-chest-seizure-glucose" data-mod="medical"><header class="card-hdr"><div class="hdr-left"><span class="code-badge">M3</span><h2>Chest Pain, Stroke (FAST), Seizure &amp; Low Blood Sugar</h2></div><div class="hdr-right"><span class="place-badge">POST AT: Fridge / Household Med Kit</span></div></header><p class="use-when"><strong>USE WHEN:</strong> Crushing chest pain, sudden face droop / arm weakness / slurred speech, active convulsion, or shaky/confused diabetic.</p><div class="first-box"><span class="first-tag">FIRST:</span> WRITE EXACT CLOCK TIME symptoms started &amp; match condition below.</div><ol class="step-list"><li><strong>CHEST PAIN / PRESSURE</strong> (jaw/arm/back pain, cold sweat): Sit semi-upright &amp; calm; chew 1 adult uncoated ASPIRIN (325 mg, or 4 x 81 mg) unless allergic or bleeding.</li>
 <li><strong>STROKE</strong> (Face droop, Arm drift, Slurred speech): Note exact &#x27;last seen normal&#x27; time (unlocks clot treatment); lay with head slightly elevated; give NOTHING to eat, drink, or swallow (NO aspirin!).</li>
 <li><strong>SEIZURE:</strong> Cushion head, clear sharp furniture, roll gently onto side once jerking slows, TIME IT (&gt;5 minutes or back-to-back seizures = life-threatening emergency).</li>
-<li><strong>LOW BLOOD SUGAR</strong> (&lt;70 mg/dL or shaky/sweaty diabetic): If AWAKE &amp; swallowing safely, give 15 g fast sugar (4 oz juice/regular soda, 1 tbsp sugar/honey, or 3–4 glucose tabs), recheck in 15 min. If UNCONSCIOUS -&gt; give glucagon kit ONLY, nothing by mouth.</li></ol><div class="dont-box"><div class="dont-hdr">&#10005; DO NOT:</div><ul><li>DO NOT put fingers, spoons, or objects into a seizing person&#x27;s mouth, or hold them down.</li>
+<li><strong>LOW BLOOD SUGAR</strong> (&lt;70 mg/dL or shaky/sweaty diabetic): If AWAKE &amp; swallowing safely, give 15 g fast sugar (4 oz juice/regular soda, 1 tbsp sugar/honey, or 3–4 glucose tabs), recheck in 15 min. If UNCONSCIOUS → give glucagon kit ONLY, nothing by mouth.</li></ol><div class="dont-box"><div class="dont-hdr">&#10005; DO NOT:</div><ul><li>DO NOT put fingers, spoons, or objects into a seizing person&#x27;s mouth, or hold them down.</li>
 <li>DO NOT give aspirin for suspected stroke, or pour juice into a drowsy/unconscious diabetic&#x27;s mouth.</li></ul></div><div class="fill-grid"><div class="fill-hdr">WRITE IN BEFORE POSTING<span class="screen-only"> (OR PRE-FILL ABOVE)</span>:</div><div class="fill-item"><span class="fill-lbl">Household Rescue Meds (Aspirin / Glucagon / Midazolam) Location:</span><span class="fill-val"></span></div></div><footer class="card-ftr"><span>Sources &amp; deeper manuals: MSF Clinical Guidelines · Medical emergencies: MSF Clinical Guidelines</span><span>Emergency Reference Card · Verify local numbers yearly</span></footer></section><section class="prep-card card-hidden" id="card-highrise-fire-shelter" data-card-id="highrise-fire-shelter" data-mod="housing"><header class="card-hdr"><div class="hdr-left"><span class="code-badge">U1</span><h2>High-Rise Fire: Stairs Evacuation vs. Seal Door in Place</h2></div><div class="hdr-right"><span class="place-badge">POST AT: Back of Apartment Front Door</span></div></header><p class="use-when"><strong>USE WHEN:</strong> Fire alarm, smoke in corridor/stairwell, or fire inside a multi-story apartment building.</p><div class="first-box"><span class="first-tag">FIRST:</span> NEVER USE ELEVATORS — check front door heat with back of hand BEFORE opening.</div><ol class="step-list"><li><strong>FIRE IN YOUR UNIT:</strong> Get everyone out, CLOSE your apartment front door firmly behind you (contains fire — do not lock), pull hallway alarm, and walk down clear stairs.</li>
 <li><strong>CORRIDOR OR STAIRWELL FULL</strong> OF SMOKE / HOT DOOR: STAY IN APARTMENT. Keep door closed, stuff wet towels/sheets tightly under bottom gap and tape/seal door edges &amp; vents.</li>
 <li><strong>SIGNAL FROM WINDOW:</strong> Call emergency dispatch with your exact floor and apartment number, hang a bright sheet at window (do NOT smash high-rise glass — draws hallway smoke into unit).</li></ol><div class="dont-box"><div class="dont-hdr">&#10005; DO NOT:</div><ul><li>DO NOT take an elevator during a fire alarm (opens onto fire floor or traps on power loss).</li>
-<li>Do not continue into thick smoke. Follow your building’s fire emergency plan and the instructions of responding firefighters.</li></ul></div><div class="fill-grid"><div class="fill-hdr">WRITE IN BEFORE POSTING<span class="screen-only"> (OR PRE-FILL ABOVE)</span>:</div><div class="fill-item"><span class="fill-lbl">Building Address, Floor &amp; Unit #:</span><span class="fill-val" data-prefill-key="address"></span></div><div class="fill-item"><span class="fill-lbl">Primary &amp; Secondary Stairwell Locations:</span><span class="fill-val"></span></div></div><footer class="card-ftr"><span>Sources &amp; deeper manuals: FDNY Apartment Building Emergency Preparedness Guide, sections 5C and 6A</span><span>Emergency Reference Card · Verify local numbers yearly</span></footer></section><section class="prep-card card-hidden" id="card-generator-battery-safety" data-card-id="generator-battery-safety" data-mod="power"><header class="card-hdr"><div class="hdr-left"><span class="code-badge">O1</span><h2>Generator Safety, Sub-Zero LiFePO4 Rules &amp; Stormlamp Access</h2></div><div class="hdr-right"><span class="place-badge">POST AT: Taped to Generator / LiFePO4 / Server</span></div></header><p class="use-when"><strong>USE WHEN:</strong> Starting backup power, charging solar/LiFePO4 batteries in cold weather, or waking Stormlamp server.</p><div class="first-box"><span class="first-tag">FIRST:</span> PLACE FUEL GENERATORS &gt;=20 FT OUTDOORS &amp; verify LiFePO4 battery temp is ABOVE 0°C (32°F) before charging.</div><ol class="step-list"><li><strong>GENERATOR RULES:</strong> Run &gt;=20 ft (6 m) outdoors away from windows; use heavy-duty outdoor extension cords OR an installed transfer switch/interlock. Let engine cool &gt;=5 min before refueling.</li>
-<li><strong>SUB</strong>-ZERO LiFePO4 RULE: Discharging works below freezing, but NEVER bulk-charge bare LiFePO4 cells (wall AC, generator, or solar) below 0°C / 32°F (causes metallic lithium plating &amp; internal short fire) — warm battery above 5°C / 41°F first.</li>
+<li>Do not continue into thick smoke. Follow your building’s fire emergency plan and the instructions of responding firefighters.</li></ul></div><div class="fill-grid"><div class="fill-hdr">WRITE IN BEFORE POSTING<span class="screen-only"> (OR PRE-FILL ABOVE)</span>:</div><div class="fill-item"><span class="fill-lbl">Building Address, Floor &amp; Unit #:</span><span class="fill-val" data-prefill-key="address"></span></div><div class="fill-item"><span class="fill-lbl">Primary &amp; Secondary Stairwell Locations:</span><span class="fill-val"></span></div></div><footer class="card-ftr"><span>Sources &amp; deeper manuals: FDNY Apartment Building Emergency Preparedness Guide, sections 5C and 6A</span><span>Emergency Reference Card · Verify local numbers yearly</span></footer></section><section class="prep-card card-hidden" id="card-generator-battery-safety" data-card-id="generator-battery-safety" data-mod="power"><header class="card-hdr"><div class="hdr-left"><span class="code-badge">O1</span><h2>Generator Safety, Sub-Zero LiFePO4 Rules &amp; Stormlamp Access</h2></div><div class="hdr-right"><span class="place-badge">POST AT: Taped to Generator / LiFePO4 / Server</span></div></header><p class="use-when"><strong>USE WHEN:</strong> Starting backup power, charging solar/LiFePO4 batteries in cold weather, or waking Stormlamp server.</p><div class="first-box"><span class="first-tag">FIRST:</span> PLACE FUEL GENERATORS &gt;=20 FT OUTDOORS &amp; verify LiFePO4 battery temp is ABOVE 32°F (0°C) before charging.</div><ol class="step-list"><li><strong>GENERATOR RULES:</strong> Run &gt;=20 ft (6 m) outdoors away from windows; use heavy-duty outdoor extension cords OR an installed transfer switch/interlock. Let engine cool &gt;=5 min before refueling.</li>
+<li><strong>SUB</strong>-ZERO LiFePO4 RULE: Discharging works below freezing, but NEVER bulk-charge bare LiFePO4 cells (wall AC, generator, or solar) below 32°F (0°C) (causes metallic lithium plating &amp; internal short fire); warm battery above 41°F (5°C) first.</li>
 <li><strong>SOLAR INPUT</strong> `Voc` LIMIT: Never wire solar panels in series above your inverter/power-station max open-circuit voltage (`Voc` rises ~15% in freezing morning sun!).</li>
-<li><strong>OPEN STORMLAMP ON ANY PHONE/LAPTOP:</strong> Connect to local Wi-Fi -&gt; open plain HTTP `:8081` (`/emergency`, `/maps`, `/kiwix/`; AI chat is linked from there). Suspend server when done to save battery.</li></ol><div class="dont-box"><div class="dont-hdr">&#10005; DO NOT:</div><ul><li>DO NOT plug a generator into a wall outlet (&#x27;suicide cord&#x27; backfeeds lethal high voltage to utility crews).</li>
-<li>DO NOT charge frozen LiFePO4 batteries (&lt;0°C / 32°F) or refuel a running/hot generator.</li></ul></div><div class="fill-grid"><div class="fill-hdr">WRITE IN BEFORE POSTING<span class="screen-only"> (OR PRE-FILL ABOVE)</span>:</div><div class="fill-item"><span class="fill-lbl">Local Wi-Fi SSID &amp; Stormlamp URL (e.g. http://192.168.1.50:8081):</span><span class="fill-val"></span></div><div class="fill-item"><span class="fill-lbl">Inverter Max Solar Voc Limit:</span><span class="fill-val"></span></div></div><footer class="card-ftr"><span>Sources &amp; deeper manuals: FEMA Food &amp; Water in an Emergency · Custom inverter &amp; battery manuals: /emergency/manuals</span><span>Emergency Reference Card · Verify local numbers yearly</span></footer></section><section class="prep-card card-hidden" id="card-blackout-radio-distress" data-card-id="blackout-radio-distress" data-mod="power"><header class="card-hdr"><div class="hdr-left"><span class="code-badge">O2</span><h2>No Phone Service: Emergency Radio Channels &amp; Mayday Script</h2></div><div class="hdr-right"><span class="place-badge">POST AT: Radio Pouch / Go-Bag</span></div></header><p class="use-when"><strong>USE WHEN:</strong> Cell towers and internet are down and you need weather alerts, local relays, or life-safety rescue.</p><div class="first-box"><span class="first-tag">FIRST:</span> LISTEN FIRST for 30 seconds before transmitting; hold mic 2 in from mouth &amp; speak slowly.</div><table class="ref-table"><thead><tr><th>Band / Service</th><th>Standard Calling / Alert Channel (Check Local Rules)</th></tr></thead><tbody><tr><td>AM / FM &amp; Weather Band</td><td>Local news stations; NOAA 162.400–162.550 MHz (US/CA)</td></tr><tr><td>License-Free Handhelds</td><td>FRS/GMRS Ch 1/20 (US/CA) · PMR446 Ch 1/8 (EU/UK) · UHF CB Ch 5 (AU/NZ)</td></tr><tr><td>VHF 2m Amateur Simplex</td><td>146.520 MHz (North America) · 145.500 MHz (EU/UK/AU)</td></tr><tr><td>Marine VHF (Coastal)</td><td>Channel 16 (156.800 MHz — international distress)</td></tr></tbody></table><ol class="step-list"><li><strong>LIFE-THREATENING DISTRESS CALL:</strong> Say &#x27;MAYDAY, MAYDAY, MAYDAY&#x27; -&gt; (1) WHO you are / callsign, (2) WHERE you are (address, landmark, or GPS lat/lon), (3) WHAT happened &amp; number injured, (4) HELP needed — then RELEASE PTT button and listen! (Note: simplex channels are not guaranteed to be monitored by rescue dispatch.)</li>
+<li><strong>OPEN STORMLAMP ON ANY PHONE/LAPTOP:</strong> Connect to local Wi-Fi → open plain HTTP `:8081` (`/emergency`, `/maps`, `/kiwix/`; AI chat is linked from there). Suspend server when done to save battery.</li></ol><div class="dont-box"><div class="dont-hdr">&#10005; DO NOT:</div><ul><li>DO NOT plug a generator into a wall outlet (&#x27;suicide cord&#x27; backfeeds lethal high voltage to utility crews).</li>
+<li>DO NOT charge frozen LiFePO4 batteries (&lt;32°F / 0°C) or refuel a running/hot generator.</li></ul></div><div class="fill-grid"><div class="fill-hdr">WRITE IN BEFORE POSTING<span class="screen-only"> (OR PRE-FILL ABOVE)</span>:</div><div class="fill-item"><span class="fill-lbl">Local Wi-Fi SSID &amp; Stormlamp URL (e.g. http://192.168.1.50:8081):</span><span class="fill-val"></span></div><div class="fill-item"><span class="fill-lbl">Inverter Max Solar Voc Limit:</span><span class="fill-val"></span></div></div><footer class="card-ftr"><span>Sources &amp; deeper manuals: FEMA Food &amp; Water in an Emergency · Custom inverter &amp; battery manuals: /emergency/manuals</span><span>Emergency Reference Card · Verify local numbers yearly</span></footer></section><section class="prep-card card-hidden" id="card-blackout-radio-distress" data-card-id="blackout-radio-distress" data-mod="power"><header class="card-hdr"><div class="hdr-left"><span class="code-badge">O2</span><h2>No Phone Service: Emergency Radio Channels &amp; Mayday Script</h2></div><div class="hdr-right"><span class="place-badge">POST AT: Radio Pouch / Go-Bag</span></div></header><p class="use-when"><strong>USE WHEN:</strong> Cell towers and internet are down and you need weather alerts, local relays, or life-safety rescue.</p><div class="first-box"><span class="first-tag">FIRST:</span> LISTEN FIRST for 30 seconds before transmitting; hold mic 2 in from mouth &amp; speak slowly.</div><table class="ref-table"><thead><tr><th>Band / Service</th><th>Standard Calling / Alert Channel (Check Local Rules)</th></tr></thead><tbody><tr><td>AM / FM &amp; Weather Band</td><td>Local news stations; NOAA 162.400–162.550 MHz (US/CA)</td></tr><tr><td>License-Free Handhelds</td><td>FRS/GMRS Ch 1/20 (US/CA) · PMR446 Ch 1/8 (EU/UK) · UHF CB Ch 5 (AU/NZ)</td></tr><tr><td>VHF 2m Amateur Simplex</td><td>146.520 MHz (North America) · 145.500 MHz (EU/UK/AU)</td></tr><tr><td>Marine VHF (Coastal)</td><td>Channel 16 (156.800 MHz — international distress)</td></tr></tbody></table><ol class="step-list"><li><strong>LIFE-THREATENING DISTRESS CALL:</strong> Say &#x27;MAYDAY, MAYDAY, MAYDAY&#x27; → (1) WHO you are / callsign, (2) WHERE you are (address, landmark, or GPS lat/lon), (3) WHAT happened &amp; number injured, (4) HELP needed — then RELEASE PTT button and listen! (Note: simplex channels are not guaranteed to be monitored by rescue dispatch.)</li>
 <li><strong>PHONE SATELLITE SOS:</strong> Walk to open sky away from trees/buildings and trigger built-in Satellite Emergency SOS if your phone/region supports it (or a dedicated satellite messenger).</li>
 <li><strong>SCHEDULED BATTERY SAVING:</strong> Monitor top of each hour for 5 minutes (&#x27;:00 to :05&#x27;) with family/neighbors rather than draining handheld radio batteries all day.</li></ol><div class="dont-box"><div class="dont-hdr">&#10005; DO NOT:</div><ul><li>DO NOT press transmit (PTT) with a broken or disconnected antenna — burns out radio transmitter.</li></ul></div><div class="fill-grid"><div class="fill-hdr">WRITE IN BEFORE POSTING<span class="screen-only"> (OR PRE-FILL ABOVE)</span>:</div><div class="fill-item"><span class="fill-lbl">Household Channel &amp; Tone:</span><span class="fill-val"></span></div><div class="fill-item"><span class="fill-lbl">Local Emergency Repeater (Freq / Offset / Tone):</span><span class="fill-val"></span></div></div><footer class="card-ftr"><span>Sources &amp; deeper manuals: DHS NIFOG Radio Guide · Full DHS NIFOG interoperability tables: DHS NIFOG Radio Guide</span><span>Emergency Reference Card · Verify local numbers yearly</span></footer></section><section class="prep-card card-hidden" id="card-heatstroke-hypothermia" data-card-id="heatstroke-hypothermia" data-mod="climate"><header class="card-hdr"><div class="hdr-left"><span class="code-badge">K1</span><h2>Heatstroke (Cool First!) &amp; Severe Hypothermia (Handle Gently)</h2></div><div class="hdr-right"><span class="place-badge">POST AT: Go-Bag / Vehicle</span></div></header><p class="use-when"><strong>USE WHEN:</strong> Hot weather + confusion/slurred speech/collapse (heatstroke), OR cold/wet exposure + violent shivering stopping / drowsiness.</p><div class="first-box"><span class="first-tag">FIRST:</span> HEATSTROKE = plunge/douse in cold water immediately. HYPOTHERMIA = move gently out of wind/wet.</div><ol class="step-list"><li><strong>HEATSTROKE</strong> (hot + confused/stumbling): Strip outer clothes; immerse trunk in cold water tub OR douse continuously with water + fan vigorously + pack ice/cold packs at neck, armpits, and groin for 15–20 min BEFORE transport.</li>
 <li><strong>SEVERE HYPOTHERMIA</strong> (cold + confused/drowsy/stiff): Keep person HORIZONTAL and handle like fragile glass (rough jostling triggers cardiac arrest). Cut off wet clothes; wrap in dry blankets + vapor barrier (tarp/trash bag) with warm water bottles at armpits/chest (not bare skin).</li>
 <li><strong>FROSTBITE</strong> (white/waxy/hard fingers or toes): Rewarm in warm water (37–39°C, comfortable to your elbow) ONLY if zero chance of refreezing.</li></ol><div class="dont-box"><div class="dont-hdr">&#10005; DO NOT:</div><ul><li>DO NOT give fever pills (Tylenol/ibuprofen) for heatstroke — they do nothing and harm liver/kidneys.</li>
 <li>DO NOT rub frostbitten/hypothermic limbs, put in hot shower, or give alcohol.</li></ul></div><div class="fill-grid"><div class="fill-hdr">WRITE IN BEFORE POSTING<span class="screen-only"> (OR PRE-FILL ABOVE)</span>:</div><div class="fill-item"><span class="fill-lbl">Local Emergency #:</span><span class="fill-val" data-prefill-key="emergency"></span></div></div><footer class="card-ftr"><span>Sources &amp; deeper manuals: JTS Prolonged Casualty Care · MSF Clinical Guidelines · Environmental emergencies: JTS Prolonged Casualty Care</span><span>Emergency Reference Card · Verify local numbers yearly</span></footer></section><section class="prep-card card-hidden" id="card-air-radiation-shelter" data-card-id="air-radiation-shelter" data-mod="climate"><header class="card-hdr"><div class="hdr-left"><span class="code-badge">K2</span><h2>Chemical Plume or Fallout: Get Inside, Stay Inside, Stay Tuned</h2></div><div class="hdr-right"><span class="place-badge">POST AT: Basement / Interior Shelter Room</span></div></header><p class="use-when"><strong>USE WHEN:</strong> Chemical rail/plant leak order, choking outdoor chemical cloud, OR blinding nuclear flash/blast wave.</p><div class="first-box"><span class="first-tag">FIRST:</span> GET INSIDE NEAREST BRICK/CONCRETE BUILDING WITHIN 10–15 MINUTES &amp; shut all windows/HVAC.</div><ol class="step-list"><li><strong>SHUT AIR INTAKES IMMEDIATELY:</strong> Close windows, fireplace dampers, exhaust fans, and turn off furnace/AC.</li>
-<li><strong>PICK RIGHT FLOOR:</strong> Heavy CHEMICAL gas/smoke -&gt; go to an ABOVE-GROUND interior windowless room and tape plastic over vents/door cracks. NUCLEAR FALLOUT -&gt; go to the DEEPEST BASEMENT or center-most core of a multi-story concrete/brick building (away from roof and outer walls) for &gt;=24–48 hours.</li>
+<li><strong>PICK RIGHT FLOOR:</strong> Heavy CHEMICAL gas/smoke → go to an ABOVE-GROUND interior windowless room and tape plastic over vents/door cracks. NUCLEAR FALLOUT → go to the DEEPEST BASEMENT or center-most core of a multi-story concrete/brick building (away from roof and outer walls) for &gt;=24–48 hours.</li>
 <li><strong>DECONTAMINATE IF CAUGHT OUTSIDE:</strong> Strip outer clothes before entering shelter (removes ~90% of dust/chemical; seal in plastic bag outside). Shower gently with soap and lukewarm water — do NOT use hair conditioner (binds radioactive particles to hair!).</li></ol><div class="dont-box"><div class="dont-hdr">&#10005; DO NOT:</div><ul><li>DO NOT look at a blinding flash (blindness) or drive into traffic trying to outrun fallout dust.</li>
 <li>DO NOT take potassium iodide (KI) unless public health confirms radioactive iodine release (never substitute liquid iodine cleaner!).</li></ul></div><div class="fill-grid"><div class="fill-hdr">WRITE IN BEFORE POSTING<span class="screen-only"> (OR PRE-FILL ABOVE)</span>:</div><div class="fill-item"><span class="fill-lbl">Designated Shelter Room in Our Home:</span><span class="fill-val"></span></div><div class="fill-item"><span class="fill-lbl">Battery AM/FM/NOAA Radio Location:</span><span class="fill-val"></span></div></div><footer class="card-ftr"><span>Sources &amp; deeper manuals: FEMA Food &amp; Water in an Emergency · Shelter &amp; water protection: FEMA Food &amp; Water in an Emergency</span><span>Emergency Reference Card · Verify local numbers yearly</span></footer></section><section class="prep-card card-hidden" id="card-pet-emergency" data-card-id="pet-emergency" data-mod="pets"><header class="card-hdr"><div class="hdr-left"><span class="code-badge">P1</span><h2>Injured, Overheated, or Poisoned Dog / Cat</h2></div><div class="hdr-right"><span class="place-badge">POST AT: By Leash / Pet Carrier</span></div></header><p class="use-when"><strong>USE WHEN:</strong> Pet hit/bleeding, collapsing/panting heavily in heat, choking, or ate toxic human food/medication/plant.</p><div class="first-box"><span class="first-tag">FIRST:</span> PROTECT YOURSELF FIRST: Gently muzzle injured/panicked pet with gauze/leash (EXCEPT if vomiting or struggling to breathe).</div><ol class="step-list"><li><strong>BLEEDING / TRAUMA:</strong> Press clean gauze firmly on wound for 5+ min; slide injured pet onto a flat board, towel, or bin lid to carry so spine stays straight.</li>
 <li><strong>PET HEATSTROKE</strong> (heavy frantic panting, brick-red gums, collapse — urgent in short-nosed breeds!): Move to shade/AC, wet coat/belly/paw pads thoroughly with COOL (NOT ice-cold) tap water + fan continuously on the way to the vet.</li>
@@ -852,6 +971,8 @@
   const modBoxes = Array.from(document.querySelectorAll('.mod-toggle'));
   const cardBoxes = Array.from(document.querySelectorAll('.card-toggle'));
   const countEl = document.getElementById('sel-count');
+  const headerPrintBtn = document.getElementById('btn-print-binder');
+  if (headerPrintBtn) headerPrintBtn.addEventListener('click', () => window.print());
   const printSelectedBtn = document.getElementById('print-selected');
   if (printSelectedBtn) printSelectedBtn.addEventListener('click', () => window.print());
 
@@ -944,12 +1065,65 @@
     } catch (_) {}
   }
 
+  function applySituationDefaults() {
+    try {
+      const sit = JSON.parse(localStorage.getItem('stormlamp-situation') || 'null');
+      const supplies = JSON.parse(localStorage.getItem('stormlamp_prep_v2') || 'null');
+      const addMods = new Set();
+      if (sit && typeof sit === 'object') {
+        if (sit.home === 'highrise') addMods.add('housing');
+        const wx = Array.isArray(sit.weather) ? sit.weather : [];
+        if (wx.includes('cold') || wx.includes('hot')) addMods.add('climate');
+        const hh = Array.isArray(sit.household) ? sit.household : [];
+        if (hh.includes('baby') || hh.includes('infant')) {
+          addMods.add('birth');
+          addMods.add('infant');
+          infantHousehold = true;
+        }
+        if (hh.includes('pets') || hh.includes('pet')) addMods.add('pets');
+        if (hh.includes('medical') || hh.includes('frail')) addMods.add('medical');
+      }
+      if (supplies && typeof supplies === 'object') {
+        if (supplies.pregnantOrNursing) addMods.add('birth');
+        if (Number(supplies.infants) > 0) {
+          addMods.add('infant');
+          infantHousehold = true;
+        }
+        if (Number(supplies.dogs) > 0 || Number(supplies.cats) > 0) addMods.add('pets');
+        if (Array.isArray(supplies.meds) && supplies.meds.length > 0) addMods.add('medical');
+        if (
+          Array.isArray(supplies.conds) &&
+          (supplies.conds.includes('extreme_cold') || supplies.conds.includes('extreme_heat'))
+        ) {
+          addMods.add('climate');
+        }
+        if (
+          Array.isArray(supplies.gear) &&
+          (supplies.gear.includes('generator') || supplies.gear.includes('power_station'))
+        ) {
+          addMods.add('power');
+        }
+      }
+      if (addMods.size === 0) return;
+      for (const mb of modBoxes) {
+        if (!addMods.has(mb.value)) continue;
+        mb.checked = true;
+        for (const cb of cardBoxes) {
+          if (cb.dataset.mod === mb.value) cb.checked = true;
+        }
+      }
+    } catch (_) {}
+  }
+
   function restoreState() {
     let saved = null;
     try {
       saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
     } catch (_) {}
-    if (!saved || typeof saved !== 'object') return;
+    if (!saved || typeof saved !== 'object') {
+      if (!urlParams.has('preset')) applySituationDefaults();
+      return;
+    }
     // A link that names a preset or print size wins over what was saved.
     if (!urlParams.has('preset')) {
       infantHousehold = saved.infantHousehold === true;

@@ -859,10 +859,10 @@ def render_gear_page(
         (
             "inference_server",
             "inference-server",
-            "4. Optional: a computer for AI at home",
+            "4. A computer for AI at home",
             (
-                "Most households can skip this. Keep it separate from the library computer, "
-                "so you can switch it off in an outage to save battery."
+                "Skip this if you only want the manuals, maps, and checklists. Keep it separate "
+                "from the library computer, so you can switch it off in an outage to save battery."
             ),
         ),
     )
@@ -920,7 +920,7 @@ def render_gear_page(
     <a class="jump-link" href="#power-ups">Backup power</a>
     <a class="jump-link" href="#library-host">Library computer</a>
     <a class="jump-link" href="#storage">Storage</a>
-    <a class="jump-link" href="#inference-server">AI computer (optional)</a>
+    <a class="jump-link" href="#inference-server">AI computer</a>
     <a class="jump-link" href="#setup-details">Setup details</a>
   </nav>
 
@@ -929,16 +929,16 @@ def render_gear_page(
   <details class="fold-sec" id="setup-details">
     <summary>
       <h2>Setup details for the person installing it</h2>
-      <p>How the library, its storage and the optional AI computer fit together, with power
+      <p>How the library, its storage, and an AI computer fit together, with power
         figures for each kind of hardware.</p>
     </summary>
     <div class="fold-body">
   <section class="panel" id="roles">
     <h2 style="margin:0 0 0.25rem; font-size:1.08rem;">
-      Separate Library Host, Corpus Storage &amp; Optional /v1 Inference
+      Separate Library Host, Corpus Storage &amp; Local /v1 Inference
     </h2>
     <p style="margin:0; font-size:0.86rem; color:var(--muted);">
-      Stormlamp decouples CPU library serving from optional AI inference over a single
+      Stormlamp decouples CPU library serving from AI inference over a single
       <code>LLM_BASE_URL</code>. Keeping these roles separate lets you shut down high-watt GPUs
       during a multi-day power outage while phones still reach <code>:8081/emergency</code>.
     </p>
@@ -966,13 +966,13 @@ def render_gear_page(
         </p>
       </div>
       <div class="role-card">
-        <h3>Optional /v1 Inference</h3>
+        <h3>Local /v1 Inference</h3>
         <div class="watt-strip">
           <span class="watt-pill">Idle: 5&ndash;45 W</span>
           <span class="watt-pill load">Load: 35&ndash;240 W</span>
         </div>
         <p>
-          Optional Ollama / LM Studio / llama.cpp host. Power off or idle-suspend during grid
+          Dedicated Ollama / LM Studio / llama.cpp host. Power off or idle-suspend during grid
           outages; Stormlamp automatically falls back to offline search.
         </p>
       </div>
@@ -1063,8 +1063,8 @@ def render_gear_page(
             <td class="col-watts" data-label="Load">15&ndash;2,000 W</td>
             <td data-label="Tradeoffs">
               Leaving an AC inverter ON burns 10&ndash;25 W even at zero load; power
-              mini-PCs/routers over DC/USB-C whenever possible and respect the 0&deg;C LiFePO4
-              charge cutoff.
+              mini-PCs/routers over DC/USB-C whenever possible and respect the 32&deg;F (0&deg;C)
+              LiFePO4 charge cutoff.
             </td>
           </tr>
         </tbody>
@@ -1078,7 +1078,7 @@ def render_gear_page(
 
   <footer class="site-ftr">
     Stormlamp Hardware &amp; Gear Guide &middot;
-    <a href="{link("")}">Home</a> &middot;
+    <a href="{link("")}">{"Library" if site.href("") == "/emergency" else "Home"}</a> &middot;
     <a href="{link("binder/")}">Print Cards</a> &middot;
     <a href="{link("prep/")}">Supply Planner</a> &middot;
     <a href="{link("calc/")}">Calculators</a> &middot;

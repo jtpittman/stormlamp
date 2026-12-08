@@ -2128,7 +2128,8 @@ def test_self_hosted_portal_aed_ux_cleanliness(sample_clinical_corpus: Path) -> 
         assert "Map: Dark" in maps_html
         assert "Daylight Mode" not in maps_html
         assert "HF/VHF azimuth" not in maps_html
+        assert 'href="/emergency/upload">Add Manuals</a>' in manuals_html
         assert 'href="/emergency">Library</a>' in maps_html
-        assert 'href="/emergency/upload">Add Manuals</a>' in maps_html
+        assert 'href="/emergency/plan">Plan</a>' in maps_html
 
 

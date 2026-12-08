@@ -8,10 +8,6 @@ services:
     profiles:
       - full-ai
 
-  open-webui:
-    profiles:
-      - full-ai
-
   tool-server:
     environment:
       LLM_MODE: "none"

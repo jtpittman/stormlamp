@@ -107,6 +107,7 @@ class StormlampSettings:
     llm_probe_timeout_seconds: float
     tool_server_api_key: str
     upload_api_key: str
+    admin_passcode: str
     allow_unsafe_models: bool
     allow_unsafe_vision_model: bool
     allow_private_corpus_cloud_egress: bool
@@ -129,6 +130,10 @@ class StormlampSettings:
     @property
     def index_db_path(self) -> Path:
         return self.corpus_root / "index" / "catalog.sqlite"
+
+    @property
+    def chats_db_path(self) -> Path:
+        return self.corpus_root / "index" / "chats.sqlite"
 
     @property
     def lockfile_path(self) -> Path:
@@ -276,6 +281,13 @@ def load_settings(
             "UPLOAD_API_KEY is still set to an example placeholder; "
             "leave UPLOAD_API_KEY empty for frictionless LAN uploads or set a real passcode."
         )
+    raw_admin_passcode = merged.get("ADMIN_PASSCODE", "").strip()
+    if raw_admin_passcode in PLACEHOLDER_API_KEYS:
+        raise ValueError(
+            "ADMIN_PASSCODE is still set to an example placeholder; "
+            "leave ADMIN_PASSCODE empty for open LAN settings or set a real passcode."
+        )
+    admin_passcode = raw_admin_passcode or upload_api_key
 
     manifest_path = Path(get_str("STORMLAMP_MANIFEST", str(root / "manifest.toml"))).resolve()
     binder_dir = Path(get_str("STORMLAMP_BINDER_DIR", str(root / "binder"))).resolve()
@@ -306,6 +318,7 @@ def load_settings(
         llm_probe_timeout_seconds=probe_timeout_s,
         tool_server_api_key=tool_server_api_key,
         upload_api_key=upload_api_key,
+        admin_passcode=admin_passcode,
         allow_unsafe_models=allow_unsafe_models,
         allow_unsafe_vision_model=allow_unsafe_vision_model,
         allow_private_corpus_cloud_egress=allow_private_corpus_cloud_egress,

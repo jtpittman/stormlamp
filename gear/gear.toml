@@ -68,7 +68,7 @@ spec = "BPA-free HDPE #2, integrated carry handle and ventable spigot"
 id = "bathtub_bladder"
 name = "Apartment Option: Food-Grade Bathtub Water Bladder"
 spec = "Single-use BPA-free food-grade LDPE liner (60-100 gal) + hand siphon"
-buy_locally_note = "Optional pre-storm backup for apartments while tap water still flows; store flat next to your tub and fill ahead of incoming storms."
+buy_locally_note = "Pre-storm backup for apartments while tap water still flows; store flat next to your tub and fill ahead of incoming storms."
 
 # ------------------------------------------------------------------------------
 
@@ -105,13 +105,13 @@ summary = "Everyday first-aid basics from a pharmacy, plus a tourniquet and pres
 chain_of_custody_note = "Purchase tourniquets, hemostatic agents, and sterile trauma dressings strictly from the manufacturer or authorized medical distributors to ensure verified CoTCCC windlass strength, sterile lot dates, and unbroken chain of custody."
 specs = [
   "Everyday basics: nitrile gloves, sterile 4x4 gauze, roller gauze, medical tape, irrigation syringe, tweezers, and a fast-read digital thermometer.",
-  "Optional Stop-the-Bleed add-on: CoTCCC-recommended tourniquet (CAT Gen 7 or SOFTT-W), compressed sterile gauze, and pressure dressing.",
+  "Serious bleeding kit: CoTCCC-recommended tourniquet (CAT Gen 7 or SOFTT-W), compressed sterile gauze, and pressure dressing.",
   "Audit sterile expiration dates yearly; take a free local Stop the Bleed class before you ever need a tourniquet.",
 ]
 
 [[items.components]]
 id = "trauma_add_on"
-name = "CoTCCC Hemorrhage-Control Trauma Add-On"
+name = "CoTCCC Hemorrhage-Control Trauma Kit"
 spec = "CoTCCC-recommended windlass tourniquet + compressed sterile gauze + pressure bandage"
 
 [[items.components]]
@@ -170,7 +170,7 @@ id = "radio"
 surfaces = ["prep", "gear"]
 prep_item_id = "radio"
 gear_section = "durable_prep"
-title = "Battery AM/FM Radio (weather alerts optional)"
+title = "Battery AM/FM & Weather Alert Radio"
 risk_class = "standard"
 summary = "AA-powered AM/FM radio that keeps receiving news and instructions when cell towers and internet fail. Weather alerts are a useful extra in the US."
 specs = [
@@ -221,11 +221,11 @@ stormlamp_mode = "power"
 idle_watts = "10-25 W (AC inverter ON) / 1-3 W (DC-only)"
 load_watts = "1,000-2,000 W continuous AC"
 summary = "A large rechargeable battery with a folding solar panel, for medical devices, a fridge and the library computer."
-chain_of_custody_note = "High-energy LiFePO4 stations contain 1-2+ kWh of stored energy and high-current inverters. Purchase UL 2743 listed systems directly from the manufacturer or authorized distributors for verified BMS firmware, 0 C charge lockout, and warranty/recall support."
+chain_of_custody_note = "High-energy LiFePO4 stations contain 1-2+ kWh of stored energy and high-current inverters. Purchase UL 2743 listed systems directly from the manufacturer or authorized distributors for verified BMS firmware, 32°F (0°C) charge lockout, and warranty/recall support."
 specs = [
   "LiFePO4 (LFP) chemistry ONLY (3,000+ cycles, dramatically safer thermal profile than NMC).",
-  "UL 2743 / CE safety listing, pure sine wave AC output matched to local voltage (120V/230V), and verified 0 C (32 F) low-temperature charging cutoff.",
-  "Fast AC wall recharge rate (0-80% in ~1 hour) matters during rolling blackouts when grid power only returns for 1-2 hours at a time.",
+  "UL 2743 / CE safety listing, pure sine wave AC output matched to local voltage (120V/230V), and verified 32°F (0°C) low-temperature charging cutoff.",
+  "Fast AC wall recharge rate (0-80% in ~1 hour) helps during rolling blackouts when grid power only returns for 1-2 hours at a time.",
   "Keep AC inverter OFF when powering only DC/USB-C loads — AC inverters burn 10-25 W idle continuously.",
   "Standard MC4 / XT60 solar input; check cold-weather panel Voc against the station's MPPT voltage ceiling.",
 ]
@@ -291,7 +291,7 @@ specs = [
 [[items.components]]
 id = "sleeping_bag"
 name = "ISO-Rated Synthetic Sleeping Bag"
-spec = "ISO/EN comfort rated (~20 F / -6 C for cold climates), synthetic insulation"
+spec = "ISO/EN comfort rated (~20°F / -6°C for cold climates), synthetic insulation"
 
 # Gear page only. Shutoff tools used to be bundled into cold_gear (for draining pipes before
 # a freeze); they are for a broken gas or water line after an earthquake, fire or storm, so
@@ -480,7 +480,7 @@ spec = "LiFePO4, <10 ms UPS mode, 100 W USB-C + 12V DC outputs"
 id = "optional_offgrid_comms"
 surfaces = ["gear"]
 gear_section = "durable_prep"
-title = "Optional: Off-Grid Radios & Satellite Messaging"
+title = "Two-Way Radios & Satellite Messaging"
 risk_class = "standard"
 idle_watts = "<0.2 W (LoRa) / 25-40 W (Starlink)"
 load_watts = "0.5 W tx (LoRa) / 60 W peak (Starlink)"
@@ -498,7 +498,7 @@ tradeoffs = [
 
 [[items.components]]
 id = "meshtastic_nodes"
-name = "Optional Pre-Configured Neighborhood Mesh (Meshtastic nRF52840 Nodes)"
+name = "Pre-Configured Neighborhood Mesh (Meshtastic nRF52840 Nodes)"
 spec = "Region-matched LoRa band (US915 / EU868 / etc.), nRF52840 chipset (e.g. RAK WisBlock or SenseCAP T1000-E)"
 
 [[items.components]]

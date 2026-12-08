@@ -1,6 +1,6 @@
 services:
   # Bridges primary and optional fallback /v1 endpoints onto the isolated internal bridge
-  # (:28001 / :28002) so tool-server and open-webui stay on `internal: true` by default.
+  # (:28001 / :28002) so tool-server and kiwix-serve stay on `internal: true` by default.
   # Works out of the box on macOS/Windows Docker Desktop (`host.docker.internal`) and Cloud HTTPS;
   # add `-f compose.linux-hostnet.yaml` on Linux hosts where Ollama binds strictly to 127.0.0.1.
   llm-gateway:
@@ -106,7 +106,7 @@ services:
       FALLBACK_OPENAI_MODEL: "${FALLBACK_OPENAI_MODEL:-}"
       TOOL_SERVER_API_KEY: "${TOOL_SERVER_API_KEY:-${WEBUI_SECRET_KEY:-}}"
       UPLOAD_API_KEY: "${UPLOAD_API_KEY:-}"
-      # Host port the AI chat is published on, so library pages on :8081 can link to it.
+      ADMIN_PASSCODE: "${ADMIN_PASSCODE:-}"
       CHAT_HTTP_PORT: "${CHAT_HTTP_PORT:-8084}"
       OFFLINE_SEARCH_FALLBACK: "${OFFLINE_SEARCH_FALLBACK:-true}"
       LLM_CONNECT_TIMEOUT_SECONDS: "${LLM_CONNECT_TIMEOUT_SECONDS:-2.5}"
@@ -185,95 +185,10 @@ services:
     networks:
       - stormlamp_internal
 
-  # Blackout-safe Open WebUI (HF/Transformers strictly offline; routed via grounded tool-server;
-  # never receives upstream cloud OPENAI_API_KEY)
-  open-webui:
-    image: ghcr.io/open-webui/open-webui:v0.9.4
-    container_name: stormlamp-open-webui
-    restart: unless-stopped
-    cap_drop:
-      - ALL
-    security_opt:
-      - no-new-privileges:true
-    depends_on:
-      - llm-gateway
-      - tool-server
-    entrypoint:
-      - /bin/bash
-      - -ec
-      - |
-        has_hf_weights() {
-          local d="$$1"
-          [ -f "$$d/config.json" ] && compgen -G "$$d/*.safetensors" > /dev/null
-        }
-        if [ -z "$${RAG_EMBEDDING_MODEL:-}" ]; then
-          if has_hf_weights /models/embeddings/bge-m3; then
-            export RAG_EMBEDDING_MODEL="/models/embeddings/bge-m3"
-          elif has_hf_weights /models/embeddings/BAAI--bge-m3; then
-            export RAG_EMBEDDING_MODEL="/models/embeddings/BAAI--bge-m3"
-          elif has_hf_weights /models/embeddings/BAAI--bge-large-en-v1.5; then
-            export RAG_EMBEDDING_MODEL="/models/embeddings/BAAI--bge-large-en-v1.5"
-          else
-            export RAG_EMBEDDING_MODEL="sentence-transformers/all-MiniLM-L6-v2"
-          fi
-        fi
-        if [ -z "$${RAG_RERANKING_MODEL:-}" ]; then
-          if has_hf_weights /models/embeddings/bge-reranker-v2-m3; then
-            export RAG_RERANKING_MODEL="/models/embeddings/bge-reranker-v2-m3"
-          elif has_hf_weights /models/embeddings/BAAI--bge-reranker-v2-m3; then
-            export RAG_RERANKING_MODEL="/models/embeddings/BAAI--bge-reranker-v2-m3"
-          fi
-        fi
-        if [ -f start.sh ]; then
-          if [ -z "$${WEBUI_SECRET_KEY:-}" ] || [ "$${WEBUI_SECRET_KEY}" = "change-me" ] || [ "$${WEBUI_SECRET_KEY}" = "replace-with-local-random-32byte-hex-before-compose-up" ]; then
-            printf 'ERROR: set a strong random WEBUI_SECRET_KEY in .env before starting open-webui\n' >&2
-            exit 1
-          fi
-        fi
-        exec bash start.sh
-    environment:
-      WEBUI_NAME: "${WEBUI_NAME:-Stormlamp}"
-      OFFLINE_MODE: "${OPEN_WEBUI_OFFLINE_MODE:-false}"
-      HF_HUB_OFFLINE: "1"
-      TRANSFORMERS_OFFLINE: "1"
-      ENABLE_PERSISTENT_CONFIG: "false"
-      USE_OLLAMA_DOCKER: "false"
-      ENABLE_OLLAMA_API: "false"
-      ENABLE_OPENAI_API: "true"
-      OPENAI_API_BASE_URL: "http://tool-server:8090/v1"
-      OPENAI_API_KEY: "${TOOL_SERVER_API_KEY:-${WEBUI_SECRET_KEY:-local-stormlamp}}"
-      ENABLE_WEB_SEARCH: "${ENABLE_WEB_SEARCH:-false}"
-      WEB_SEARCH_ENGINE: "${WEB_SEARCH_ENGINE:-exa}"
-      WEB_SEARCH_RESULT_COUNT: "${WEB_SEARCH_RESULT_COUNT:-5}"
-      EXA_API_KEY: "${EXA_API_KEY:-}"
-      KAGI_SEARCH_API_KEY: "${KAGI_API_KEY:-}"
-      BRAVE_SEARCH_TOKEN: "${BRAVE_API_KEY:-}"
-      WEB_LOADER_ENGINE: "playwright"
-      PLAYWRIGHT_WS_URL: "${PLAYWRIGHT_WS_URL:-}"
-      RAG_EMBEDDING_ENGINE: ""
-      RAG_EMBEDDING_MODEL: "${OPEN_WEBUI_RAG_EMBEDDING_MODEL:-}"
-      RAG_RERANKING_MODEL: "${OPEN_WEBUI_RAG_RERANKING_MODEL:-}"
-      ENABLE_COMMUNITY_SHARING: "false"
-      # Microphone features cannot work over plain HTTP, and phone keyboards already offer
-      # dictation into any text box. Hide voice input and voice calls for household accounts
-      # (the first, admin account still sees them).
-      USER_PERMISSIONS_CHAT_STT: "false"
-      USER_PERMISSIONS_CHAT_CALL: "false"
-      ENABLE_VERSION_UPDATE_CHECK: "false"
-      ENABLE_EVALUATION_ARENA_MODELS: "false"
-      SCARF_NO_ANALYTICS: "true"
-      DO_NOT_TRACK: "true"
-      ANONYMIZED_TELEMETRY: "false"
-      WEBUI_SECRET_KEY: "${WEBUI_SECRET_KEY:-}"
-    volumes:
-      - stormlamp-webui-data:/app/backend/data
-      - "${MODELS_EMBED_ROOT:-/data/models/embeddings}:/models/embeddings:ro"
-    networks:
-      - stormlamp_internal
-
   # Publishes ONLY explicit BIND_IP ports:
-  #   - Plain HTTP (:8084) grounded chat + phone photo uploads, plus the full portal
-  #   - Plain HTTP (:8081) emergency static library, offline maps & Kiwix (no chat)
+  #   - Plain HTTP (:8081) unified Emergency Library, Plans, Supply Planner, Calculators,
+  #     Print Cards, Maps, Kiwix, Native AI Chat (/emergency/chat), and Admin (/emergency/admin)
+  #   - Plain HTTP (:8084) compatibility port redirecting cleanly to :8081/emergency/chat
   edge-proxy:
     image: caddy:2.11.2-alpine
     container_name: stormlamp-edge-proxy
@@ -285,13 +200,12 @@ services:
     security_opt:
       - no-new-privileges:true
     depends_on:
-      - open-webui
       - tool-server
       - kiwix-serve
     environment:
       STORMLAMP_HOSTNAME: "${STORMLAMP_HOSTNAME:-stormlamp.local}"
       BIND_IP: "${BIND_IP:-127.0.0.1}"
-      WEBUI_UPSTREAM: "${WEBUI_UPSTREAM:-open-webui:8080}"
+      EMERGENCY_HTTP_PORT: "${EMERGENCY_HTTP_PORT:-8081}"
       LITE_STATIC_ONLY: "${LITE_STATIC_ONLY:-false}"
     ports:
       - "${BIND_IP:-127.0.0.1}:${CHAT_HTTP_PORT:-8084}:8084"
@@ -306,8 +220,6 @@ services:
       - stormlamp_internal
 
 volumes:
-  stormlamp-webui-data:
-    name: "${STORMLAMP_WEBUI_VOLUME:-stormlamp-webui-data}"
   stormlamp-caddy-data:
     name: "${STORMLAMP_CADDY_DATA_VOLUME:-stormlamp-caddy-data}"
   stormlamp-caddy-config:
@@ -325,7 +237,7 @@ networks:
         - subnet: "${STORMLAMP_INTERNAL_SUBNET:-172.31.240.0/24}"
           gateway: "${STORMLAMP_INTERNAL_GATEWAY:-172.31.240.1}"
 
-  # Outbound /v1 inference bridge attached ONLY to llm-gateway (never tool-server/kiwix/open-webui)
+  # Outbound /v1 inference bridge attached ONLY to llm-gateway (never tool-server or kiwix-serve)
   stormlamp_llm_egress:
     name: "${STORMLAMP_LLM_EGRESS_NETWORK:-stormlamp-llm-egress}"
     driver: bridge

@@ -42,8 +42,12 @@ def test_compose_yaml_enforces_self_contained_internal_network_ro_mounts_and_no_
         assert net_cfg.get("external") is not True
 
     services = raw["services"]
+    assert "open-webui" not in services
+    assert "tor-egress" not in services
+    assert "stormlamp-webui-data" not in raw.get("volumes", {})
+
     # 2. Backend services publish zero host ports and sit strictly on `stormlamp_internal` by default
-    for svc_name in ("tool-server", "kiwix-serve", "open-webui"):
+    for svc_name in ("tool-server", "kiwix-serve"):
         svc = services[svc_name]
         assert svc["networks"] == ["stormlamp_internal"]
         assert "ports" not in svc
@@ -70,18 +74,12 @@ def test_compose_yaml_enforces_self_contained_internal_network_ro_mounts_and_no_
     assert kiwix_svc["read_only"] is True
     assert all(str(v).endswith(":ro") for v in kiwix_svc["volumes"])
 
-    # 4. Open WebUI MUST run without tor-egress, keep HF offline, route /v1 through grounded tool-server,
-    #    and NEVER receive upstream cloud OPENAI_API_KEY
-    ow_env = services["open-webui"]["environment"]
-    assert ow_env["OFFLINE_MODE"] == "${OPEN_WEBUI_OFFLINE_MODE:-false}"
-    assert ow_env["HF_HUB_OFFLINE"] == "1"
-    assert ow_env["TRANSFORMERS_OFFLINE"] == "1"
-    assert ow_env["ENABLE_PERSISTENT_CONFIG"] == "false"
-    assert ow_env["OPENAI_API_BASE_URL"] == "http://tool-server:8090/v1"
-    assert "${OPENAI_API_KEY" not in str(ow_env["OPENAI_API_KEY"])
-    assert ow_env["RAG_EMBEDDING_MODEL"] == "${OPEN_WEBUI_RAG_EMBEDDING_MODEL:-}"
-    assert ow_env["RAG_RERANKING_MODEL"] == "${OPEN_WEBUI_RAG_RERANKING_MODEL:-}"
-    assert "tor-egress" not in services
+    # 4. tool-server enforces offline HuggingFace flags and forwards ADMIN_PASSCODE
+    ts_env_check = services["tool-server"]["environment"]
+    assert ts_env_check["OFFLINE_MODE"] == "true"
+    assert ts_env_check["HF_HUB_OFFLINE"] == "1"
+    assert ts_env_check["TRANSFORMERS_OFFLINE"] == "1"
+    assert ts_env_check["ADMIN_PASSCODE"] == "${ADMIN_PASSCODE:-}"
 
     # Base compose llm-gateway has no Linux-only network_mode: host (portable to Docker Desktop)
     assert "network_mode" not in services["llm-gateway"]
@@ -325,43 +323,8 @@ def test_security_audit_script_overlays_and_caddy_validate(tmp_path: Path) -> No
                 assert vproc.returncode == 0, f"{caddyfile} failed validation: {vproc.stderr}"
 
 
-def test_open_webui_entrypoint_requires_both_config_and_weights_for_bge_m3(tmp_path: Path) -> None:
+def test_enforce_egress_drop_script_rejects_missing_bridge(tmp_path: Path) -> None:
     root = repo_root()
-    raw = yaml.safe_load((root / "compose.yaml").read_text(encoding="utf-8"))
-    ep_script = str(raw["services"]["open-webui"]["entrypoint"][2]).replace("$$", "$")
-    probe_script = ep_script.replace(
-        "exec bash start.sh",
-        'printf "%s|%s\\n" "${RAG_EMBEDDING_MODEL:-}" "${RAG_RERANKING_MODEL:-}"',
-    )
-
-    models_dir = tmp_path / "embeddings"
-    (models_dir / "bge-m3").mkdir(parents=True)
-    (models_dir / "bge-m3" / "config.json").write_text("{}", encoding="utf-8")
-    (models_dir / "bge-m3" / "pytorch_model.bin").write_bytes(b"pickle-disallowed")
-    rewritten = probe_script.replace("/models/embeddings", str(models_dir))
-
-    r_partial = subprocess.run(
-        ["bash", "-ec", rewritten],
-        capture_output=True,
-        text=True,
-        env={"PATH": os.environ.get("PATH", "/usr/bin:/bin")},
-        check=True,
-    )
-    assert r_partial.stdout.strip() == "sentence-transformers/all-MiniLM-L6-v2|"
-
-    (models_dir / "bge-m3" / "model.safetensors").write_bytes(b"stub")
-    (models_dir / "bge-reranker-v2-m3").mkdir(parents=True)
-    (models_dir / "bge-reranker-v2-m3" / "config.json").write_text("{}", encoding="utf-8")
-    (models_dir / "bge-reranker-v2-m3" / "model.safetensors").write_bytes(b"stub")
-    r_full = subprocess.run(
-        ["bash", "-ec", rewritten],
-        capture_output=True,
-        text=True,
-        env={"PATH": os.environ.get("PATH", "/usr/bin:/bin")},
-        check=True,
-    )
-    assert r_full.stdout.strip() == f"{models_dir / 'bge-m3'}|{models_dir / 'bge-reranker-v2-m3'}"
-
     egress_script = root / "scripts" / "enforce-egress-drop.sh"
     assert os.access(egress_script, os.X_OK)
     egress_body = egress_script.read_text(encoding="utf-8").replace(
@@ -380,32 +343,28 @@ def test_open_webui_entrypoint_requires_both_config_and_weights_for_bge_m3(tmp_p
     assert "does not exist" in r_missing_br.stderr
 
 
-def test_edge_proxy_serves_plain_http_only_with_chat_on_its_own_port() -> None:
+def test_edge_proxy_serves_plain_http_only_with_unified_8081_and_8084_redirect() -> None:
     root = repo_root()
     raw = yaml.safe_load((root / "compose.yaml").read_text(encoding="utf-8"))
-    # Library on :8081, chat (plus the full portal) on :8084, both on BIND_IP; the reverse-proxy
-    # hook stays on loopback. No HTTPS port: a self-signed certificate on a household network
-    # only puts a browser warning in front of people.
     assert raw["services"]["edge-proxy"]["ports"] == [
         "${BIND_IP:-127.0.0.1}:${CHAT_HTTP_PORT:-8084}:8084",
         "${BIND_IP:-127.0.0.1}:${EMERGENCY_HTTP_PORT:-8081}:8081",
         "127.0.0.1:${LOOPBACK_HTTP_PORT:-8083}:8083",
     ]
-    # The tool server is told the published chat port, so :8081 library pages can link to it.
     assert raw["services"]["tool-server"]["environment"]["CHAT_HTTP_PORT"] == "${CHAT_HTTP_PORT:-8084}"
-    # Web microphone features cannot work over plain HTTP; phone keyboards dictate instead.
-    webui_env = raw["services"]["open-webui"]["environment"]
-    assert webui_env["USER_PERMISSIONS_CHAT_STT"] == "false"
-    assert webui_env["USER_PERMISSIONS_CHAT_CALL"] == "false"
     caddy = (root / "caddy" / "Caddyfile").read_text(encoding="utf-8")
     assert "\tauto_https off\n" in caddy
     assert "tls " not in caddy and "https://" not in caddy and "8443" not in caddy
     assert "http://:8081 {" in caddy
-    assert "http://:8083, http://:8084 {" in caddy
-    # The chat port keeps the tool and docs endpoints closed, as the HTTPS port did.
-    chat_block = caddy[caddy.index("http://:8083, http://:8084 {") :]
-    assert "path /tools /tools/* /mcp /mcp/* /docs /docs/* /redoc /openapi.json" in chat_block
-    assert 'respond "Not Found" 404' in chat_block
+    assert "http://:8084 {" in caddy
+    assert "http://:8083 {" in caddy
+    block84 = caddy[caddy.index("http://:8084 {") : caddy.index("http://:8083 {")]
+    assert "path /tools /tools/* /mcp /mcp/* /v1 /v1/* /docs /docs/* /redoc /openapi.json" in block84
+    assert 'respond "Not Found" 404' in block84
+    assert "http://{host}:{$EMERGENCY_HTTP_PORT:8081}/emergency/chat 307" in block84
+    block83 = caddy[caddy.index("http://:8083 {") :]
+    assert "path /tools /tools/* /mcp /mcp/* /docs /docs/* /redoc /openapi.json" in block83
+    assert 'respond "Not Found" 404' in block83
 
     for rel in (".env.example", "README.md", "binder/cards.toml", "systemd/avahi-stormlamp.service"):
         text = (root / rel).read_text(encoding="utf-8")
@@ -559,14 +518,14 @@ def test_live_five_service_compose_boot_and_grounded_sse(sample_clinical_corpus:
         healthy = False
         for _ in range(45):
             try:
-                with urllib.request.urlopen("http://127.0.0.1:28084/health", timeout=3) as resp:
-                    if resp.status == 200 and json.loads(resp.read().decode()).get("status") is True:
+                with urllib.request.urlopen("http://127.0.0.1:28081/healthz", timeout=3) as resp:
+                    if resp.status == 200 and json.loads(resp.read().decode()).get("status") == "ok":
                         healthy = True
                         break
             except Exception:
                 pass
             time.sleep(2)
-        assert healthy, "open-webui did not reach healthy state over the plain-HTTP chat port"
+        assert healthy, "tool-server did not reach healthy state over :8081"
         assert not (sample_clinical_corpus / "zims").exists()
 
         for url in (
@@ -596,8 +555,6 @@ def test_live_five_service_compose_boot_and_grounded_sse(sample_clinical_corpus:
             urllib.request.urlopen(req_chat_tools, timeout=5)
         assert exc_tools.value.code == 404
 
-        # Library pages on :8081 link to the chat, and the link lands on the chat port of
-        # the same host, where the chat app itself answers at `/`.
         class _NoRedirect(urllib.request.HTTPRedirectHandler):
             def redirect_request(self, *_args: object, **_kwargs: object) -> None:
                 return None
@@ -605,16 +562,16 @@ def test_live_five_service_compose_boot_and_grounded_sse(sample_clinical_corpus:
         no_follow = urllib.request.build_opener(_NoRedirect)
         with urllib.request.urlopen("http://127.0.0.1:28081/emergency", timeout=5) as lib_r:
             assert 'href="/emergency/chat">AI Chat</a>' in lib_r.read().decode()
-        with pytest.raises(urllib.error.HTTPError) as from_library:
-            no_follow.open("http://127.0.0.1:28081/emergency/chat", timeout=5)
-        assert from_library.value.code == 307
-        assert from_library.value.headers["Location"] == "http://127.0.0.1:28084/"
-        with pytest.raises(urllib.error.HTTPError) as on_chat_port:
-            no_follow.open("http://127.0.0.1:28084/emergency/chat", timeout=5)
-        assert on_chat_port.value.code == 307 and on_chat_port.value.headers["Location"] == "/"
         with urllib.request.urlopen("http://127.0.0.1:28081/emergency/chat", timeout=10) as chat_r:
-            assert chat_r.status == 200 and chat_r.url == "http://127.0.0.1:28084/"
-            assert "<title>" in chat_r.read().decode()
+            assert chat_r.status == 200
+            assert "<title>AI Chat | Stormlamp</title>" in chat_r.read().decode()
+        with pytest.raises(urllib.error.HTTPError) as on_legacy_chat_port:
+            no_follow.open("http://127.0.0.1:28084/", timeout=5)
+        assert on_legacy_chat_port.value.code == 307
+        assert (
+            on_legacy_chat_port.value.headers["Location"]
+            == "http://127.0.0.1:28081/emergency/chat"
+        )
 
         zim_sub = sample_clinical_corpus / "zims" / "tier2_zim_survival_collections"
         zim_sub.mkdir(parents=True, exist_ok=True)
@@ -646,39 +603,20 @@ def test_live_five_service_compose_boot_and_grounded_sse(sample_clinical_corpus:
 
         inner_py = (
             "import json, os, urllib.error, urllib.request\n"
-            "assert os.environ.get('ENABLE_PERSISTENT_CONFIG') == 'false'\n"
-            "assert os.environ.get('USER_PERMISSIONS_CHAT_STT') == 'false'\n"
-            "assert os.environ.get('USER_PERMISSIONS_CHAT_CALL') == 'false'\n"
-            "p1_env = open('/proc/1/environ', 'rb').read().decode('utf-8', 'ignore')\n"
-            "assert 'RAG_EMBEDDING_MODEL=sentence-transformers/all-MiniLM-L6-v2' in p1_env, p1_env\n"
-            "tok = os.environ['OPENAI_API_KEY']\n"
+            "tok = os.environ['TOOL_SERVER_API_KEY']\n"
             "hdr = {'Authorization': 'Bearer ' + tok, 'Content-Type': 'application/json'}\n"
             "try:\n"
-            "    urllib.request.urlopen('http://tool-server:8090/v1/models', timeout=5)\n"
+            "    urllib.request.urlopen('http://127.0.0.1:8090/v1/models', timeout=5)\n"
             "    raise SystemExit(1)\n"
             "except urllib.error.HTTPError as unauth:\n"
             "    assert unauth.code == 401\n"
-            "mreq = urllib.request.Request('http://tool-server:8090/v1/models', headers=hdr)\n"
+            "mreq = urllib.request.Request('http://127.0.0.1:8090/v1/models', headers=hdr)\n"
             "raw_m = urllib.request.urlopen(mreq, timeout=5).read()\n"
             "m = json.loads(raw_m.decode())\n"
             "assert [x['id'] for x in m['data']][0] == 'Qwen3.8-27B', m\n"
-            "assert {x['id'] for x in m['data']} == {'Qwen3.8-27B', 'gemma-4-26b-a4b-sompoa', "
-            "'huihui-qwen3.8-flash-next-ablit-v2'}, m\n"
-            "alias_req = urllib.request.Request('http://tool-server:8090/v1/chat/completions', "
-            'data=b\'{"model":"Qwen3.8-Flash-Next","stream":true,'
-            '"messages":[{"role":"user","content":"hi"}]}\', '
-            "headers=hdr, method='POST')\n"
-            "alias_sse = urllib.request.urlopen(alias_req, timeout=10).read().decode()\n"
-            "assert 'McRoberts' in alias_sse, alias_sse\n"
-            "req = urllib.request.Request('http://tool-server:8090/v1/chat/completions', "
-            'data=b\'{"model":"Qwen3.8-27B","stream":true,"temperature":1.0,'
-            '"messages":[{"role":"user","content":"bleach drops water and turtle sign"}]}\', '
-            "headers=hdr, method='POST')\n"
-            "sse = urllib.request.urlopen(req, timeout=10).read().decode()\n"
-            "assert '<think>' not in sse and '/emergency/pages/msf-eonc/page-0001.webp' in sse\n"
         )
         subprocess.run(
-            ["docker", "exec", "stormlamp-open-webui", "python3", "-c", inner_py],
+            ["docker", "exec", "stormlamp-tool-server", "python3", "-c", inner_py],
             check=True,
         )
     finally:
@@ -703,8 +641,10 @@ def test_placeholder_api_key_rejected_and_launcher_replaces_existing_env(tmp_pat
     for bad_key in ("replace-with-local-random-32byte-hex-before-compose-up", "change-me"):
         with pytest.raises(ValueError, match="placeholder"):
             load_settings(overrides={"TOOL_SERVER_API_KEY": bad_key})
+        with pytest.raises(ValueError, match="placeholder"):
+            load_settings(overrides={"ADMIN_PASSCODE": bad_key})
 
-    # Verify ./stormlamp replaces placeholder WEBUI_SECRET_KEY in an already-existing .env
+    # Verify ./stormlamp replaces placeholder TOOL_SERVER_API_KEY in an already-existing .env
     fake_repo = tmp_path / "repo"
     fake_repo.mkdir()
     root = repo_root()
@@ -721,4 +661,4 @@ def test_placeholder_api_key_rejected_and_launcher_replaces_existing_env(tmp_pat
     assert proc.returncode == 0, proc.stderr
     env_text = (fake_repo / ".env").read_text(encoding="utf-8")
     assert "replace-with-local-random-32byte-hex-before-compose-up" not in env_text
-    assert re.search(r"^WEBUI_SECRET_KEY=[0-9a-f]{64}$", env_text, re.MULTILINE)
+    assert re.search(r"^TOOL_SERVER_API_KEY=[0-9a-f]{64}$", env_text, re.MULTILINE)

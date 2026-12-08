@@ -37,12 +37,14 @@
     .map-tools, .site-links { display: flex; gap: 0.38rem; flex-wrap: wrap; align-items: center; }
     .nav-divider { width: 1px; height: 18px; background: var(--panel-border); margin: 0 0.15rem; }
     .nav-pills a, .btn-ctrl, select.ctrl-select {
+      display: inline-flex; align-items: center; min-height: 34px;
       background: #262522; color: #f5f4f0; border: 1px solid #3f3d37;
       padding: 0.3rem 0.6rem; border-radius: 7px; font-size: 0.8rem;
       text-decoration: none; cursor: pointer; font-weight: 600;
     }
     .nav-pills a { background: transparent; border-color: transparent; color: var(--muted); }
     .nav-pills a:hover { background: #262522; color: var(--text); }
+    .nav-pills a.active { background: #1d3557; border-color: #457b9d; color: #ffffff; }
     .btn-ctrl:hover, select.ctrl-select:hover { background: #32302c; border-color: #57534e; }
     .btn-ctrl.active { background: #1d3557; border-color: #457b9d; color: #ffffff; }
     #workspace { display: flex; flex: 1 1 auto; min-height: 0; position: relative; }
@@ -60,7 +62,8 @@
     }
     .jump-row, .cat-row { display: flex; gap: 0.32rem; flex-wrap: wrap; margin-top: 0.4rem; }
     .chip {
-      font-size: 0.74rem; padding: 0.22rem 0.5rem; border-radius: 6px;
+      display: inline-flex; align-items: center; min-height: 32px;
+      font-size: 0.76rem; padding: 0.25rem 0.55rem; border-radius: 6px;
       border: 1px solid #3f3d37; background: #262522; color: #e7e5e4; cursor: pointer;
     }
     .chip.active { background: #1d3557; border-color: #457b9d; color: #fff; }
@@ -138,6 +141,9 @@
       .site-links {
         flex: 0 0 100%; flex-wrap: nowrap; gap: 0.1rem; overflow-x: auto;
         -webkit-overflow-scrolling: touch; scrollbar-width: none;
+        padding-right: 0.75rem;
+        -webkit-mask-image: linear-gradient(to right, #000 92%, transparent);
+        mask-image: linear-gradient(to right, #000 92%, transparent);
       }
       .site-links::-webkit-scrollbar { display: none; }
       .site-links a {
@@ -169,12 +175,12 @@
       <span class="nav-divider" aria-hidden="true"></span>
       <nav class="site-links" aria-label="Other Stormlamp pages">
       <a href="/emergency">Library</a>
+      <a href="/emergency/plan">Plan</a>
       <a href="/emergency/prep">Supply Planner</a>
-      <a href="/emergency/calc">Calculators</a>
       <a href="/emergency/binder">Print Cards</a>
-      <a href="/emergency/manuals">Manuals</a>
-      <a href="/emergency/upload">Add Manuals</a>
-      <a href="/kiwix/">Encyclopedia</a>
+      <a href="/emergency/calc">Calculators</a>
+      <a href="/emergency/gear">Gear</a>
+      <a href="/emergency/maps" class="active" aria-current="page">Maps</a>
       <a id="nav-ai-chat" href="/emergency/chat">AI Chat</a>
       </nav>
     </div>
@@ -619,7 +625,8 @@
       const banner = document.getElementById("empty-banner");
       banner.style.display = "block";
       banner.textContent =
-        "No offline basemap installed yet — emergency pins & distance ruler remain active.";
+        "No offline basemap installed yet. Saved pins and the distance ruler still work; " +
+        "place a regional .pmtiles file in your corpus maps/ folder (or run ./stormlamp fetch --preset full) to add streets and terrain.";
     } else {
       archives.forEach((a, idx) => {
         const opt = document.createElement("option");

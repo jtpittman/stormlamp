@@ -222,13 +222,45 @@ def _format_deeper_ref(raw: str) -> str:
 
 
 def _bold_lead_phrase(step_text: str) -> str:
-    escaped = html.escape(step_text)
-    m = _LEAD_VERB_RE.match(step_text)
+    normalized = step_text.replace(" -> ", " \u2192 ")
+    escaped = html.escape(normalized)
+    m = _LEAD_VERB_RE.match(normalized)
     if m is None:
         return escaped
     lead = html.escape(m.group(1))
-    rest = html.escape(step_text[len(m.group(1)) :])
+    rest = html.escape(normalized[len(m.group(1)) :])
     return f"<strong>{lead}</strong>{rest}"
+
+
+def render_card_table_html(card: GoldenMinuteCard, *, table_class: str = "ref-table") -> str:
+    """Render a card's structured reference table (e.g. Card B1 bleach/boil/ORS doses)."""
+    if not (card.table_headers and card.table_rows):
+        return ""
+    ncol = len(card.table_headers)
+    ths = "".join(f"<th>{html.escape(h)}</th>" for h in card.table_headers)
+    tr_parts: list[str] = []
+    for row in card.table_rows:
+        span = ncol - len(row) + 1 if 1 < len(row) < ncol else 1
+        tds = "".join(
+            f'<td colspan="{span}">{html.escape(cell)}</td>'
+            if idx == 1 and span > 1
+            else f"<td>{html.escape(cell)}</td>"
+            for idx, cell in enumerate(row)
+        )
+        tr_parts.append(f"<tr>{tds}</tr>")
+    trs = "".join(tr_parts)
+    cls = html.escape(table_class, quote=True)
+    return f'<table class="{cls}"><thead><tr>{ths}</tr></thead><tbody>{trs}</tbody></table>'
+
+
+def render_card_steps_items_html(card: GoldenMinuteCard) -> str:
+    """Render `<li>` items for a card's steps with bolded lead verbs and clean arrows."""
+    return "\n".join(f"<li>{_bold_lead_phrase(s)}</li>" for s in card.steps)
+
+
+def render_card_diagram_html(card: GoldenMinuteCard) -> str:
+    """Return the monochrome inline SVG diagram for a card (e.g. C2 choking, H1 gas valve)."""
+    return _CARD_DIAGRAMS.get(card.id, "")
 
 
 _CARD_DIAGRAMS: dict[str, str] = {
@@ -382,27 +414,9 @@ def render_interactive_binder_html(
             f"</label>"
         )
 
-        table_block = ""
-        if card.table_headers and card.table_rows:
-            ncol = len(card.table_headers)
-            ths = "".join(f"<th>{html.escape(h)}</th>" for h in card.table_headers)
-            tr_parts: list[str] = []
-            for row in card.table_rows:
-                span = ncol - len(row) + 1 if 1 < len(row) < ncol else 1
-                tds = "".join(
-                    f'<td colspan="{span}">{html.escape(cell)}</td>'
-                    if idx == 1 and span > 1
-                    else f"<td>{html.escape(cell)}</td>"
-                    for idx, cell in enumerate(row)
-                )
-                tr_parts.append(f"<tr>{tds}</tr>")
-            trs = "".join(tr_parts)
-            table_block = (
-                '<table class="ref-table">'
-                f"<thead><tr>{ths}</tr></thead><tbody>{trs}</tbody></table>"
-            )
+        table_block = render_card_table_html(card, table_class="ref-table")
 
-        steps_li = "\n".join(f"<li>{_bold_lead_phrase(s)}</li>" for s in card.steps)
+        steps_li = render_card_steps_items_html(card)
         steps_block = f'<ol class="step-list">{steps_li}</ol>'
         if card.id == "household-emergency-sheet":
             entries = []
@@ -425,7 +439,7 @@ def render_interactive_binder_html(
                 "</div>"
             )
 
-        diagram_block = _CARD_DIAGRAMS.get(card.id, "")
+        diagram_block = render_card_diagram_html(card)
 
         fill_block = ""
         if card.fill_in_fields:
@@ -478,11 +492,11 @@ def render_interactive_binder_html(
     site_hdr = render_site_header(
         title="Printable Emergency Cards",
         subtitle=(
-            "Pick the modules that fit your household, optionally pre-fill local numbers "
-            "and shutoffs, and print on any monochrome printer."
+            "Pick the modules that fit your household, pre-fill local numbers "
+            "and shutoffs, and print on any black-and-white printer."
         ),
         active="binder",
-        right_html='<button type="button" class="btn primary print-btn" onclick="window.print()">'
+        right_html='<button type="button" id="btn-print-binder" class="btn primary print-btn">'
         "Print / Save PDF</button>",
         show_ai_chat=show_ai_chat,
         extra_class="screen-only",
@@ -504,7 +518,7 @@ def render_interactive_binder_html(
   }}
   /* Screen-only builder toolbar (never printed) */
   .binder-shell {{
-    max-width: 880px;
+    max-width: 1040px;
     margin: 0 auto;
     padding: 1rem 1rem 0 1rem;
   }}
@@ -536,6 +550,32 @@ def render_interactive_binder_html(
      1,400px above the first card on a phone. */
   .print-row {{ margin-top: 0.8rem; }}
   .print-row .print-btn {{ min-height: 44px; padding: 0.55rem 1.2rem; font-size: 0.95rem; }}
+  #infant-reminder {{
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+    margin: 0.65rem 0 0;
+    padding: 0.5rem 0.7rem;
+    border-radius: 7px;
+    background: var(--warn-bg);
+    border: 1px solid var(--warn-line);
+    color: var(--warn-ink);
+    font-size: 0.85rem;
+  }}
+  #infant-reminder[hidden] {{ display: none; }}
+  #include-infant {{
+    min-height: 36px;
+    padding: 0.3rem 0.7rem;
+    border-radius: 6px;
+    border: 1px solid var(--accent);
+    background: var(--card);
+    color: var(--accent);
+    font-size: 0.83rem;
+    font-weight: 600;
+    cursor: pointer;
+  }}
+  #include-infant:hover {{ background: var(--accent-soft); }}
   @media (max-width: 640px) {{
     .print-row .print-btn {{ width: 100%; }}
   }}
@@ -956,6 +996,8 @@ def render_interactive_binder_html(
   const modBoxes = Array.from(document.querySelectorAll('.mod-toggle'));
   const cardBoxes = Array.from(document.querySelectorAll('.card-toggle'));
   const countEl = document.getElementById('sel-count');
+  const headerPrintBtn = document.getElementById('btn-print-binder');
+  if (headerPrintBtn) headerPrintBtn.addEventListener('click', () => window.print());
   const printSelectedBtn = document.getElementById('print-selected');
   if (printSelectedBtn) printSelectedBtn.addEventListener('click', () => window.print());
 
@@ -1048,12 +1090,65 @@ def render_interactive_binder_html(
     }} catch (_) {{}}
   }}
 
+  function applySituationDefaults() {{
+    try {{
+      const sit = JSON.parse(localStorage.getItem('stormlamp-situation') || 'null');
+      const supplies = JSON.parse(localStorage.getItem('stormlamp_prep_v2') || 'null');
+      const addMods = new Set();
+      if (sit && typeof sit === 'object') {{
+        if (sit.home === 'highrise') addMods.add('housing');
+        const wx = Array.isArray(sit.weather) ? sit.weather : [];
+        if (wx.includes('cold') || wx.includes('hot')) addMods.add('climate');
+        const hh = Array.isArray(sit.household) ? sit.household : [];
+        if (hh.includes('baby') || hh.includes('infant')) {{
+          addMods.add('birth');
+          addMods.add('infant');
+          infantHousehold = true;
+        }}
+        if (hh.includes('pets') || hh.includes('pet')) addMods.add('pets');
+        if (hh.includes('medical') || hh.includes('frail')) addMods.add('medical');
+      }}
+      if (supplies && typeof supplies === 'object') {{
+        if (supplies.pregnantOrNursing) addMods.add('birth');
+        if (Number(supplies.infants) > 0) {{
+          addMods.add('infant');
+          infantHousehold = true;
+        }}
+        if (Number(supplies.dogs) > 0 || Number(supplies.cats) > 0) addMods.add('pets');
+        if (Array.isArray(supplies.meds) && supplies.meds.length > 0) addMods.add('medical');
+        if (
+          Array.isArray(supplies.conds) &&
+          (supplies.conds.includes('extreme_cold') || supplies.conds.includes('extreme_heat'))
+        ) {{
+          addMods.add('climate');
+        }}
+        if (
+          Array.isArray(supplies.gear) &&
+          (supplies.gear.includes('generator') || supplies.gear.includes('power_station'))
+        ) {{
+          addMods.add('power');
+        }}
+      }}
+      if (addMods.size === 0) return;
+      for (const mb of modBoxes) {{
+        if (!addMods.has(mb.value)) continue;
+        mb.checked = true;
+        for (const cb of cardBoxes) {{
+          if (cb.dataset.mod === mb.value) cb.checked = true;
+        }}
+      }}
+    }} catch (_) {{}}
+  }}
+
   function restoreState() {{
     let saved = null;
     try {{
       saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
     }} catch (_) {{}}
-    if (!saved || typeof saved !== 'object') return;
+    if (!saved || typeof saved !== 'object') {{
+      if (!urlParams.has('preset')) applySituationDefaults();
+      return;
+    }}
     // A link that names a preset or print size wins over what was saved.
     if (!urlParams.has('preset')) {{
       infantHousehold = saved.infantHousehold === true;

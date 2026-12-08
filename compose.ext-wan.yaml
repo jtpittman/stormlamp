@@ -6,11 +6,6 @@ services:
       - stormlamp_internal
       - external_wan_egress
 
-  open-webui:
-    networks:
-      - stormlamp_internal
-      - external_wan_egress
-
 networks:
   external_wan_egress:
     name: "${EXTERNAL_WAN_NETWORK:?set EXTERNAL_WAN_NETWORK in .env}"

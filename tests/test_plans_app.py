@@ -80,21 +80,36 @@ def test_app_serves_plan_stay_and_leave_pages_with_app_links(tmp_path: Path) -> 
 
 def test_app_navigation_lists_the_planning_pages(tmp_path: Path) -> None:
     client = _client(tmp_path)
+    expected_primary = [
+        "Library",
+        "Plan",
+        "Supply Planner",
+        "Print Cards",
+        "Calculators",
+        "Gear",
+        "Maps",
+    ]
     for route in ("/emergency", "/emergency/prep", "/emergency/calc", "/emergency/binder"):
-        nav = re.search(r'<nav class="navlinks".*?</nav>', client.get(route).text, re.DOTALL)
+        body = client.get(route).text
+        nav = re.search(r'<nav class="navlinks".*?</nav>', body, re.DOTALL)
         assert nav is not None, route
         labels = re.findall(r">([^<]+)</a>", nav.group(0))
-        assert labels[:9] == [
-            "Library",
-            "Plan",
-            "Stay Plan",
-            "Leave Plan",
-            "Supply Planner",
-            "Calculators",
-            "Print Cards",
-            "Gear",
-            "Maps",
-        ], route
+        assert labels[:7] == expected_primary, route
+
+    for plan_route in ("/emergency/plan", "/emergency/stay", "/emergency/leave"):
+        subnav = re.search(r'<nav class="subnav".*?</nav>', client.get(plan_route).text, re.DOTALL)
+        assert subnav is not None, plan_route
+        sub_labels = re.findall(r">([^<]+)</a>", subnav.group(0))
+        assert sub_labels == ["Situation &amp; Overview", "Stay Plan", "Leave Plan"], plan_route
+
+    lib_subnav = re.search(r'<nav class="subnav".*?</nav>', client.get("/emergency").text, re.DOTALL)
+    assert lib_subnav is not None
+    assert re.findall(r">([^<]+)</a>", lib_subnav.group(0)) == [
+        "Search &amp; Quick Cards",
+        "Manuals",
+        "Add Manuals",
+        "Encyclopedia",
+    ]
 
 
 def test_missing_plans_file_says_what_to_restore(tmp_path: Path) -> None:

@@ -24,7 +24,7 @@ default_on = true
 
 [[modules]]
 id = "housing"
-label = "High-Rise Apartment (Floor 4+)"
+label = "High-Rise Apartment (Floor 5+)"
 default_on = false
 
 [[modules]]
@@ -616,17 +616,17 @@ default_selected = false
 placement = "Taped to Generator / LiFePO4 / Server"
 title = "Generator Safety, Sub-Zero LiFePO4 Rules & Stormlamp Access"
 use_when = "Starting backup power, charging solar/LiFePO4 batteries in cold weather, or waking Stormlamp server."
-first_action = "PLACE FUEL GENERATORS >=20 FT OUTDOORS & verify LiFePO4 battery temp is ABOVE 0°C (32°F) before charging."
+first_action = "PLACE FUEL GENERATORS >=20 FT OUTDOORS & verify LiFePO4 battery temp is ABOVE 32°F (0°C) before charging."
 summary = "Anti-backfeed, hot-refuel fire prevention, freezing LiFePO4 protection, and LAN URLs for Stormlamp."
 steps = [
     "GENERATOR RULES: Run >=20 ft (6 m) outdoors away from windows; use heavy-duty outdoor extension cords OR an installed transfer switch/interlock. Let engine cool >=5 min before refueling.",
-    "SUB-ZERO LiFePO4 RULE: Discharging works below freezing, but NEVER bulk-charge bare LiFePO4 cells (wall AC, generator, or solar) below 0°C / 32°F (causes metallic lithium plating & internal short fire) — warm battery above 5°C / 41°F first.",
+    "SUB-ZERO LiFePO4 RULE: Discharging works below freezing, but NEVER bulk-charge bare LiFePO4 cells (wall AC, generator, or solar) below 32°F (0°C) (causes metallic lithium plating & internal short fire); warm battery above 41°F (5°C) first.",
     "SOLAR INPUT `Voc` LIMIT: Never wire solar panels in series above your inverter/power-station max open-circuit voltage (`Voc` rises ~15% in freezing morning sun!).",
     "OPEN STORMLAMP ON ANY PHONE/LAPTOP: Connect to local Wi-Fi -> open plain HTTP `:8081` (`/emergency`, `/maps`, `/kiwix/`; AI chat is linked from there). Suspend server when done to save battery.",
 ]
 never_do = [
     "DO NOT plug a generator into a wall outlet ('suicide cord' backfeeds lethal high voltage to utility crews).",
-    "DO NOT charge frozen LiFePO4 batteries (<0°C / 32°F) or refuel a running/hot generator.",
+    "DO NOT charge frozen LiFePO4 batteries (<32°F / 0°C) or refuel a running/hot generator.",
 ]
 fill_in_fields = [
     "Local Wi-Fi SSID & Stormlamp URL (e.g. http://192.168.1.50:8081)",

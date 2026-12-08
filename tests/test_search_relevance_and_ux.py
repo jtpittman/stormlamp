@@ -268,40 +268,22 @@ def test_search_scopes_reader_jump_manuals_filter_and_favicon(sample_clinical_co
     assert efav.status_code == 200
     assert "image/svg+xml" in efav.headers["content-type"]
 
-    # 6. AI Chat nav link shows on every port and is sent on to where the chat is served:
-    #    `/` on the chat port, the chat port of the same host from the :8081 library port.
+    # 6. Native AI Chat nav link shows whenever LLM_MODE != "none", and /emergency/chat
+    #    serves the zero-CDN chat app directly on the same origin under strict SHA-256 CSP.
     chat_link = 'href="/emergency/chat">AI Chat</a>'
-    normal_home = tc.get("/emergency", headers={"Host": "stormlamp.local:8084"})
+    normal_home = tc.get("/emergency", headers={"Host": "stormlamp.local:8081"})
     assert chat_link in normal_home.text
-    fb_home = tc.get("/emergency", headers={"X-Stormlamp-Fallback": "1"})
-    assert chat_link in fb_home.text
-    p8081_home = tc.get("/emergency", headers={"Host": "192.168.1.50:8081"})
-    assert chat_link in p8081_home.text
+    chat_resp = tc.get("/emergency/chat", headers={"Host": "stormlamp.local:8081"})
+    assert chat_resp.status_code == 200
+    assert "Content-Security-Policy" in chat_resp.headers
+    assert "connect-src 'self'" in chat_resp.headers["Content-Security-Policy"]
+    assert 'aria-current="page">AI Chat</a>' in chat_resp.text
+    assert 'href="/emergency/admin">Profiles &amp; Appliance</a>' in chat_resp.text
 
-    on_chat_port = tc.get(
-        "/emergency/chat", headers={"Host": "stormlamp.local:8084"}, follow_redirects=False
-    )
-    assert on_chat_port.status_code == 307 and on_chat_port.headers["location"] == "/"
-    from_library = tc.get(
-        "/emergency/chat", headers={"Host": "192.168.1.50:8081"}, follow_redirects=False
-    )
-    assert from_library.status_code == 307
-    assert from_library.headers["location"] == "http://192.168.1.50:8084/"
-    via_proxy_flag = tc.get(
-        "/emergency/chat",
-        headers={"Host": "stormlamp.local", "X-Stormlamp-Fallback": "1"},
-        follow_redirects=False,
-    )
-    assert via_proxy_flag.headers["location"] == "http://stormlamp.local:8084/"
-    ipv6 = tc.get("/emergency/chat", headers={"Host": "[fd00::1]:8081"}, follow_redirects=False)
-    assert ipv6.headers["location"] == "http://[fd00::1]:8084/"
-    # A Host header that is not a plain name or IP is never copied into a redirect.
-    odd = tc.get(
-        "/emergency/chat",
-        headers={"Host": "evil.example/x?:8081", "X-Stormlamp-Fallback": "1"},
-        follow_redirects=False,
-    )
-    assert odd.status_code == 400 and "location" not in odd.headers
+    cfg_none = load_settings(overrides={"CORPUS_ROOT": str(sample_clinical_corpus), "LLM_MODE": "none"})
+    tc_none = TestClient(create_app(cfg_none, embedder=embedder))
+    assert chat_link not in tc_none.get("/emergency").text
+    assert tc_none.get("/emergency/chat").status_code == 404
 
 
 def test_astra_review_regressions(sample_clinical_corpus: Path, tmp_path: Path) -> None:
@@ -966,8 +948,10 @@ def test_kiwix_is_labelled_encyclopedia_for_readers(sample_clinical_corpus: Path
     assert ">Kiwix<" not in home
     results = tc.get("/emergency/search", params={"q": "burns"}).text
     assert ">Encyclopedia</" in results and ">Kiwix<" not in results
+    manuals = tc.get("/emergency/manuals").text
+    assert '<a href="/kiwix/">Encyclopedia</a>' in manuals and ">Kiwix<" not in manuals
     viewer = (Path("src/stormlamp/static/maps") / "viewer.html").read_text(encoding="utf-8")
-    assert '<a href="/kiwix/">Encyclopedia</a>' in viewer and ">Kiwix<" not in viewer
+    assert 'href="/emergency">Library</a>' in viewer and ">Kiwix<" not in viewer
     # The owner still learns the software's name where it matters: when it is not set up.
     empty = tc.get("/emergency/search", params={"q": "burns", "scope": "kiwix"}).text
     assert "The offline encyclopedia (Kiwix) is not set up on this Stormlamp" in empty

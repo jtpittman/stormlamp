@@ -80,28 +80,32 @@ ensure_dotenv_and_dirs() {
   fi
 
   if [[ -f "$ENV_FILE" ]]; then
-    local cur_key=""
-    cur_key="$(read_env_var WEBUI_SECRET_KEY "")"
-    if [[ -z "$cur_key" || "$cur_key" == "change-me" || "$cur_key" == "replace-with-local-random-32byte-hex-before-compose-up" ]]; then
-      local rand_hex=""
-      rand_hex="$(generate_secret_hex)"
-      if [[ -n "$rand_hex" ]]; then
-        local tmp_env="${ENV_FILE}.tmp.$$"
-        if grep -Eq '^[[:space:]]*(export[[:space:]]+)?WEBUI_SECRET_KEY=' "$ENV_FILE"; then
-          sed -E "s|^([[:space:]]*(export[[:space:]]+)?WEBUI_SECRET_KEY=).*|\1${rand_hex}|" "$ENV_FILE" > "$tmp_env"
-        else
-          cat "$ENV_FILE" > "$tmp_env"
-          printf '\nWEBUI_SECRET_KEY=%s\n' "$rand_hex" >> "$tmp_env"
-        fi
-        mv "$tmp_env" "$ENV_FILE"
-        if [[ "$created_env" -eq 1 ]]; then
-          printf 'Created %s with a fresh WEBUI_SECRET_KEY.\n' "$ENV_FILE" >&2
-        else
-          printf 'Replaced placeholder WEBUI_SECRET_KEY in %s with a fresh random secret.\n' "$ENV_FILE" >&2
+    local replaced_any=0
+    local secret_var cur_key rand_hex tmp_env
+    for secret_var in TOOL_SERVER_API_KEY WEBUI_SECRET_KEY; do
+      cur_key="$(read_env_var "$secret_var" "")"
+      if [[ "$secret_var" == "WEBUI_SECRET_KEY" ]] && ! grep -Eq '^[[:space:]]*(export[[:space:]]+)?WEBUI_SECRET_KEY=' "$ENV_FILE"; then
+        continue
+      fi
+      if [[ -z "$cur_key" || "$cur_key" == "change-me" || "$cur_key" == "replace-with-local-random-32byte-hex-before-compose-up" ]]; then
+        rand_hex="$(generate_secret_hex)"
+        if [[ -n "$rand_hex" ]]; then
+          tmp_env="${ENV_FILE}.tmp.$$"
+          if grep -Eq "^[[:space:]]*(export[[:space:]]+)?${secret_var}=" "$ENV_FILE"; then
+            sed -E "s|^([[:space:]]*(export[[:space:]]+)?${secret_var}=).*|\1${rand_hex}|" "$ENV_FILE" > "$tmp_env"
+          else
+            cat "$ENV_FILE" > "$tmp_env"
+            printf '\n%s=%s\n' "$secret_var" "$rand_hex" >> "$tmp_env"
+          fi
+          mv "$tmp_env" "$ENV_FILE"
+          replaced_any=1
         fi
       fi
-    elif [[ "$created_env" -eq 1 ]]; then
-      printf 'Created %s.\n' "$ENV_FILE" >&2
+    done
+    if [[ "$created_env" -eq 1 ]]; then
+      printf 'Created %s with a fresh TOOL_SERVER_API_KEY.\n' "$ENV_FILE" >&2
+    elif [[ "$replaced_any" -eq 1 ]]; then
+      printf 'Replaced placeholder secret in %s with a fresh random secret.\n' "$ENV_FILE" >&2
     fi
   fi
 
@@ -120,13 +124,22 @@ ensure_dotenv_and_dirs() {
 }
 
 compose_files_args() {
+  local explicit_cf
+  explicit_cf="${COMPOSE_FILE:-$(read_env_var COMPOSE_FILE "")}"
+  if [[ -n "$explicit_cf" ]]; then
+    return 0
+  fi
   local args=("-f" "${REPO_DIR}/compose.yaml")
-  local mode llm_url
+  local mode llm_url llm_host
   mode="$(read_env_var LLM_MODE "local" | tr '[:upper:]' '[:lower:]')"
   llm_url="$(read_env_var LLM_BASE_URL "$(read_env_var UPSTREAM_LLM_ORIGIN "")")"
+  llm_host="$(read_env_var UPSTREAM_LLM_HOST "")"
   if [[ "$mode" == "none" ]]; then
     args+=("-f" "${REPO_DIR}/compose.lite.yaml")
-  elif [[ "$(uname -s)" == "Linux" && "$llm_url" =~ ^http://(127\.0\.0\.1|localhost)(:|/|$) ]]; then
+  elif [[ "$(uname -s)" == "Linux" ]] && {
+    [[ "$llm_url" =~ ^http://(127\.0\.0\.1|localhost)(:|/|$) ]] ||
+    [[ "$llm_host" == "127.0.0.1" || "$llm_host" == "localhost" ]];
+  }; then
     args+=("-f" "${REPO_DIR}/compose.linux-hostnet.yaml")
   fi
   printf '%s\n' "${args[@]}"
@@ -171,7 +184,14 @@ case "$subcmd" in
     while IFS= read -r line; do
       [[ -n "$line" ]] && cfiles+=("$line")
     done < <(compose_files_args)
-    exec docker compose --project-directory "$REPO_DIR" "${cfiles[@]}" up -d "$@"
+    build_flag=("--build")
+    for up_arg in "$@"; do
+      if [[ "$up_arg" == "--no-build" || "$up_arg" == "--build" ]]; then
+        build_flag=()
+        break
+      fi
+    done
+    exec docker compose --project-directory "$REPO_DIR" "${cfiles[@]}" up -d "${build_flag[@]}" "$@"
     ;;
   down|ps|logs|stop|restart)
     shift

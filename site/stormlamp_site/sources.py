@@ -241,7 +241,7 @@ def build_public_calc_reference_bars(resolver: SourceResolver) -> dict[str, str]
         (
             '<span class="ref-note">'
             "Based on standard battery math (Wh, depth of discharge, inverter efficiency, "
-            "0&deg;C LiFePO4 charge cutoff) &mdash; verify against your battery and inverter manuals."
+            "32&deg;F (0&deg;C) LiFePO4 charge cutoff); verify against your battery and inverter manuals."
             "</span>"
         ),
     ]

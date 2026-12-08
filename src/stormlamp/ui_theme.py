@@ -22,23 +22,27 @@ STORMLAMP_FAVICON_SVG = (
     "</svg>"
 )
 
-# Ordered navigation entries: (key, href, label)
+# Ordered primary navigation entries: (key, href, label)
 NAV_ITEMS: tuple[tuple[str, str, str], ...] = (
     ("emergency", "/emergency", "Library"),
     ("plan", "/emergency/plan", "Plan"),
-    ("stay", "/emergency/stay", "Stay Plan"),
-    ("leave", "/emergency/leave", "Leave Plan"),
     ("prep", "/emergency/prep", "Supply Planner"),
-    ("calc", "/emergency/calc", "Calculators"),
     ("binder", "/emergency/binder", "Print Cards"),
+    ("calc", "/emergency/calc", "Calculators"),
     ("gear", "/emergency/gear", "Gear"),
     ("maps", "/emergency/maps", "Maps"),
-    ("manuals", "/emergency/manuals", "Manuals"),
-    ("upload", "/emergency/upload", "Add Manuals"),
-    # Labelled for what it is. "Kiwix" is the software that serves it and means nothing to
-    # someone who did not set this box up; the address stays /kiwix/.
-    ("kiwix", "/kiwix/", "Encyclopedia"),
 )
+
+_NAV_GROUP_FOR_ACTIVE: dict[str, str] = {
+    "home": "plan",
+    "stay": "plan",
+    "leave": "plan",
+    "manuals": "emergency",
+    "upload": "emergency",
+    "reader": "emergency",
+    "kiwix": "emergency",
+    "admin": "chat",
+}
 
 BASE_THEME_CSS = """
   :root {
@@ -78,7 +82,7 @@ BASE_THEME_CSS = """
   }
 
   .wrap {
-    max-width: 880px;
+    max-width: 1040px;
     margin: 0 auto;
     padding: 1rem;
   }
@@ -137,6 +141,45 @@ BASE_THEME_CSS = """
   .navlinks a.active {
     color: var(--accent);
     background: var(--accent-soft);
+    font-weight: 700;
+  }
+  .nav-toggle-chk,
+  .nav-toggle-lbl {
+    display: none;
+  }
+  .subnav {
+    display: flex;
+    gap: 0.25rem 0.4rem;
+    flex-wrap: wrap;
+    align-items: center;
+    margin-top: 0.45rem;
+    padding-top: 0.45rem;
+    border-top: 1px dashed var(--line);
+    font-size: 0.8rem;
+  }
+  .subnav-lbl {
+    color: var(--muted);
+    font-weight: 600;
+    font-size: 0.76rem;
+    margin-right: 0.15rem;
+  }
+  .subnav a {
+    color: var(--muted);
+    text-decoration: none;
+    font-weight: 500;
+    padding: 0.18rem 0.5rem;
+    border-radius: 6px;
+    border: 1px solid transparent;
+    white-space: nowrap;
+  }
+  .subnav a:hover {
+    color: var(--accent);
+    background: var(--subtle);
+  }
+  .subnav a.active {
+    color: var(--accent);
+    background: var(--subtle);
+    border-color: var(--line-strong);
     font-weight: 700;
   }
 
@@ -291,13 +334,67 @@ BASE_THEME_CSS = """
     header.site-hdr { padding: 0.75rem 0.85rem 0.65rem; }
     header.site-hdr h1 { font-size: 1.18rem; }
     .panel { padding: 0.8rem 0.85rem; }
-    .navlinks { gap: 0.25rem 0.3rem; font-size: 0.8rem; }
+    .navlinks { position: relative; gap: 0.25rem 0.3rem; font-size: 0.8rem; }
     /* Thumb-sized on phones: these links were 27px tall. */
     .navlinks a {
       display: inline-flex;
       align-items: center;
       min-height: 40px;
       padding: 0 0.55rem;
+    }
+    .nav-toggle-chk {
+      display: block;
+      position: absolute;
+      opacity: 0;
+      width: 1px;
+      height: 1px;
+      pointer-events: none;
+    }
+    .nav-toggle-lbl {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 40px;
+      margin-left: auto;
+      padding: 0 0.65rem;
+      border-radius: 6px;
+      border: 1px solid var(--line-strong);
+      background: var(--subtle);
+      color: var(--ink);
+      font-weight: 600;
+      cursor: pointer;
+      user-select: none;
+    }
+    .nav-toggle-lbl .nav-lbl-close { display: none; }
+    .nav-toggle-chk:not(:checked) ~ a:not(.active):not([data-nav-pin]) {
+      display: none;
+    }
+    .nav-toggle-chk:checked ~ .nav-toggle-lbl {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+    .nav-toggle-chk:checked ~ .nav-toggle-lbl .nav-lbl-open { display: none; }
+    .nav-toggle-chk:checked ~ .nav-toggle-lbl .nav-lbl-close { display: inline; }
+    .nav-toggle-chk:focus-visible ~ .nav-toggle-lbl {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+    .subnav {
+      flex-wrap: nowrap;
+      gap: 0.18rem;
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+      scrollbar-width: none;
+      font-size: 0.75rem;
+    }
+    .subnav::-webkit-scrollbar { display: none; }
+    .subnav-lbl { display: none; }
+    .subnav a {
+      display: inline-flex;
+      align-items: center;
+      min-height: 36px;
+      padding: 0 0.42rem;
     }
   }
 """
@@ -338,20 +435,87 @@ def render_nav_links(
         )
         return "\n      ".join(items)
 
+    top_active = _NAV_GROUP_FOR_ACTIVE.get(active, active)
+    items.append(
+        '<input type="checkbox" id="nav-menu-toggle" class="nav-toggle-chk" '
+        'aria-label="Toggle navigation menu">'
+    )
     for key, href, label in NAV_ITEMS:
-        if key == active:
+        pin_attr = ' data-nav-pin="1"' if key == "emergency" else ""
+        is_exact = key == active or (key == "plan" and active == "home")
+        if key == top_active:
+            curr_attr = ' aria-current="page"' if is_exact else ""
             items.append(
-                f'<a href="{html.escape(href, quote=True)}" class="active" '
-                f'aria-current="page">{html.escape(label)}</a>'
+                f'<a{pin_attr} class="active" href="{html.escape(href, quote=True)}"{curr_attr}>'
+                f"{html.escape(label)}</a>"
             )
         else:
             items.append(
-                f'<a href="{html.escape(href, quote=True)}">{html.escape(label)}</a>'
+                f'<a{pin_attr} href="{html.escape(href, quote=True)}">{html.escape(label)}</a>'
             )
     if show_ai_chat:
-        # One address on every port: the server sends it on to wherever chat is served.
-        items.append('<a href="/emergency/chat">AI Chat</a>')
+        chat_cls = ' class="active"' if top_active == "chat" else ""
+        chat_curr = ' aria-current="page"' if active == "chat" else ""
+        items.append(f'<a data-nav-pin="1"{chat_cls} href="/emergency/chat"{chat_curr}>AI Chat</a>')
+    items.append(
+        '<label for="nav-menu-toggle" class="nav-toggle-lbl">'
+        '<span class="nav-lbl-open">Menu &#9662;</span>'
+        '<span class="nav-lbl-close">Close &#9652;</span>'
+        "</label>"
+    )
     return "\n      ".join(items)
+
+
+def render_section_subnav(*, active: str) -> str:
+    """Render a contextual sub-navigation bar for grouped Library, Plan, and AI Chat sections."""
+    if active in ("plan", "home", "stay", "leave"):
+        norm = "plan" if active == "home" else active
+        entries: tuple[tuple[str, str, str], ...] = (
+            ("plan", "/emergency/plan", "Situation & Overview"),
+            ("stay", "/emergency/stay", "Stay Plan"),
+            ("leave", "/emergency/leave", "Leave Plan"),
+        )
+        label = "Plan sections"
+        prefix = "Plans:"
+    elif active in ("emergency", "manuals", "upload", "reader"):
+        norm = "manuals" if active == "reader" else active
+        entries = (
+            ("emergency", "/emergency", "Search & Quick Cards"),
+            ("manuals", "/emergency/manuals", "Manuals"),
+            ("upload", "/emergency/upload", "Add Manuals"),
+            # Labelled for what it is. "Kiwix" is the software that serves it; address stays /kiwix/.
+            ("kiwix", "/kiwix/", "Encyclopedia"),
+        )
+        label = "Library sections"
+        prefix = "Library:"
+    elif active in ("chat", "admin"):
+        norm = active
+        entries = (
+            ("chat", "/emergency/chat", "AI Chat"),
+            ("admin", "/emergency/admin", "Profiles & Appliance"),
+        )
+        label = "AI Chat and appliance settings"
+        prefix = "Chat:"
+    else:
+        return ""
+
+    links: list[str] = [f'<span class="subnav-lbl">{html.escape(prefix)}</span>']
+    for key, href, text in entries:
+        if key == norm:
+            is_exact_sub = key == active or (key == "plan" and active == "home")
+            curr = ' aria-current="page"' if is_exact_sub else ""
+            links.append(
+                f'<a href="{html.escape(href, quote=True)}" class="active"{curr}>'
+                f"{html.escape(text)}</a>"
+            )
+        else:
+            links.append(f'<a href="{html.escape(href, quote=True)}">{html.escape(text)}</a>')
+    joined = "\n      ".join(links)
+    return (
+        f'\n    <nav class="subnav" aria-label="{html.escape(label, quote=True)}">\n'
+        f"      {joined}\n"
+        f"    </nav>"
+    )
 
 
 def render_site_header(
@@ -375,6 +539,7 @@ def render_site_header(
         static_site=static_site,
         static_prefix=static_prefix,
     )
+    subnav_html = "" if static_site else render_section_subnav(active=active)
     return (
         f'<header class="{html.escape(cls, quote=True)}">\n'
         f'    <div class="hdr-top">\n'
@@ -383,6 +548,6 @@ def render_site_header(
         f'    <p class="subtitle">{html.escape(subtitle)}</p>\n'
         f'    <nav class="navlinks" aria-label="{html.escape(nav_label, quote=True)}">\n'
         f"      {nav_html}\n"
-        f"    </nav>\n"
+        f"    </nav>{subnav_html}\n"
         f"  </header>"
     )

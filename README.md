@@ -32,11 +32,11 @@ Stormlamp scales gracefully across whatever hardware and connectivity you have l
 
 During multi-day storms, earthquakes, wildfires, or telecom blackouts, cloud apps and CDNs fail right when households need exact answers—severe bleeding, infant choking, unexpected childbirth, pediatric `mg/kg` dosing tables, safe water chlorination, pressure-canning PSI/altitude tables, solar/battery `Voc` wiring limits, radio repeaters, and offline hospital routing.
 
-1. **Zero-Watt Prep Cards $\rightarrow$ Plain HTTP `:8081` $\rightarrow$ Grounded AI Chat (`:8084`):**
+1. **Zero-Watt Prep Cards $\rightarrow$ Unified Plain-HTTP `:8081` Library & Native Grounded AI Chat:**
    - **Modular Printable Prep Cards ([`binder/`](binder/golden-minute-binder.html) & `/emergency/binder`)**: 24 print-beforehand, zero-watt cards across 11 household modules (`Core Trauma`, `Home Shutoffs`, `Water/CO`, `Infant/Child`, `Unexpected Birth`, `Chronic Meds`, `Apartment/High-Rise`, `Off-Grid Power/Radio`, `Climate/Fallout`, `Pets`, `5-Minute Evacuation`) with 1-click household presets, Full-Page vs. Half-Sheet print layouts, pure B&W / red-headlamp-safe borders, `FIRST:` action above `DO NOT:`, and Sharpie/browser pre-fill boxes.
-   - **Plain-HTTP `:8081` (`/emergency`, `/emergency/prep`, `/emergency/calc`, `/maps`, `/kiwix/`)**: Zero-CDN portal that opens instantly on **any** household phone or tablet with no certificate warnings—even when no LLM is running—including the interactive Household Supply Planner and 6 offline emergency calculators (EPA water chlorination, WHO ORS, weight-based dosing math, USDA pressure canning, LiFePO4 battery autonomy, and instant unit conversion).
-   - **Page-Exact Mobile Reader (`/emergency/reader/<doc_id>/<page_num>`)**: Mobile browsers like iOS Safari often ignore `#page=N` on 400-page PDFs. Stormlamp's page reader opens directly to the exact 200-DPI `.webp` page scan + verbatim Markdown table with `← Prev` / `Next →` controls.
-   - **Plain-HTTP `:8084` (AI chat)**: Blackout-safe Open WebUI wired to `tool-server`'s lightweight ~8-line `/v1` agent loop (`search_library`, `read_manual_page`, `read_zim_article`, `lookup_offline_map`, plus `<2.5s` fast-failing opportunistic `web_search`) with automatic deterministic source-page drawers and VLM camera routing.
+   - **Plain-HTTP `:8081` (`/emergency`, `/emergency/plan`, `/emergency/prep`, `/emergency/calc`, `/maps`, `/kiwix/`)**: Zero-CDN portal that opens instantly on **any** household phone or tablet with no certificate warnings—even when no LLM is running—including Stay & Leave household plans, the Supply Planner, and 6 offline emergency calculators (EPA water chlorination, WHO ORS, weight-based dosing math, USDA pressure canning, LiFePO4 battery autonomy, and instant unit conversion).
+   - **Page-Exact Mobile Reader (`/emergency/reader/<doc_id>/<page_num>`)**: Mobile browsers like iOS Safari often ignore `#page=N` on 400-page PDFs. Stormlamp's page reader opens directly to the exact 200-DPI `.webp` page scan + verbatim Markdown table with `← Prev` / `Next →` and `Ask AI` controls.
+   - **Native Grounded AI Chat (`/emergency/chat`) & 1-Tap Household Profiles (`/emergency/admin`)**: Zero-CDN chat UI built directly into `tool-server` on `:8081` (with `:8084` redirecting to `:8081/emergency/chat`), server-synced SQLite chat history across devices, 1-tap household profiles (`Shared`, `Mom`, `Dad`, `Kids`) with no registration wall, phone photo upload with automatic VLM routing, deterministic `Sources & Original Manual Pages` drawers, and an optional passcode-gated `Profiles & Appliance` page (`/emergency/admin`).
 2. **Table-Preserving PDFs + Browser Drag-and-Drop Upload (`/emergency/upload`):**
    - `stormlamp ingest` verifies SHA-256 digests, extracts verbatim Markdown pipe tables (`Docling` or coordinate-clustered `pdftohtml -xml`), and renders every page to a 200-DPI `.webp` scan.
    - Add your own generator, solar inverter, radio, or household PDFs/notes anytime via drag-and-drop at `/emergency/upload` — files automatically index in the background with live progress and can be removed anytime from `/emergency/upload` or `/emergency/manuals` (while curated reference manuals stay protected).
@@ -86,7 +86,7 @@ git clone https://github.com/jtpittman/stormlamp.git && cd stormlamp
 # 2. Build the table-preserving FTS5 + vector index & 200-DPI page scans
 ./stormlamp ingest
 
-# 3. Auto-create .env (with random WEBUI_SECRET_KEY) and start containers
+# 3. Auto-create .env (with random TOOL_SERVER_API_KEY) and start containers
 ./stormlamp up
 ```
 
@@ -97,7 +97,7 @@ Edit `.env` to point `LLM_BASE_URL` at any OpenAI-compatible `/v1` endpoint:
 - **macOS / Windows (`Ollama` or `LM Studio`):** Works out of the box (`LLM_MODE=local`, `LLM_BASE_URL=http://host.docker.internal:11434/v1`, or `:1234/v1` for LM Studio).
 - **Linux with `127.0.0.1` Ollama / `llama.cpp`:** Set `LLM_BASE_URL=http://127.0.0.1:11434/v1` (`./stormlamp up` automatically enables `compose.linux-hostnet.yaml`).
 - **No LLM (`~73 MiB` RAM Lite mode):** Set `LLM_MODE=none`, `EMBED_MODEL_NAME=hashed`, `RERANK_MODEL_NAME=none` before `./stormlamp ingest`, then `./stormlamp up` (automatically enables `compose.lite.yaml`).
-- **OpenRouter / OpenAI + Local Blackout Failover:** Set `LLM_MODE=hybrid`, `LLM_BASE_URL=https://openrouter.ai/api/v1`, `OPENAI_API_KEY=sk-or-v1-...`, `OPENAI_MODEL=anthropic/claude-sonnet-4`, and optional `FALLBACK_LLM_BASE_URL=http://host.docker.internal:11434/v1`. Open WebUI never receives your cloud `OPENAI_API_KEY`.
+- **OpenRouter / OpenAI + Local Blackout Failover:** Set `LLM_MODE=hybrid`, `LLM_BASE_URL=https://openrouter.ai/api/v1`, `OPENAI_API_KEY=sk-or-v1-...`, `OPENAI_MODEL=anthropic/claude-sonnet-4`, and optional `FALLBACK_LLM_BASE_URL=http://host.docker.internal:11434/v1`. Browser clients never receive your cloud `OPENAI_API_KEY`.
 
 #### Open Your Appliance
 
@@ -108,7 +108,8 @@ Edit `.env` to point `LLM_BASE_URL` at any OpenAI-compatible `/v1` endpoint:
 - **Offline vector maps & distance/azimuth ruler:** `http://127.0.0.1:8081/maps`
 - **Kiwix illustrated ZIM encyclopedias:** `http://127.0.0.1:8081/kiwix/`
 - **Drag-and-drop manual uploader (auto-indexes in background):** `http://127.0.0.1:8081/emergency/upload` (or `http://<lan-ip>:8081/emergency/upload`)
-- **Grounded AI chat + phone photo upload:** `http://127.0.0.1:8084` (or `http://<lan-ip>:8084`)
+- **Grounded AI chat, household profiles & phone photo upload:** `http://127.0.0.1:8081/emergency/chat` (`:8084` also redirects here)
+- **Profiles & appliance settings (optional `ADMIN_PASSCODE`):** `http://127.0.0.1:8081/emergency/admin`
 - **Loopback health check:** `http://127.0.0.1:8083/healthz`
 
 > **Keep Stormlamp on your own network.** It is built for a household LAN or its own Wi-Fi hotspot and serves plain HTTP only: no certificate a browser trusts can be issued for a box with no public name and no internet. The library, maps, and manual upload have **no login**, so never publish these ports on a public IP or forward them from your router. To reach it from outside, put your own authenticated reverse proxy or VPN (e.g. Tailscale) in front of the loopback port `:8083`.

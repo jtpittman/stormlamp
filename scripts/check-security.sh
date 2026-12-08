@@ -32,19 +32,21 @@ if grep -Eiq 'image:.*(vllm|llama\.cpp|tensorfold|ollama)' <<< "$active_yaml"; t
   fail "GPU serving image found in compose.yaml; run Ollama/vLLM/llama.cpp separately and connect over /v1"
 fi
 
-# 4. Require internal: true network definition, OFFLINE_MODE / HF_HUB_OFFLINE, and Open WebUI key isolation
+# 4. Require internal: true network definition, OFFLINE_MODE / HF_HUB_OFFLINE, read_only rootfs, and retired open-webui
 grep -Eq 'internal:\s*true' <<< "$active_yaml" || fail "Missing internal: true Docker bridge network"
 grep -Eq 'OFFLINE_MODE:\s*"true"' <<< "$active_yaml" || fail "Missing OFFLINE_MODE: \"true\""
 grep -Eq 'HF_HUB_OFFLINE:\s*"1"' <<< "$active_yaml" || fail "Missing HF_HUB_OFFLINE: \"1\""
+grep -Eq 'read_only:\s*true' <<< "$active_yaml" || fail "Missing read_only: true on stateless services"
 grep -Eq 'no-new-privileges:true' <<< "$active_yaml" || fail "Missing no-new-privileges:true"
 grep -Eq '65534:65534' <<< "$active_yaml" || fail "Missing 65534:65534 non-root user on stateless services"
-grep -Eq 'OPENAI_API_BASE_URL:\s*"http://tool-server:8090/v1"' <<< "$active_yaml" || fail "open-webui OPENAI_API_BASE_URL must route through grounded tool-server:8090/v1"
-grep -Eq 'ENABLE_PERSISTENT_CONFIG:\s*"false"' <<< "$active_yaml" || fail "open-webui ENABLE_PERSISTENT_CONFIG must be \"false\" so webui.db cannot override grounded /v1 routing"
 
-# Ensure open-webui's OPENAI_API_KEY uses internal TOOL_SERVER_API_KEY / WEBUI_SECRET_KEY, never ${OPENAI_API_KEY...}
-ow_block="$(awk '/^  open-webui:/{flag=1; next} /^  [a-zA-Z0-9_-]+:/{flag=0} flag' "$compose_file")"
-if grep -Eq 'OPENAI_API_KEY:.*\$\{OPENAI_API_KEY' <<< "$ow_block"; then
-  fail "open-webui must not receive upstream cloud OPENAI_API_KEY; use TOOL_SERVER_API_KEY instead"
+if grep -Eq '^  open-webui:' <<< "$active_yaml"; then
+  fail "open-webui container must stay retired; native chat is served directly by tool-server at /emergency/chat"
+fi
+
+non_edge_ports="$(awk '/^  (llm-gateway|tool-server|kiwix-serve):/{flag=1; next} /^  [a-zA-Z0-9_-]+:/{flag=0} flag' "$compose_file")"
+if grep -Eq '^[[:space:]]*ports:' <<< "$non_edge_ports"; then
+  fail "Only edge-proxy may publish host ports; backend containers must remain on internal bridges"
 fi
 
 # 5. Parse .env + process environment using the same precedence as config.py and Docker Compose
