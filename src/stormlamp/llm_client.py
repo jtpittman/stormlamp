@@ -102,6 +102,15 @@ STRAY_TOOL_CALL_BLOCK_RE = re.compile(
     r"<tool_call>.*?(?:</tool_call>|$)",
     re.DOTALL | re.IGNORECASE,
 )
+ECHOED_SOURCES_DRAWER_RE = re.compile(
+    r"<details\b[^>]*>\s*<summary>\s*(?:<strong>)?\s*Sources\s*(?:&amp;|&)\s*Original Manual Pages"
+    r"[\s\S]*?(?:</details>|$)",
+    re.IGNORECASE,
+)
+STRAY_DETAILS_TAG_RE = re.compile(
+    r"</?(?:details|summary)\b[^>]*>",
+    re.IGNORECASE,
+)
 
 
 def strip_stray_tool_call_tags(text: str) -> str:
@@ -109,6 +118,18 @@ def strip_stray_tool_call_tags(text: str) -> str:
     if not text or "<tool_call>" not in text.lower():
         return text
     return STRAY_TOOL_CALL_BLOCK_RE.sub("", text).strip()
+
+
+def strip_sources_drawer_blocks(text: str) -> str:
+    """Strip appended or model-echoed `Sources & Original Manual Pages` `<details>` blocks."""
+    if not text:
+        return text
+    low = text.lower()
+    if "<details" not in low and "</details>" not in low and "<summary" not in low:
+        return text
+    cleaned = ECHOED_SOURCES_DRAWER_RE.sub("", text)
+    cleaned = STRAY_DETAILS_TAG_RE.sub("", cleaned)
+    return cleaned.strip()
 
 
 @dataclass(frozen=True, slots=True)
@@ -1298,7 +1319,9 @@ class ClinicalLLMClient:
             else:
                 messages[1]["content"] = grounded_text
             single = self.chat_completion(messages, model=target_model, stream=True)
-            ans_txt = single.content + format_sources_drawer_markdown(source_refs)
+            ans_txt = strip_sources_drawer_blocks(single.content) + format_sources_drawer_markdown(
+                source_refs
+            )
             return GroundedAnswer(
                 question=question,
                 answer=ans_txt,
@@ -1392,7 +1415,7 @@ class ClinicalLLMClient:
                 )
 
         assert last_step is not None
-        final_body = strip_stray_tool_call_tags(last_step.content)
+        final_body = strip_sources_drawer_blocks(strip_stray_tool_call_tags(last_step.content))
         final_ans = final_body + format_sources_drawer_markdown(source_refs)
         return GroundedAnswer(
             question=question,

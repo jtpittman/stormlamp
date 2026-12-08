@@ -412,3 +412,198 @@ def test_extract_model_load_state_handles_standard_and_router_fields() -> None:
     assert extract_model_load_state({"id": "m5", "state": "not-loaded"}) == "unloaded"
     assert extract_model_load_state({"id": "m6", "loaded": True}) == "loaded"
     assert extract_model_load_state({"id": "m7", "loaded": False}) == "unloaded"
+
+
+def test_slice1_quick_cards_fast_mode_cold_model_fallback_drawer_strip_and_nested_pmtiles(
+    sample_clinical_corpus: Path,
+) -> None:
+    manifest = load_manifest(repo_root() / "manifest.toml")
+    embedder = HashedClinicalEmbedder()
+    ingest_corpus(manifest, sample_clinical_corpus, embedder=embedder, parser_backend="poppler-xml")
+
+    # Place a nested .pmtiles file inside maps/<pack>/ to verify recursive admin status discovery
+    nested_pm = sample_clinical_corpus / "maps" / "tier2_regional" / "metro-basemap.pmtiles"
+    nested_pm.parent.mkdir(parents=True, exist_ok=True)
+    nested_pm.write_bytes(b"PMTiles\x03" + b"\x00" * 128)
+
+    seen_payloads: list[dict[str, Any]] = []
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/models"):
+            return httpx.Response(
+                200,
+                json={
+                    "object": "list",
+                    "data": [
+                        {
+                            "id": "broken-tp2-122b",
+                            "name": "Broken TP2 122B",
+                            "status": {"value": "unloaded"},
+                        },
+                        {
+                            "id": "ready-local-27b",
+                            "name": "Ready Local 27B",
+                            "status": {"value": "loaded"},
+                        },
+                    ],
+                },
+            )
+        if request.url.path.endswith("/chat/completions"):
+            body = json.loads(request.content.decode("utf-8"))
+            seen_payloads.append(body)
+            model_id = str(body.get("model") or "")
+            if model_id == "broken-tp2-122b":
+                return httpx.Response(
+                    502,
+                    json={"error": {"message": "child llama-server exited during tensor-parallel init"}},
+                )
+            # Simulate a model that echoes a fake <details> Sources drawer + stray </details> tag
+            echoed_content = (
+                "Mix **6 level teaspoons sugar** and **1/2 level teaspoon salt** per liter [tier0:B1].\n\n"
+                "<details><summary>Sources &amp; Original Manual Pages</summary>\n"
+                "- Fake echoed link\n</details>\n</details>"
+            )
+            sse = (
+                "data: "
+                + json.dumps(
+                    {
+                        "id": "chatcmpl-fast1",
+                        "object": "chat.completion.chunk",
+                        "model": model_id,
+                        "choices": [
+                            {
+                                "index": 0,
+                                "delta": {"content": echoed_content},
+                                "finish_reason": "stop",
+                            }
+                        ],
+                    }
+                )
+                + "\n\ndata: [DONE]\n\n"
+            )
+            return httpx.Response(
+                200,
+                headers={"Content-Type": "text/event-stream"},
+                content=sse.encode("utf-8"),
+            )
+        return httpx.Response(404, json={"error": "not found"})
+
+    cfg = load_settings(
+        overrides={
+            "CORPUS_ROOT": str(sample_clinical_corpus),
+            "LLM_MODE": "local",
+            "CLINICAL_MODEL": "broken-tp2-122b",
+            "ADMIN_PASSCODE": "admin-slice1-pass",
+        }
+    )
+    llm_client = ClinicalLLMClient(cfg, http_client=httpx.Client(transport=httpx.MockTransport(_handler)))
+    app = create_app(cfg, embedder=embedder, llm_client=llm_client)
+
+    with TestClient(app) as tc:
+        chat_hdrs = {"X-Stormlamp-Chat": "1"}
+        admin_hdrs = {**chat_hdrs, "X-Stormlamp-Admin-Key": "admin-slice1-pass"}
+
+        # 1. Instant <50 ms quick-card endpoint returns C3 on acute bleeding and [] on routine prep
+        qc_bleed = tc.get(
+            "/emergency/chat/api/quick-cards",
+            params={"q": "Deep spurting bleeding from leg wound"},
+            headers=chat_hdrs,
+        )
+        assert qc_bleed.status_code == 200
+        assert [c["code"] for c in qc_bleed.json()["cards"]] == ["C3"]
+
+        qc_routine = tc.get(
+            "/emergency/chat/api/quick-cards",
+            params={"q": "How many watts does an inverter draw at idle?"},
+            headers=chat_hdrs,
+        )
+        assert qc_routine.status_code == 200
+        assert qc_routine.json()["cards"] == []
+
+        # 2. Admin status discovers nested maps/<pack>/*.pmtiles basemaps
+        st = tc.get("/emergency/admin/api/status", headers=admin_hdrs).json()
+        assert "metro-basemap.pmtiles" in st["pmtiles_archives"]
+        assert any(item["filename"] == "metro-basemap.pmtiles" for item in st["pmtiles_details"])
+
+        # 3. Set admin default_model to broken-tp2-122b; verify Default (model="") in Fast mode:
+        #    - sends single-pass payload with tools omitted and reasoning_effort == "none"
+        #    - automatically retries loaded sibling ready-local-27b after broken-tp2-122b 502s
+        #    - strips model-echoed <details> Sources drawer before persisting to SQLite
+        assert (
+            tc.post(
+                "/emergency/admin/api/settings",
+                headers=admin_hdrs,
+                json={"default_model": "broken-tp2-122b"},
+            ).status_code
+            == 200
+        )
+
+        seen_payloads.clear()
+        fast_r = tc.post(
+            "/emergency/chat/api/completions",
+            headers=chat_hdrs,
+            json={
+                "profile_id": "shared",
+                "model": "",
+                "depth": "fast",
+                "message": "Homemade oral rehydration sugar salt mix for dehydration",
+            },
+        )
+        assert fast_r.status_code == 200
+        assert [p["model"] for p in seen_payloads] == ["broken-tp2-122b", "ready-local-27b"]
+        assert "tools" not in seen_payloads[0]
+        assert seen_payloads[0].get("reasoning_effort") == "none"
+        assert seen_payloads[0].get("chat_template_kwargs") == {"enable_thinking": False}
+        assert "RETRIEVED OFFLINE CORPUS EVIDENCE" in json.dumps(seen_payloads[0]["messages"])
+        assert (
+            "Default model `broken-tp2-122b` could not load; answered with `ready-local-27b`."
+            in fast_r.text
+        )
+
+        thread_id = fast_r.headers["X-Stormlamp-Thread-Id"]
+        saved_th = tc.get(f"/emergency/chat/api/threads/{thread_id}", headers=chat_hdrs).json()
+        saved_reply = saved_th["messages"][-1]["content"]
+        assert "Fake echoed link" not in saved_reply
+        assert saved_reply.count("<details") == 1
+        assert saved_reply.count("</details>") == 1
+
+        # Turn 2 strips the deterministic <details> drawer from replayed assistant history
+        seen_payloads.clear()
+        turn2_r = tc.post(
+            "/emergency/chat/api/completions",
+            headers=chat_hdrs,
+            json={
+                "profile_id": "shared",
+                "thread_id": thread_id,
+                "model": "ready-local-27b",
+                "depth": "fast",
+                "message": "How much should an adult sip after each loose stool?",
+            },
+        )
+        assert turn2_r.status_code == 200
+        prior_assistant_msgs = [
+            m["content"]
+            for m in seen_payloads[0]["messages"]
+            if isinstance(m, dict) and m.get("role") == "assistant"
+        ]
+        assert len(prior_assistant_msgs) == 1
+        assert "<details" not in prior_assistant_msgs[0]
+        assert "Sources & Original Manual Pages" not in prior_assistant_msgs[0]
+
+        # 4. Explicit hand-picked broken model does NOT swap behind user's back; shows failure notice
+        seen_payloads.clear()
+        explicit_fail_r = tc.post(
+            "/emergency/chat/api/completions",
+            headers=chat_hdrs,
+            json={
+                "profile_id": "shared",
+                "model": "broken-tp2-122b",
+                "depth": "fast",
+                "message": "Homemade oral rehydration sugar salt mix",
+            },
+        )
+        assert explicit_fail_r.status_code == 200
+        assert [p["model"] for p in seen_payloads] == ["broken-tp2-122b"]
+        assert "Model 'broken-tp2-122b' could not load on the AI server" in explicit_fail_r.text
+        assert "AI server is off" not in explicit_fail_r.text
+

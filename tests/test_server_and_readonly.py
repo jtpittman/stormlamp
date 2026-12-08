@@ -1509,10 +1509,16 @@ def test_binder_zero_drift_custom_cards_and_drag_drop_upload(
     ).json()
     assert s_hit["tier1_hits"][0]["doc_id"] == "custom-solar-voc-guide"
 
-    # Curated reference manuals cannot be deleted; custom manuals CAN be deleted cleanly
+    # Destructive Remove buttons live on /emergency/upload (not the /emergency/manuals reading list);
+    # curated reference manuals remain protected while custom manuals delete cleanly.
     manuals_html = tc.get("/emergency/manuals").text
-    assert 'data-del-doc="custom-solar-voc-guide"' in manuals_html
-    assert 'data-del-doc="msf-eonc"' not in manuals_html
+    assert "data-del-doc=" not in manuals_html
+    assert "Manage in Add Manuals" in manuals_html
+    upload_html = tc.get("/emergency/upload").text
+    assert "loadCustomManuals();" in upload_html
+    custom_list = tc.get("/emergency/manuals/custom").json()["manuals"]
+    assert any(m["doc_id"] == "custom-solar-voc-guide" for m in custom_list)
+    assert all(m["doc_id"] != "msf-eonc" for m in custom_list)
 
     ref_del = tc.delete(
         "/emergency/manuals/custom/msf-eonc",

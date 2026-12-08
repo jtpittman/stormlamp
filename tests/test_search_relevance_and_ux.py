@@ -894,9 +894,9 @@ def test_phone_manual_row_buttons_are_thumb_sized(sample_clinical_corpus: Path) 
     ingest_corpus(manifest, sample_clinical_corpus, embedder=embedder, parser_backend="poppler-xml")
     cfg = load_settings(overrides={"CORPUS_ROOT": str(sample_clinical_corpus)})
     tc = TestClient(create_app(cfg, embedder=embedder))
-    # Manuals list: Read / PDF / Remove and the two-step remove confirmation.
-    rows = _phone_css(tc.get("/emergency/manuals").text, ".row-del-confirm, .row-del-cancel {")
-    rule = rows.split(".row-read, .row-pdf, .row-del, .row-del-confirm, .row-del-cancel {")[1]
+    # Manuals list: Read / PDF buttons are thumb-sized (destructive Remove lives on /emergency/upload).
+    rows = _phone_css(tc.get("/emergency/manuals").text, ".row-read, .row-pdf {")
+    rule = rows.split(".row-read, .row-pdf {")[1]
     assert "min-height: 40px;" in rule.split("}")[0]
     assert ".doc-acts { flex-wrap: wrap; white-space: normal; gap: 0.4rem; }" in rows
     # Upload page: the same buttons on "your manuals" and on a finished upload.
@@ -955,3 +955,100 @@ def test_kiwix_is_labelled_encyclopedia_for_readers(sample_clinical_corpus: Path
     # The owner still learns the software's name where it matters: when it is not set up.
     empty = tc.get("/emergency/search", params={"q": "burns", "scope": "kiwix"}).text
     assert "The offline encyclopedia (Kiwix) is not set up on this Stormlamp" in empty
+
+
+def test_slice1_card_matching_ors_reconciliation_nifog_category_and_zim_domain_ranking(
+    sample_clinical_corpus: Path,
+) -> None:
+    from stormlamp.manifest import load_golden_minute_cards
+    from stormlamp.server import _match_acute_chat_quick_cards, _match_golden_cards
+    from stormlamp.zim_search import (
+        _zim_domain_multiplier,
+        classify_zim_domain,
+        detect_query_domains,
+    )
+
+    manifest = load_manifest(Path("manifest.toml"))
+    cards = load_golden_minute_cards(Path("binder"))
+
+    # 1. Bio/respirator search and conversational bio prompts match K2 and never C5, H2, or U1
+    bio_short = _match_golden_cards(cards, "N95 respirator decontamination airborne isolation")
+    bio_short_ids = [c.id for c in bio_short]
+    assert "air-radiation-shelter" in bio_short_ids
+    assert "poisoning-overdose" not in bio_short_ids
+    assert "electrical-gas-co" not in bio_short_ids
+    assert "highrise-fire-evacuation" not in bio_short_ids
+
+    bio_long = _match_golden_cards(
+        cards,
+        "A severe novel airborne respiratory virus outbreak has hit our city and pharmacies are out "
+        "of N95 masks. How do we safely rotate and reuse the few N95 respirators we have, set up a "
+        "clean-air isolation room in a 2nd-floor apartment if one of us gets sick, and what warning "
+        "signs mean home care is no longer enough?",
+    )
+    bio_long_ids = [c.id for c in bio_long]
+    assert "air-radiation-shelter" in bio_long_ids
+    assert "poisoning-overdose" not in bio_long_ids
+    assert "electrical-gas-co" not in bio_long_ids
+    assert "highrise-fire-evacuation" not in bio_long_ids
+
+    # 2. Acute chat quick-card preview triggers strictly on 60-second emergencies, not routine prep/repairs
+    acute_hits = _match_acute_chat_quick_cards(
+        cards,
+        "My partner has a deep spurting calf laceration and a major scald burn across the forearm",
+    )
+    assert [c.code for c in acute_hits] == ["C3", "C4"]
+    assert _match_acute_chat_quick_cards(cards, "How do we rotate N95 respirators in an apartment?") == []
+    assert (
+        _match_acute_chat_quick_cards(
+            cards, "How much bleach disinfects 5 gallons of stored water?"
+        )
+        == []
+    )
+
+    # 3. Conversational bio queries detect medical/disaster ZIM domains and outrank Wikipedia/SE
+    domains = detect_query_domains("airborne respiratory virus N95 respirator clean-air isolation room")
+    assert "medical" in domains
+    med_mult = _zim_domain_multiplier(classify_zim_domain("mdwiki_en_all_2025-11"), domains)
+    dis_mult = _zim_domain_multiplier(classify_zim_domain("zimgit-post-disaster_en_2024-05"), domains)
+    wiki_mult = _zim_domain_multiplier(classify_zim_domain("wikipedia_en_all_maxi_2025-08"), domains)
+    se_mult = _zim_domain_multiplier(
+        classify_zim_domain("movies.stackexchange.com_en_all_2025-10"), domains
+    )
+    assert med_mult > wiki_mult
+    assert dis_mult > wiki_mult
+    assert wiki_mult > se_mult
+
+    # 4. /emergency/search ORS reconciliation note & /emergency/manuals DHS NIFOG category override
+    from pdf_helpers import PdfPageSpec, PdfTextItem, write_real_pdf
+
+    nifog_pdf = (
+        sample_clinical_corpus
+        / "pdfs"
+        / "tier1_water_food_canning_comms"
+        / "dhs-cisa-nifog-v2.01.pdf"
+    )
+    write_real_pdf(
+        nifog_pdf,
+        [PdfPageSpec(items=[PdfTextItem(72, 720, "NIFOG VHF Interoperability Simplex 155.160 MHz")])],
+    )
+    embedder = HashedClinicalEmbedder()
+    ingest_corpus(manifest, sample_clinical_corpus, embedder=embedder, parser_backend="poppler-xml")
+    cfg = load_settings(overrides={"CORPUS_ROOT": str(sample_clinical_corpus)})
+    tc = TestClient(create_app(cfg, embedder=embedder))
+
+    ors_html = tc.get("/emergency/search", params={"q": "oral rehydration sugar salt"}).text
+    assert 'id="ors-reconciliation-note"' in ors_html
+    assert "6 level teaspoons white sugar (30 g) + 1/2 level teaspoon table salt (2.5 g)" in ors_html
+
+    # Verify dhs-nifog manifest artifact carries category override "comms_power"
+    nifog_arts = [
+        art
+        for pack in manifest.packs
+        for art in pack.artifacts
+        if art.doc_id == "dhs-nifog"
+    ]
+    assert len(nifog_arts) == 1 and nifog_arts[0].category == "comms_power"
+    manuals_html = tc.get("/emergency/manuals").text
+    assert "Comms &amp; Operations" in manuals_html
+

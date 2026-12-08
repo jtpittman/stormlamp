@@ -77,7 +77,9 @@ _QUERY_DOMAIN_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
             r"poison\w*|overdose|dehydrat\w*|diarrhea|vomit\w*|ors|rehydrat\w*|"
             r"pregnan\w*|birth|childbirth|labor|labour|midwife|dystocia|postpartum|"
             r"newborn|infant|baby|pediatric|dose|dosage|mg/kg|hypotherm\w*|heatstroke|"
-            r"tooth|dental|rash|snakebite|tick|rabies|tetanus|shock|splint|crush)\b",
+            r"tooth|dental|rash|snakebite|tick|rabies|tetanus|shock|splint|crush|"
+            r"virus|viral|pandemic|outbreak|airborne|respiratory|n95\w*|p100|respirator\w*|"
+            r"elastomeric|ppe|quarantine|isolation|contagion|pathogen|pneumonia|oximeter|spo2|hypoxi\w*)\b",
             re.IGNORECASE,
         ),
     ),
@@ -86,7 +88,8 @@ _QUERY_DOMAIN_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         re.compile(
             r"\b(water|bleach|chlorin\w*|boil|filter|purif\w*|disinfect\w*|sanit\w*|"
             r"toilet|shelter|evacuat\w*|earthquake|hurricane|wildfire|smoke|fallout|"
-            r"radiation|blackout|outage|grid[- ]down|emergency|survival|prep|supplies)\b",
+            r"radiation|radiological|nuclear|plume|hazmat|decontaminat\w*|airlock|hepa|"
+            r"blackout|outage|grid[- ]down|emergency|survival|prep|supplies)\b",
             re.IGNORECASE,
         ),
     ),
@@ -225,16 +228,21 @@ def _zim_domain_multiplier(zim_domain: str, query_domains: set[str]) -> float:
             return 0.35
         return 0.85
 
-    # Default & emergency/medical/disaster queries: strongly prefer medical/disaster/general
-    # encyclopedias and demote Linux/StackExchange/bike/vet noise.
+    # Default & emergency/medical/disaster queries: strongly prefer medical/disaster
+    # encyclopedias ahead of general Wikipedia and demote Linux/StackExchange/DIY/bike/vet noise.
+    has_med_or_dis = "medical" in query_domains or "disaster" in query_domains
     table = {
-        "medical": 1.42 if "medical" in query_domains else 1.18,
-        "disaster": 1.38 if "disaster" in query_domains else 1.16,
-        "general": 1.12,
-        "food_garden": 1.28 if "food_garden" in query_domains else 0.72,
-        "science": 0.88,
-        "repair_radio": 0.72,
-        "other": 1.0,
+        "medical": 1.62 if "medical" in query_domains else 1.22,
+        "disaster": 1.55 if "disaster" in query_domains else 1.20,
+        "general": 0.95 if has_med_or_dis else 1.12,
+        "food_garden": 1.28 if "food_garden" in query_domains else (0.55 if has_med_or_dis else 0.72),
+        "science": 0.50 if has_med_or_dis else 0.88,
+        "repair_radio": (
+            0.45
+            if ("medical" in query_domains and "repair_radio" not in query_domains)
+            else 0.72
+        ),
+        "other": 0.85 if has_med_or_dis else 1.0,
         "vet": 0.25,
         "tech": 0.20,
         "bicycles": 0.20,
@@ -475,28 +483,33 @@ class LibzimArchiveAdapter:
             return None
 
     def search(self, query: str, limit: int = 5) -> list[tuple[str, str, float]]:
-        from stormlamp.search import expand_query_tokens
+        from stormlamp.search import expand_query_tokens, focus_search_tokens
 
         hits: list[tuple[str, str, float]] = []
         seen_paths: set[str] = set()
         fetch_window = max(limit * 3, 12)
         core_tokens, extra_tokens = expand_query_tokens(query)
+        focused_core = focus_search_tokens(core_tokens)
         clean_q = " ".join(XAPIAN_UNSAFE_CHARS_RE.sub(" ", query).split())
 
         if getattr(self._archive, "has_fulltext_index", False):
             # Stage 1: Exact / multi-word OP_AND queries (`libzim` Query.set_query uses OP_AND
             # and does NOT enable Xapian FLAG_BOOLEAN, so literal "OR" fails as a required word).
             candidate_queries: list[tuple[str, float]] = []
-            if clean_q:
+            if clean_q and len(core_tokens) <= 6:
                 candidate_queries.append((clean_q, 1.0))
-            if len(core_tokens) >= 2:
-                core_phrase = " ".join(core_tokens[:5])
+            if len(focused_core) >= 2:
+                core_phrase = " ".join(focused_core[:5])
                 if core_phrase.lower() != clean_q.lower():
-                    candidate_queries.append((core_phrase, 0.95))
+                    candidate_queries.append((core_phrase, 0.96))
+            if len(focused_core) >= 3:
+                lead_pair = " ".join(focused_core[:3])
+                if lead_pair.lower() not in {q.lower() for q, _ in candidate_queries}:
+                    candidate_queries.append((lead_pair, 0.92))
             if len(extra_tokens) >= 2:
                 candidate_queries.append((" ".join(extra_tokens[:2]), 0.90))
-            elif len(core_tokens) == 1 and core_tokens[0].lower() != clean_q.lower():
-                candidate_queries.append((core_tokens[0], 0.92))
+            elif len(focused_core) == 1 and focused_core[0].lower() != clean_q.lower():
+                candidate_queries.append((focused_core[0], 0.92))
 
             searcher = self._searcher_cls(self._archive)
             for q_text, weight in candidate_queries:
@@ -521,22 +534,24 @@ class LibzimArchiveAdapter:
                     if len(hits) >= limit:
                         break
 
-            # Stage 2: Multi-term coordination across individual synonym + core keyword postings
-            # so natural-language chat questions match ZIM article bodies even when not all words appear.
+            # Stage 2: Multi-term coordination across focused domain keywords + clinical synonyms
+            # (rejecting single-word body noise on multi-term conversational prompts).
             if len(hits) < limit:
                 coord_terms: list[tuple[str, float]] = []
                 seen_terms: set[str] = set()
+                for tok in focused_core[:8]:
+                    if len(tok) >= 3 and tok not in seen_terms:
+                        seen_terms.add(tok)
+                        coord_terms.append((tok, 0.48 if len(tok) >= 4 else 0.32))
                 for tok in extra_tokens[:6]:
                     if len(tok) >= 3 and tok not in seen_terms:
                         seen_terms.add(tok)
-                        coord_terms.append((tok, 0.45))
-                for tok in core_tokens[:8]:
-                    if len(tok) >= 3 and tok not in seen_terms:
-                        seen_terms.add(tok)
-                        coord_terms.append((tok, 0.45 if len(tok) >= 4 else 0.30))
+                        coord_terms.append((tok, 0.42))
 
                 coord_scores: dict[str, float] = {}
+                coord_counts: dict[str, int] = {}
                 coord_titles: dict[str, str] = {}
+                coord_title_hit: dict[str, bool] = {}
                 for tok, tok_weight in coord_terms:
                     try:
                         q_inst = self._query_cls()
@@ -553,18 +568,27 @@ class LibzimArchiveAdapter:
                         if epath in seen_paths:
                             continue
                         coord_scores[epath] = coord_scores.get(epath, 0.0) + tok_weight / (rank + 2)
+                        coord_counts[epath] = coord_counts.get(epath, 0) + 1
                         coord_titles[epath] = etitle
+                        if len(tok) >= 4 and tok in _TITLE_TOKEN_RE.findall(etitle.lower()):
+                            coord_title_hit[epath] = True
 
+                core_coord_count = sum(1 for tok in focused_core[:8] if len(tok) >= 3)
+                min_coord = 2 if core_coord_count >= 5 else 1
                 for epath, cscore in sorted(coord_scores.items(), key=lambda kv: (-kv[1], kv[0])):
                     if len(hits) >= limit:
                         break
+                    if coord_counts.get(epath, 0) < min_coord and not coord_title_hit.get(epath):
+                        continue
                     seen_paths.add(epath)
                     hits.append((epath, coord_titles[epath], min(0.88, round(cscore, 6))))
 
         if len(hits) < limit and getattr(self._archive, "has_title_index", True):
-            suggest_terms = [clean_q or query.strip()]
-            for tok in [*extra_tokens[:3], *core_tokens[:3]]:
-                if tok and tok not in suggest_terms:
+            suggest_terms: list[str] = []
+            if len(core_tokens) <= 4 and (clean_q or query.strip()):
+                suggest_terms.append(clean_q or query.strip())
+            for tok in [*focused_core[:3], *extra_tokens[:3]]:
+                if len(tok) >= 4 and tok not in suggest_terms:
                     suggest_terms.append(tok)
             for s_idx, s_term in enumerate(suggest_terms):
                 if len(hits) >= limit or not s_term:
@@ -659,13 +683,14 @@ class ZimCorpusManager:
         return sorted(self._archives.keys())
 
     def search_all(self, query: str, *, limit: int = 5) -> list[ZimHit]:
-        from stormlamp.search import expand_query_tokens
+        from stormlamp.search import expand_query_tokens, focus_search_tokens
 
         self._discover()
         if not query.strip() or not self._archives or limit <= 0:
             return []
 
         core_tokens, extra_tokens = expand_query_tokens(query)
+        focused_core = focus_search_tokens(core_tokens)
         query_domains = detect_query_domains(query)
         per_archive = max(2, min(limit, 12))
 
@@ -676,7 +701,7 @@ class ZimCorpusManager:
             z_domain = classify_zim_domain(zim_id)
             domain_mult = _zim_domain_multiplier(z_domain, query_domains)
             for entry_path, title, raw_score in arch.search(query, limit=per_archive):
-                t_bonus = _title_relevance_bonus(query, title, core_tokens, extra_tokens)
+                t_bonus = _title_relevance_bonus(query, title, focused_core, extra_tokens)
                 combined = max(0.01, (raw_score + t_bonus) * domain_mult)
                 candidates.append((combined, zim_id, arch, entry_path, title))
 

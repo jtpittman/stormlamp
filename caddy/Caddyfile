@@ -16,7 +16,7 @@ http://:8081 {
 	@root path /
 	handle @root {
 		header Cache-Control "no-cache"
-		redir /emergency 307
+		redir * /emergency 307
 	}
 
 	# Escape hatch for browsers still holding Open WebUI's 21-day heuristic-cached `/` shell
@@ -113,7 +113,7 @@ http://:8083 {
 	@root83 path /
 	handle @root83 {
 		header Cache-Control "no-cache"
-		redir /emergency 307
+		redir * /emergency 307
 	}
 
 	@legacy_owui_js83 path_regexp ^/(_app/.+\.js|static/loader\.js)$

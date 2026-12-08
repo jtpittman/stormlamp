@@ -110,6 +110,141 @@ STOPWORDS = frozenset(
     }
 )
 
+# Narrative / conversational preamble words that dilute multi-clause chat fallback searches
+# (kept whenever a query has <2 substantive domain tokens left).
+CONVERSATIONAL_NOISE_WORDS = frozenset(
+    {
+        "also",
+        "apartment",
+        "area",
+        "around",
+        "ask",
+        "asking",
+        "best",
+        "box",
+        "building",
+        "check",
+        "checking",
+        "city",
+        "covered",
+        "day",
+        "days",
+        "deal",
+        "deliveries",
+        "doing",
+        "finite",
+        "first",
+        "floor",
+        "fourth",
+        "full",
+        "give",
+        "going",
+        "good",
+        "high",
+        "home",
+        "hour",
+        "hours",
+        "house",
+        "keep",
+        "keeping",
+        "know",
+        "live",
+        "living",
+        "long",
+        "look",
+        "looking",
+        "make",
+        "making",
+        "many",
+        "month",
+        "months",
+        "much",
+        "new",
+        "next",
+        "novel",
+        "number",
+        "one",
+        "only",
+        "overwhelmed",
+        "people",
+        "place",
+        "plainly",
+        "put",
+        "putting",
+        "question",
+        "questions",
+        "really",
+        "report",
+        "reports",
+        "room",
+        "ruining",
+        "run",
+        "running",
+        "safe",
+        "safely",
+        "said",
+        "say",
+        "saying",
+        "says",
+        "second",
+        "see",
+        "set",
+        "setting",
+        "shared",
+        "sixth",
+        "small",
+        "spread",
+        "spreading",
+        "start",
+        "step",
+        "steps",
+        "still",
+        "stop",
+        "stopped",
+        "stretch",
+        "sure",
+        "take",
+        "taking",
+        "thing",
+        "things",
+        "think",
+        "third",
+        "three",
+        "through",
+        "time",
+        "today",
+        "try",
+        "trying",
+        "turn",
+        "two",
+        "unit",
+        "use",
+        "used",
+        "using",
+        "verified",
+        "walk",
+        "want",
+        "way",
+        "ways",
+        "week",
+        "weeks",
+        "well",
+        "without",
+        "work",
+        "working",
+        "year",
+        "years",
+    }
+)
+
+
+def focus_search_tokens(tokens: list[str]) -> list[str]:
+    """Drop conversational filler tokens from long queries when >=2 domain tokens remain."""
+    filtered = [
+        t for t in tokens if t not in CONVERSATIONAL_NOISE_WORDS and not t.isdigit()
+    ]
+    return filtered if len(filtered) >= 2 else list(tokens)
+
 # Bridges panicked lay descriptions to exact clinical & agency index terminology.
 LAY_TO_CLINICAL_SYNONYMS: tuple[tuple[re.Pattern[str], tuple[str, ...]], ...] = (
     (
@@ -338,6 +473,44 @@ LAY_TO_CLINICAL_SYNONYMS: tuple[tuple[re.Pattern[str], tuple[str, ...]], ...] = 
             re.IGNORECASE,
         ),
         ("battery", "lifepo4", "solar", "inverter", "generator", "watt", "charging"),
+    ),
+    (
+        re.compile(
+            r"\b(n95\w*|p100|elastomeric|respirator\w*|airborne|pandemic|"
+            r"clean[- ]air\s+room|airlock|corsi[- ]rosenthal|hepa)\b",
+            re.IGNORECASE,
+        ),
+        (
+            "respirator",
+            "n95",
+            "isolation",
+            "airborne",
+            "filtration",
+            "hepa",
+            "seal",
+            "vents",
+            "mask",
+            "ppe",
+        ),
+    ),
+    (
+        re.compile(
+            r"\b(chemical\s+(?:plume|cloud|leak)|nuclear|fallout|radiation\s+shelter|"
+            r"dirty\s+bomb|radiological|shelter[- ]in[- ]place)\b",
+            re.IGNORECASE,
+        ),
+        (
+            "fallout",
+            "radiation",
+            "chemical",
+            "plume",
+            "shelter",
+            "basement",
+            "concrete",
+            "seal",
+            "intake",
+            "decontaminate",
+        ),
     ),
     (
         re.compile(
@@ -1271,6 +1444,9 @@ class HybridCorpusSearcher:
                 dom_adj = _domain_adjustment(r, ce_scale=False)
                 final_scores[cid] = floor_score + rrf_scores[cid] + trust_boost + dom_adj
         else:
+            specific_terms = list(
+                dict.fromkeys(t for t in focus_search_tokens(core_tokens) if len(t) >= 7)
+            )
             for r in ordered_rows:
                 cid = str(r["chunk_id"])
                 tl = str(r["trust_level"])
@@ -1280,8 +1456,21 @@ class HybridCorpusSearcher:
                 )
                 dom_adj = _domain_adjustment(r, ce_scale=False)
                 table_boost = 0.0015 if bool(r["has_table"]) else 0.0
+                body_low = str(r["content_markdown"]).lower() if specific_terms else ""
+                spec_boost = (
+                    min(
+                        0.038,
+                        sum(
+                            (0.019 if len(t) >= 8 else 0.006)
+                            for t in specific_terms
+                            if any(eq in body_low for eq in _SPELLING_EQUIVALENTS.get(t, (t,)))
+                        ),
+                    )
+                    if specific_terms
+                    else 0.0
+                )
                 final_scores[cid] = (
-                    rrf_scores[cid] + trust_boost + head_boost + dom_adj + table_boost
+                    rrf_scores[cid] + trust_boost + head_boost + dom_adj + table_boost + spec_boost
                 )
 
         ordered_rows.sort(key=lambda r: -final_scores[str(r["chunk_id"])])

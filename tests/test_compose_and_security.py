@@ -358,11 +358,15 @@ def test_edge_proxy_serves_plain_http_only_with_unified_8081_and_8084_redirect()
     assert "http://:8081 {" in caddy
     assert "http://:8084 {" in caddy
     assert "http://:8083 {" in caddy
+    assert "redir /emergency 307" not in caddy
+    block81 = caddy[caddy.index("http://:8081 {") : caddy.index("http://:8084 {")]
+    assert "redir * /emergency 307" in block81
     block84 = caddy[caddy.index("http://:8084 {") : caddy.index("http://:8083 {")]
     assert "path /tools /tools/* /mcp /mcp/* /v1 /v1/* /docs /docs/* /redoc /openapi.json" in block84
     assert 'respond "Not Found" 404' in block84
     assert "http://{host}:{$EMERGENCY_HTTP_PORT:8081}/emergency/chat 307" in block84
     block83 = caddy[caddy.index("http://:8083 {") :]
+    assert "redir * /emergency 307" in block83
     assert "path /tools /tools/* /mcp /mcp/* /docs /docs/* /redoc /openapi.json" in block83
     assert 'respond "Not Found" 404' in block83
     assert r"path_regexp ^/(_app/.+\.js|static/loader\.js)$" in block83

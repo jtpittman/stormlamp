@@ -24,8 +24,8 @@ _CHAT_CSS = """
     border: 1px solid var(--line);
     border-radius: var(--radius);
     padding: 0.85rem;
-    position: sticky;
-    top: 0.75rem;
+    position: static;
+    align-self: start;
     min-width: 0;
   }
   .side-toggle-btn {
@@ -248,6 +248,40 @@ _CHAT_CSS = """
     color: var(--warn-ink);
     border-color: #f5d87d;
   }
+  .toolbar-right {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    flex-wrap: wrap;
+  }
+  .depth-switch {
+    display: inline-flex;
+    align-items: center;
+    background: var(--card);
+    border: 1px solid var(--line-strong);
+    border-radius: 8px;
+    padding: 2px;
+    gap: 2px;
+  }
+  .depth-btn {
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    font-family: inherit;
+    font-size: 0.79rem;
+    font-weight: 700;
+    min-height: 32px;
+    padding: 0.18rem 0.65rem;
+    border-radius: 6px;
+    cursor: pointer;
+  }
+  .depth-btn:hover {
+    color: var(--accent);
+  }
+  .depth-btn.active {
+    background: var(--accent);
+    color: #ffffff;
+  }
   .ctx-toggle {
     display: inline-flex;
     align-items: center;
@@ -384,6 +418,79 @@ _CHAT_CSS = """
     color: var(--muted);
     max-height: 240px;
     overflow-y: auto;
+  }
+  details.quick-card-preview {
+    margin: 0 0 0.65rem;
+    background: var(--card);
+    border: 1px solid #fecaca;
+    border-left: 4px solid var(--brand);
+    border-radius: 8px;
+    padding: 0.5rem 0.75rem;
+    font-size: 0.85rem;
+  }
+  details.quick-card-preview summary {
+    cursor: pointer;
+    font-weight: 700;
+    color: var(--brand);
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+  }
+  .qc-badge {
+    display: inline-block;
+    background: var(--brand);
+    color: #ffffff;
+    font-size: 0.72rem;
+    font-weight: 800;
+    padding: 0.08rem 0.4rem;
+    border-radius: 4px;
+    letter-spacing: 0.03em;
+  }
+  .qc-tag {
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--muted);
+    margin-left: auto;
+  }
+  .qc-first {
+    margin: 0.48rem 0 0.4rem;
+    padding: 0.42rem 0.62rem;
+    background: var(--accent-soft);
+    border-left: 3px solid var(--accent);
+    border-radius: 6px;
+    color: var(--ink);
+    font-weight: 600;
+  }
+  .qc-steps {
+    margin: 0.3rem 0 0.4rem;
+    padding-left: 1.25rem;
+    color: var(--ink);
+  }
+  .qc-steps li {
+    margin-bottom: 0.2rem;
+  }
+  .qc-never {
+    margin: 0.35rem 0;
+    padding: 0.35rem 0.6rem;
+    background: var(--danger-bg);
+    border-left: 3px solid var(--danger-line);
+    border-radius: 5px;
+    color: var(--danger-ink);
+    font-size: 0.81rem;
+  }
+  .qc-link {
+    display: inline-block;
+    margin-top: 0.2rem;
+    font-size: 0.8rem;
+    font-weight: 700;
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .qc-link:hover { text-decoration: underline; }
+  .loading-status {
+    color: var(--muted);
+    font-style: italic;
   }
 
   .md-out p { margin: 0.4rem 0; }
@@ -622,6 +729,7 @@ _CHAT_JS = r"""
 
   const PROFILE_KEY = "stormlamp_chat_profile";
   const PREFILL_KEY = "stormlamp_chat_prefill";
+  const DEPTH_KEY = "stormlamp_chat_depth";
 
   const state = {
     profiles: [],
@@ -635,6 +743,7 @@ _CHAT_JS = r"""
     resolvedDefaultModel: "",
     defaultModelSource: "",
     llmMode: "local",
+    chatDepth: "fast",
     writable: true,
     streaming: false,
     abortCtrl: null,
@@ -655,6 +764,8 @@ _CHAT_JS = r"""
     roNote: document.getElementById("ro-note"),
     modelSelect: document.getElementById("chat-model"),
     modeBadge: document.getElementById("mode-badge"),
+    depthFastBtn: document.getElementById("depth-fast"),
+    depthDeepBtn: document.getElementById("depth-deep"),
     ctxCheck: document.getElementById("include-household-ctx"),
     safetyBanner: document.getElementById("safety-banner"),
     stream: document.getElementById("chat-messages"),
@@ -793,18 +904,37 @@ _CHAT_JS = r"""
     }
   }
 
+  function sanitizeMainMarkdownHtmlTags(md) {
+    return String(md || "")
+      .replace(
+        /<details>\s*<summary>[\s\S]*?Sources\s*(?:&amp;|&)\s*Original Manual Pages[\s\S]*?<\/details>/gi,
+        ""
+      )
+      .replace(/<\/?(?:details|summary)\b[^>]*>/gi, "")
+      .trimEnd();
+  }
+
   function splitSourcesDrawer(rawMd) {
-    const m = rawMd.match(
-      /<details>\s*<summary><strong>Sources\s*(?:&amp;|&)\s*Original Manual Pages[\s\S]*?<\/details>\s*$/
-    );
-    if (!m || m.index === undefined) return { mainMd: rawMd, drawerBody: "", drawerTitle: "" };
-    const mainMd = rawMd.slice(0, m.index).trimEnd();
-    const tail = m[0];
-    const sumMatch = tail.match(/<summary>([\s\S]*?)<\/summary>/);
+    const text = String(rawMd || "");
+    const drawerRe =
+      /<details[^>]*>\s*<summary>[\s\S]*?Sources[\s\S]{1,8}?Original Manual Pages[\s\S]*?<\/details>/gi;
+    let lastMatch = null;
+    let cur;
+    while ((cur = drawerRe.exec(text)) !== null) {
+      lastMatch = cur;
+    }
+    if (!lastMatch || lastMatch.index === undefined) {
+      return { mainMd: sanitizeMainMarkdownHtmlTags(text), drawerBody: "", drawerTitle: "" };
+    }
+    const before = text.slice(0, lastMatch.index);
+    const after = text.slice(lastMatch.index + lastMatch[0].length);
+    const mainMd = sanitizeMainMarkdownHtmlTags(before + (after.trim() ? "\n\n" + after : ""));
+    const tail = lastMatch[0];
+    const sumMatch = tail.match(/<summary>([\s\S]*?)<\/summary>/i);
     const drawerTitle = sumMatch
       ? sumMatch[1].replace(/<[^>]+>/g, "").replace(/&amp;/g, "&").trim()
       : "Sources & Original Manual Pages";
-    const afterSum = tail.replace(/^[\s\S]*?<\/summary>\s*/, "").replace(/<\/details>\s*$/, "");
+    const afterSum = tail.replace(/^[\s\S]*?<\/summary>\s*/i, "").replace(/<\/details>\s*$/i, "");
     return { mainMd: mainMd, drawerBody: afterSum.trim(), drawerTitle: drawerTitle };
   }
 
@@ -939,8 +1069,65 @@ _CHAT_JS = r"""
     }
   }
 
-  function renderAssistantBody(bubble, content, reasoning, isStreaming) {
+  function renderQuickCardPreviews(container, cards) {
+    if (!Array.isArray(cards) || !cards.length) return;
+    cards.forEach(function (card) {
+      const det = document.createElement("details");
+      det.className = "quick-card-preview";
+      det.open = true;
+      const sum = document.createElement("summary");
+      if (card.code) {
+        const badge = document.createElement("span");
+        badge.className = "qc-badge";
+        badge.textContent = "Card " + card.code;
+        sum.appendChild(badge);
+      }
+      const titleSpan = document.createElement("span");
+      titleSpan.textContent = card.title || "Emergency Card";
+      sum.appendChild(titleSpan);
+      const tag = document.createElement("span");
+      tag.className = "qc-tag";
+      tag.textContent = "Instant 0-watt checklist";
+      sum.appendChild(tag);
+      det.appendChild(sum);
+
+      if (card.first_action) {
+        const firstDiv = document.createElement("div");
+        firstDiv.className = "qc-first";
+        firstDiv.textContent = "FIRST: " + card.first_action;
+        det.appendChild(firstDiv);
+      }
+      if (Array.isArray(card.steps) && card.steps.length) {
+        const ol = document.createElement("ol");
+        ol.className = "qc-steps";
+        card.steps.forEach(function (st) {
+          const li = document.createElement("li");
+          li.textContent = st;
+          ol.appendChild(li);
+        });
+        det.appendChild(ol);
+      }
+      if (Array.isArray(card.never_do) && card.never_do.length) {
+        const nev = document.createElement("div");
+        nev.className = "qc-never";
+        nev.textContent = card.never_do.join(" ");
+        det.appendChild(nev);
+      }
+      const href = safeHref(card.binder_url || "/emergency/binder");
+      if (href) {
+        const a = document.createElement("a");
+        a.className = "qc-link";
+        a.href = href;
+        a.textContent = "Open printable card \u2192";
+        det.appendChild(a);
+      }
+      container.appendChild(det);
+    });
+  }
+
+  function renderAssistantBody(bubble, content, reasoning, isStreaming, quickCards, loadingNotice) {
     bubble.textContent = "";
+    renderQuickCardPreviews(bubble, quickCards);
     if (reasoning && reasoning.trim()) {
       const det = document.createElement("details");
       det.className = "think-box";
@@ -960,7 +1147,8 @@ _CHAT_JS = r"""
       renderMarkdownBlocks(mdWrap, split.mainMd);
     } else if (isStreaming && !reasoning) {
       const waitP = document.createElement("p");
-      waitP.textContent = "Searching offline library...";
+      waitP.className = "loading-status";
+      waitP.textContent = loadingNotice || "Searching offline library...";
       mdWrap.appendChild(waitP);
     }
     bubble.appendChild(mdWrap);
@@ -1169,19 +1357,79 @@ _CHAT_JS = r"""
     updateModelSafetyNote();
   }
 
+  function resolveActiveTargetModelEntry() {
+    const chosenId =
+      els.modelSelect.value ||
+      state.resolvedDefaultModel ||
+      state.defaultModel ||
+      (state.models[0] && state.models[0].id) ||
+      "";
+    return state.models.find(function (m) { return m.id === chosenId; }) || state.models[0] || null;
+  }
+
+  function formatPlainSafetyWarnings(warnings) {
+    const msgs = [];
+    let sawUnsafe = false;
+    let sawSmall = false;
+    warnings.forEach(function (w) {
+      const s = String(w || "");
+      if (s.indexOf("UNSAFE_CLINICAL_MODEL") >= 0) {
+        if (!sawUnsafe) {
+          sawUnsafe = true;
+          msgs.push(
+            "Modified model selected: Edited uncensored weights can make more mistakes on " +
+            "medical math and tables. Check every dose and number on the linked manual page " +
+            "scan, or pick a standard model above."
+          );
+        }
+      } else if (s.indexOf("UNDERSIZED_CLINICAL_MODEL") >= 0) {
+        if (!sawSmall) {
+          sawSmall = true;
+          msgs.push(
+            "Small model selected (under 7B): Small models often misstate tourniquet, " +
+            "drug-dosing, and electrical rules. Read the linked manual page scan directly " +
+            "before acting."
+          );
+        }
+      } else if (s.trim()) {
+        msgs.push(s.trim());
+      }
+    });
+    return msgs.join(" ");
+  }
+
   function updateModelSafetyNote() {
-    const chosenId = els.modelSelect.value || state.resolvedDefaultModel || state.defaultModel;
-    const found = state.models.find(function (m) { return m.id === chosenId; }) || state.models[0];
+    const found = resolveActiveTargetModelEntry();
     const warnings = (found && found.stormlamp_safety && found.stormlamp_safety.warnings) || [];
     if (warnings.length) {
       els.safetyBanner.hidden = false;
-      els.safetyBanner.textContent =
-        "Model note: " + warnings.join(" ") +
-        " Always confirm clinical dosages and tables on the linked manual page scan.";
+      els.safetyBanner.title = warnings.join(" ");
+      els.safetyBanner.textContent = formatPlainSafetyWarnings(warnings);
     } else {
       els.safetyBanner.hidden = true;
+      els.safetyBanner.title = "";
       els.safetyBanner.textContent = "";
     }
+  }
+
+  function setChatDepth(nextDepth) {
+    const clean = nextDepth === "deep" ? "deep" : "fast";
+    state.chatDepth = clean;
+    if (els.depthFastBtn) {
+      els.depthFastBtn.classList.toggle("active", clean === "fast");
+      els.depthFastBtn.setAttribute("aria-pressed", clean === "fast" ? "true" : "false");
+    }
+    if (els.depthDeepBtn) {
+      els.depthDeepBtn.classList.toggle("active", clean === "deep");
+      els.depthDeepBtn.setAttribute("aria-pressed", clean === "deep" ? "true" : "false");
+    }
+    try {
+      if (clean === "deep") {
+        localStorage.setItem(DEPTH_KEY, "deep");
+      } else {
+        localStorage.removeItem(DEPTH_KEY);
+      }
+    } catch (_) {}
   }
 
   function renderMessages() {
@@ -1246,7 +1494,14 @@ _CHAT_JS = r"""
           bubble.appendChild(document.createTextNode(msg.content));
         }
       } else {
-        renderAssistantBody(bubble, msg.content || "", msg.reasoning || "", !!msg._streaming);
+        renderAssistantBody(
+          bubble,
+          msg.content || "",
+          msg.reasoning || "",
+          !!msg._streaming,
+          msg._quickCards || null,
+          msg._loadingNotice || ""
+        );
       }
       row.appendChild(roleLbl);
       row.appendChild(bubble);
@@ -1455,12 +1710,19 @@ _CHAT_JS = r"""
       content: text,
       image_data_url: imgUrl
     };
+    const targetEntry = resolveActiveTargetModelEntry();
+    const initialLoadNotice =
+      targetEntry && (targetEntry.load_state === "unloaded" || targetEntry.load_state === "loading")
+        ? "Loading " + targetEntry.id + " into memory \u2014 first reply after startup can take a minute..."
+        : "";
     const assistantMsg = {
       role: "assistant",
       content: "",
       reasoning: "",
       model: "",
-      _streaming: true
+      _streaming: true,
+      _quickCards: null,
+      _loadingNotice: initialLoadNotice
     };
     state.messages.push(userMsg);
     state.messages.push(assistantMsg);
@@ -1472,11 +1734,51 @@ _CHAT_JS = r"""
     state.abortCtrl = new AbortController();
     els.sendBtn.textContent = "Stop";
 
+    function refreshStreamingAssistantBubble() {
+      const lastBubble = els.stream.querySelector(".msg-row.assistant:last-child .msg-bubble");
+      if (lastBubble) {
+        renderAssistantBody(
+          lastBubble,
+          assistantMsg.content,
+          assistantMsg.reasoning,
+          true,
+          assistantMsg._quickCards,
+          assistantMsg._loadingNotice
+        );
+        els.stream.scrollTop = els.stream.scrollHeight;
+      }
+    }
+
+    if (text) {
+      fetch("/emergency/chat/api/quick-cards?q=" + encodeURIComponent(text), {
+        headers: apiHeaders()
+      })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (qData) {
+          if (qData && Array.isArray(qData.cards) && qData.cards.length) {
+            assistantMsg._quickCards = qData.cards;
+            if (state.streaming) refreshStreamingAssistantBubble();
+            else renderMessages();
+          }
+        })
+        .catch(function () {});
+    }
+
+    const ttftTimer = setTimeout(function () {
+      if (state.streaming && !assistantMsg.content && !assistantMsg.reasoning) {
+        const modelLabel = (targetEntry && targetEntry.id) || "AI model";
+        assistantMsg._loadingNotice =
+          "Loading " + modelLabel + " into memory \u2014 first reply after startup can take a minute...";
+        refreshStreamingAssistantBubble();
+      }
+    }, 3000);
+
     const ctxSummary = els.ctxCheck && els.ctxCheck.checked ? readHouseholdContextSummary() : "";
     const payload = {
       profile_id: state.activeProfileId,
       thread_id: state.activeThreadId || "",
       model: els.modelSelect.value || "",
+      depth: state.chatDepth || "fast",
       message: text,
       image_data_url: imgUrl || "",
       household_context: ctxSummary,
@@ -1542,15 +1844,11 @@ _CHAT_JS = r"""
             }
           } catch (_) {}
         }
-        const lastBubble = els.stream.querySelector(".msg-row.assistant:last-child .msg-bubble");
         const lastRole = els.stream.querySelector(".msg-row.assistant:last-child .msg-role");
         if (lastRole && streamModel) {
           lastRole.textContent = "Stormlamp (" + streamModel + ")";
         }
-        if (lastBubble) {
-          renderAssistantBody(lastBubble, assistantMsg.content, assistantMsg.reasoning, true);
-          els.stream.scrollTop = els.stream.scrollHeight;
-        }
+        refreshStreamingAssistantBubble();
       }
     } catch (err) {
       if (err && err.name === "AbortError") {
@@ -1562,6 +1860,7 @@ _CHAT_JS = r"""
         }
       }
     } finally {
+      clearTimeout(ttftTimer);
       assistantMsg._streaming = false;
       state.streaming = false;
       state.abortCtrl = null;
@@ -1620,6 +1919,18 @@ _CHAT_JS = r"""
     state.selectedModel = els.modelSelect.value;
     updateModelSafetyNote();
   });
+
+  if (els.depthFastBtn) {
+    els.depthFastBtn.addEventListener("click", function () { setChatDepth("fast"); });
+  }
+  if (els.depthDeepBtn) {
+    els.depthDeepBtn.addEventListener("click", function () { setChatDepth("deep"); });
+  }
+  try {
+    setChatDepth(localStorage.getItem(DEPTH_KEY) === "deep" ? "deep" : "fast");
+  } catch (_) {
+    setChatDepth("fast");
+  }
 
   els.photoBtn.addEventListener("click", function () {
     els.photoInp.click();
@@ -1732,10 +2043,21 @@ def render_chat_page(*, show_ai_chat: bool = True, subtitle: str = "") -> str:
           <select id="chat-model" class="model-select"></select>
           <span id="mode-badge" class="mode-badge">Local AI</span>
         </div>
-        <label class="ctx-toggle">
-          <input type="checkbox" id="include-household-ctx">
-          <span>Include our household situation</span>
-        </label>
+        <div class="toolbar-right">
+          <div class="depth-switch" role="group" aria-label="Answer depth">
+            <button type="button" class="depth-btn active" id="depth-fast" data-depth="fast"
+              aria-pressed="true"
+              title="Fast (~5-15s): single-pass answer from pre-retrieved manual pages">Fast</button>
+            <button type="button" class="depth-btn" id="depth-deep" data-depth="deep"
+              aria-pressed="false"
+              title="Deep: multi-step reasoning across manuals, calculators, maps, and encyclopedias"
+              >Deep</button>
+          </div>
+          <label class="ctx-toggle">
+            <input type="checkbox" id="include-household-ctx">
+            <span>Include our household situation</span>
+          </label>
+        </div>
       </div>
       <div id="safety-banner" class="safety-banner" hidden role="status"></div>
       <div id="chat-messages" class="chat-stream" aria-live="polite"></div>
@@ -1809,6 +2131,38 @@ _ADMIN_CSS = """
     font-weight: 600;
     color: var(--ink);
     overflow-wrap: anywhere;
+  }
+  details.admin-fold {
+    font-weight: 600;
+  }
+  details.admin-fold summary {
+    cursor: pointer;
+    color: var(--accent);
+    font-weight: 700;
+  }
+  .admin-asset-list {
+    list-style: none;
+    margin: 0.35rem 0 0;
+    padding: 0;
+    max-height: 190px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 0.22rem;
+    font-size: 0.81rem;
+    font-weight: 500;
+  }
+  .admin-asset-list li {
+    display: flex;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0.16rem 0.4rem;
+    background: var(--subtle);
+    border-radius: 5px;
+  }
+  .admin-asset-meta {
+    color: var(--muted);
+    white-space: nowrap;
   }
   .pass-gate {
     display: flex;
@@ -1966,6 +2320,15 @@ _ADMIN_JS = r"""
     dl.appendChild(dd);
   }
 
+  function addKvNode(dl, key, node) {
+    const dt = document.createElement("dt");
+    dt.textContent = key;
+    const dd = document.createElement("dd");
+    dd.appendChild(node);
+    dl.appendChild(dt);
+    dl.appendChild(dd);
+  }
+
   function armTwoTap(btn, confirmLabel, actionFn) {
     let armed = false;
     const orig = btn.textContent;
@@ -2036,20 +2399,73 @@ _ADMIN_JS = r"""
       "Indexed manuals",
       (data.documents || 0) + " manuals (" + (data.pages || 0).toLocaleString() + " pages)"
     );
-    addKv(
-      els.corpusList,
-      "Kiwix encyclopedias",
-      (data.zim_archives && data.zim_archives.length)
-        ? data.zim_archives.join(", ")
-        : "None installed"
-    );
-    addKv(
-      els.corpusList,
-      "Offline basemaps",
-      (data.pmtiles_archives && data.pmtiles_archives.length)
-        ? data.pmtiles_archives.join(", ")
-        : "None installed"
-    );
+    const zims = Array.isArray(data.zim_archives) ? data.zim_archives : [];
+    const zimDetails = Array.isArray(data.zim_details) ? data.zim_details : [];
+    if (!zims.length) {
+      addKv(els.corpusList, "Kiwix encyclopedias", "None installed");
+    } else if (zims.length <= 4) {
+      addKv(els.corpusList, "Kiwix encyclopedias", zims.length + " installed (" + zims.join(", ") + ")");
+    } else {
+      const totalZimBytes = zimDetails.reduce(function (acc, z) {
+        return acc + Number((z && z.size_bytes) || 0);
+      }, 0);
+      const det = document.createElement("details");
+      det.className = "admin-fold";
+      const sum = document.createElement("summary");
+      sum.textContent =
+        zims.length + " archives installed" +
+        (totalZimBytes > 0 ? " (" + fmtBytes(totalZimBytes) + ")" : "");
+      det.appendChild(sum);
+      const ul = document.createElement("ul");
+      ul.className = "admin-asset-list";
+      (zimDetails.length ? zimDetails : zims.map(function (id) { return { id: id, size_bytes: 0 }; }))
+        .forEach(function (item) {
+          const li = document.createElement("li");
+          const code = document.createElement("span");
+          code.textContent = item.id;
+          li.appendChild(code);
+          if (item.size_bytes > 0) {
+            const sz = document.createElement("span");
+            sz.className = "admin-asset-meta";
+            sz.textContent = fmtBytes(item.size_bytes);
+            li.appendChild(sz);
+          }
+          ul.appendChild(li);
+        });
+      det.appendChild(ul);
+      addKvNode(els.corpusList, "Kiwix encyclopedias", det);
+    }
+
+    const pmtiles = Array.isArray(data.pmtiles_archives) ? data.pmtiles_archives : [];
+    const pmtilesDetails = Array.isArray(data.pmtiles_details) ? data.pmtiles_details : [];
+    if (!pmtiles.length) {
+      addKv(els.corpusList, "Offline basemaps", "None installed");
+    } else if (pmtilesDetails.length) {
+      const wrapNode = document.createElement("div");
+      const ul = document.createElement("ul");
+      ul.className = "admin-asset-list";
+      ul.style.marginTop = "0";
+      pmtilesDetails.forEach(function (pm) {
+        const li = document.createElement("li");
+        const titleSpan = document.createElement("span");
+        const lbl = pm.label && pm.label !== pm.filename
+          ? pm.label + " (" + pm.filename + ")"
+          : pm.filename;
+        titleSpan.textContent = lbl;
+        li.appendChild(titleSpan);
+        if (pm.size_bytes > 0) {
+          const sz = document.createElement("span");
+          sz.className = "admin-asset-meta";
+          sz.textContent = fmtBytes(pm.size_bytes);
+          li.appendChild(sz);
+        }
+        ul.appendChild(li);
+      });
+      wrapNode.appendChild(ul);
+      addKvNode(els.corpusList, "Offline basemaps", wrapNode);
+    } else {
+      addKv(els.corpusList, "Offline basemaps", pmtiles.join(", "));
+    }
     addKv(els.corpusList, "Corpus disk usage", fmtBytes(data.corpus_bytes || 0));
 
     els.defaultModelSel.textContent = "";

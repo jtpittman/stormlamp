@@ -929,7 +929,7 @@ def _ingest_corpus_locked(
                         pack_id=pack.id,
                         title=art.title or art.doc_id,
                         tier=pack.tier,
-                        category=pack.category,
+                        category=art.category or pack.category,
                         trust_level=pack.trust_level,
                         embedder=embedder,
                         expected_sha256=exp_sha,

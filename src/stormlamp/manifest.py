@@ -44,6 +44,7 @@ class ManifestArtifact:
     url: str
     sha256: str = ""
     title: str = ""
+    category: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -185,6 +186,9 @@ def load_manifest(path: Path) -> CorpusManifest:
             if sha and not SHA256_RE.match(sha):
                 raise ValueError(f"Invalid sha256 digest for {doc_id}: {sha!r}")
 
+            art_cat_raw = str(a_raw.get("category") or "").strip()
+            art_cat = validate_safe_slug(art_cat_raw, "artifact.category") if art_cat_raw else ""
+
             artifacts.append(
                 ManifestArtifact(
                     doc_id=doc_id,
@@ -192,6 +196,7 @@ def load_manifest(path: Path) -> CorpusManifest:
                     url=str(a_raw["url"]).strip(),
                     sha256=sha,
                     title=str(a_raw.get("title") or doc_id).strip(),
+                    category=art_cat,
                 )
             )
 

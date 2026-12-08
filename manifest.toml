@@ -212,6 +212,7 @@ sha256 = ""
 doc_id = "dhs-nifog"
 title = "DHS CISA National Interoperability Field Operations Guide (NIFOG v2.01)"
 filename = "dhs-cisa-nifog-v2.01.pdf"
+category = "comms_power"
 url = "https://archive.org/download/national-interoperability-field-operations-guide-nifog-march-2022/National%20Interoperability%20Field%20Operations%20Guide%20%28NIFOG%29%20%28March%202022%29.pdf"
 sha256 = ""
 

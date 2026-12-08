@@ -74,12 +74,14 @@ from stormlamp.llm_client import (
     is_failover_eligible_llm_error,
     merge_streamed_tool_call_deltas,
     select_vision_model_id,
+    strip_sources_drawer_blocks,
     strip_stray_tool_call_tags,
     strip_think_blocks,
 )
 from stormlamp.manifest import (
     GoldenMinuteCard,
     load_binder_modules_and_cards,
+    load_manifest,
 )
 from stormlamp.maps import (
     discover_pmtiles_archives,
@@ -105,6 +107,7 @@ from stormlamp.search import (
     build_default_reranker,
     detect_patient_species,
     expand_query_tokens,
+    focus_search_tokens,
     is_veterinary_doc,
     wrap_retrieved_evidence,
 )
@@ -289,6 +292,8 @@ class ChatCompletionsRequest(BaseModel):
     stream_options: dict[str, Any] | None = None
     tools: list[dict[str, Any]] | None = None
     tool_choice: str | dict[str, Any] | None = None
+    stormlamp_depth: str | None = Field(default=None, max_length=16)
+    stormlamp_explicit_model: bool = False
 
 
 class NativeChatProfileCreateRequest(BaseModel):
@@ -314,6 +319,7 @@ class NativeChatTurnRequest(BaseModel):
     image_data_url: str = Field(default="", max_length=4_500_000)
     household_context: str = Field(default="", max_length=2000)
     history: list[dict[str, Any]] = Field(default_factory=list)
+    depth: str = Field(default="deep", max_length=16)
 
 
 class NativeAdminSettingsRequest(BaseModel):
@@ -360,16 +366,24 @@ def _extract_message_text(content: Any) -> str:
 
 
 def _sanitize_history_content(content: Any, *, strip_thoughts: bool = False) -> Any:
-    """Neutralize forged `<retrieved_reference>` tags (and optional `<think>` blocks) in history."""
+    """Neutralize forged `<retrieved_reference>` tags and strip `<think>` / Sources drawers in history."""
     if isinstance(content, str):
-        cleaned = strip_think_blocks(content) if strip_thoughts else content
+        cleaned = (
+            strip_sources_drawer_blocks(strip_think_blocks(content))
+            if strip_thoughts
+            else content
+        )
         return _RETRIEVED_REF_TAG_RE.sub(r"&lt;\1retrieved_reference", cleaned)
     if isinstance(content, list):
         out_blocks: list[Any] = []
         for block in content:
             if isinstance(block, dict) and isinstance(block.get("text"), str):
                 bcopy = dict(block)
-                btxt = strip_think_blocks(bcopy["text"]) if strip_thoughts else bcopy["text"]
+                btxt = (
+                    strip_sources_drawer_blocks(strip_think_blocks(bcopy["text"]))
+                    if strip_thoughts
+                    else bcopy["text"]
+                )
                 bcopy["text"] = _RETRIEVED_REF_TAG_RE.sub(r"&lt;\1retrieved_reference", btxt)
                 out_blocks.append(bcopy)
             elif isinstance(block, dict):
@@ -687,9 +701,12 @@ _GENERIC_TITLE_WORDS = frozenset(
     {
         "adult",
         "age",
+        "air",
         "big",
+        "car",
         "care",
         "check",
+        "clean",
         "close",
         "come",
         "coming",
@@ -698,9 +715,11 @@ _GENERIC_TITLE_WORDS = frozenset(
         "door",
         "emergency",
         "first",
+        "floor",
         "give",
         "guide",
         "handle",
+        "high",
         "home",
         "hour",
         "inside",
@@ -708,6 +727,8 @@ _GENERIC_TITLE_WORDS = frozenset(
         "kit",
         "last",
         "leave",
+        "line",
+        "lines",
         "local",
         "low",
         "major",
@@ -719,6 +740,8 @@ _GENERIC_TITLE_WORDS = frozenset(
         "place",
         "plan",
         "quick",
+        "rise",
+        "room",
         "run",
         "safe",
         "safety",
@@ -726,12 +749,286 @@ _GENERIC_TITLE_WORDS = frozenset(
         "sheet",
         "stay",
         "time",
+        "turn",
         "under",
         "use",
         "wide",
         "year",
     }
 )
+
+_NON_SPECIFIC_CARD_TOKENS = frozenset(
+    {
+        "air",
+        "apartment",
+        "away",
+        "back",
+        "bag",
+        "body",
+        "box",
+        "building",
+        "call",
+        "car",
+        "care",
+        "clean",
+        "clear",
+        "close",
+        "closed",
+        "cover",
+        "day",
+        "days",
+        "decon",
+        "decontaminate",
+        "decontamination",
+        "door",
+        "doors",
+        "dry",
+        "fan",
+        "fans",
+        "fast",
+        "feet",
+        "filter",
+        "filters",
+        "flat",
+        "floor",
+        "fresh",
+        "front",
+        "full",
+        "hand",
+        "hands",
+        "head",
+        "heavy",
+        "help",
+        "high",
+        "hold",
+        "home",
+        "hour",
+        "hours",
+        "house",
+        "illness",
+        "indoor",
+        "indoors",
+        "inside",
+        "isolation",
+        "keep",
+        "line",
+        "lines",
+        "long",
+        "low",
+        "mask",
+        "mouth",
+        "move",
+        "nose",
+        "open",
+        "outdoor",
+        "outdoors",
+        "outside",
+        "people",
+        "person",
+        "place",
+        "plastic",
+        "pull",
+        "push",
+        "put",
+        "remove",
+        "reuse",
+        "rise",
+        "roll",
+        "room",
+        "rotate",
+        "rule",
+        "rules",
+        "safe",
+        "safely",
+        "seal",
+        "second",
+        "seconds",
+        "set",
+        "severe",
+        "shut",
+        "side",
+        "skin",
+        "slow",
+        "small",
+        "stay",
+        "stop",
+        "strip",
+        "tape",
+        "time",
+        "top",
+        "total",
+        "touch",
+        "turn",
+        "turning",
+        "unit",
+        "vent",
+        "vents",
+        "wait",
+        "walk",
+        "wall",
+        "warm",
+        "wash",
+        "wet",
+        "window",
+        "windows",
+        "wrap",
+    }
+)
+
+_CARD_SUPPLEMENTAL_TERMS: dict[str, str] = {
+    "air-radiation-shelter": (
+        "airborne pandemic respirator n95 p100 elastomeric hepa merv corsi "
+        "airlock biohazard pathogen aerosol plume"
+    ),
+}
+
+_ACUTE_CHAT_CARD_TRIGGERS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    (
+        "severe-bleeding",
+        re.compile(
+            r"\b(spurt\w*|arterial\s+bleed\w*|gushing\s+blood|bleeding\s+(?:heavily|out|profusely)|"
+            r"(?:heavy|massive|severe|uncontrolled)\s+bleed\w*|severed\s+(?:artery|limb|arm|leg|finger)|"
+            r"amputat\w*|tourniquet|deep\s+(?:laceration|gash|cut)\s+.*bleed\w*)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "cpr-aed",
+        re.compile(
+            r"\b(not\s+breathing|stopped\s+breathing|no\s+pulse|cardiac\s+arrest|"
+            r"unresponsive\s+and\s+not\s+breathing|\bcpr\b|chest\s+compressions?)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "choking",
+        re.compile(
+            r"\b(choking|cannot\s+(?:breathe|speak\s+or\s+cough)|can'?t\s+breathe.*throat|"
+            r"airway\s+blocked|heimlich)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "burns-scalds",
+        re.compile(
+            r"\b((?:major|severe|deep|third[- ]degree|2nd[- ]degree|second[- ]degree|chemical|boiling)\s+"
+            r"(?:burn\w*|scald\w*)|scald\w*\s+burn\w*|boiling\s+water\s+(?:spill\w*|splash\w*|burn\w*)|"
+            r"chemical\s+splash\w*\s+(?:in\s+eye|on\s+skin))\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "opioid-naloxone",
+        re.compile(
+            r"\b(opioid\s+overdose|fentanyl\s+overdose|heroin\s+overdose|\bnaloxone\b|\bnarcan\b|"
+            r"pinpoint\s+pupils.*breathing)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "poisoning",
+        re.compile(
+            r"\b(swallowed\s+(?:poison|bleach|cleaner|chemical|pills?|button\s+battery|battery)|"
+            r"pill\s+overdose|drank\s+(?:bleach|cleaner|chemical|antifreeze))\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "anaphylaxis-epipen",
+        re.compile(
+            r"\b(anaphylax\w*|epipen|throat\s+(?:swelling|closing)|tongue\s+swelling)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "fire-gas-co",
+        re.compile(
+            r"\b(smell\s+(?:natural\s+)?gas|rotten[- ]egg\s+(?:gas|smell|odor)|"
+            r"co\s+alarm\s+(?:beeping|going\s+off|sounding)|carbon\s+monoxide\s+poison\w*|"
+            r"lithium\s+battery\s+fire|grease\s+fire)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "downed-lines-electrical",
+        re.compile(
+            r"\b(downed\s+(?:power\s+)?(?:line|lines|wire|wires)|wire\s+on\s+(?:car|vehicle)|"
+            r"electrocut\w*)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "air-radiation-shelter",
+        re.compile(
+            r"\b(nuclear\s+(?:blast|flash|fallout|detonation)|fallout\s+(?:cloud|dust|shelter\s+now)|"
+            r"blinding\s+flash|chemical\s+(?:plume|cloud|leak)\s+(?:outside|order|alert))\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "newborn-breathing",
+        re.compile(
+            r"\b(newborn\s+(?:not\s+breathing|limp|blue)|baby\s+just\s+born.*not\s+(?:breathing|crying))\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "birth-emergencies",
+        re.compile(
+            r"\b(shoulder\s+dystocia|shoulders?\s+stuck|turtle\s+sign|"
+            r"umbilical\s+cord\s+(?:prolapse|coming\s+out)|"
+            r"postpartum\s+(?:hemorrhage|haemorrhage)|heavy\s+bleeding\s+after\s+(?:birth|delivery))\b",
+            re.IGNORECASE,
+        ),
+    ),
+)
+
+_ORS_RECONCILE_QUERY_RE = re.compile(
+    r"\b("
+    r"ors|oral\s+rehydration|rehydration\s+(?:drink|solution|salts?|mix|recipe)|"
+    r"(?:sugar\s+(?:and\s+|&\s+|\+\s+)?salt|salt\s+(?:and\s+|&\s+|\+\s+)?sugar)"
+    r"(?:\s+(?:water|drink|solution|rehydration|dehydration|diarrhea|vomiting|mix|recipe))?|"
+    r"(?:dehydration|diarrhea|diarrhoea|cholera)\s+.*\b(?:sugar|salt|rehydrat\w*|electrolyte\w*)"
+    r")\b",
+    re.IGNORECASE,
+)
+
+
+def _is_ors_reconciliation_query(query: str) -> bool:
+    return bool(query and _ORS_RECONCILE_QUERY_RE.search(query))
+
+
+def _ors_reconciliation_markdown() -> str:
+    return (
+        "> **Standard WHO / UNICEF Homemade ORS (1 liter safe water):** Mix "
+        "**6 level teaspoons white sugar (30 g) + 1/2 level teaspoon table salt (2.5 g)** "
+        "in **1 liter (about 4.2 US cups)** of boiled or disinfected water. "
+        "Taste before giving: it should be no saltier than tears.\n"
+        "> *Why manuals differ:* Older editions (such as Hesperian's 8-teaspoon mix) "
+        "predated the 2002 WHO low-osmolarity standard, and military burn guides add "
+        "baking soda or higher salt for shock resuscitation. Use the 6 tsp / 1/2 tsp "
+        "formula for diarrhea or vomiting, or open the [ORS Calculator](/emergency/calc#ors)."
+    )
+
+
+def _ors_reconciliation_html() -> str:
+    return (
+        '<aside class="ors-reconcile" id="ors-reconciliation-note" role="note">\n'
+        '  <div class="ors-reconcile-main">\n'
+        "    <strong>Standard WHO / UNICEF Homemade ORS (1 liter safe water):</strong>\n"
+        "    Mix <strong>6 level teaspoons white sugar (30 g) + 1/2 level teaspoon"
+        " table salt (2.5 g)</strong>\n"
+        "    in <strong>1 liter (about 4.2 US cups)</strong> of boiled or disinfected water.\n"
+        "    Taste before giving: it should be no saltier than tears.\n"
+        "  </div>\n"
+        '  <div class="ors-reconcile-sub">\n'
+        "    <em>Why manuals differ:</em> Older editions (such as Hesperian&rsquo;s 8-teaspoon mix)\n"
+        "    predated the 2002 WHO low-osmolarity standard, and military burn guides add baking soda\n"
+        "    or higher salt for shock resuscitation. Use the 6 tsp / 1/2 tsp formula for diarrhea\n"
+        '    or vomiting, or open the <a href="/emergency/calc#ors">ORS Calculator</a>.\n'
+        "  </div>\n"
+        "</aside>"
+    )
 
 
 def _stem_lite(tok: str) -> str:
@@ -831,17 +1128,48 @@ def _suggest_spelling(
     return corrected, list(replacements)
 
 
+_NON_SPECIFIC_CARD_STEMS = frozenset(_stem_lite(w) for w in _NON_SPECIFIC_CARD_TOKENS)
+
+
+def _match_acute_chat_quick_cards(
+    cards: list[GoldenMinuteCard],
+    query: str,
+) -> list[GoldenMinuteCard]:
+    """Return unmistakable 60-second life-safety cards for `<50 ms` preview above AI chat."""
+    cleaned = query.strip()
+    if not cleaned:
+        return []
+    by_id = {c.id: c for c in cards}
+    out: list[GoldenMinuteCard] = []
+    seen: set[str] = set()
+    for card_id, pattern in _ACUTE_CHAT_CARD_TRIGGERS:
+        if card_id in by_id and card_id not in seen and pattern.search(cleaned):
+            seen.add(card_id)
+            out.append(by_id[card_id])
+            if len(out) >= 2:
+                break
+    return out
+
+
 def _match_golden_cards(
     cards: list[GoldenMinuteCard],
     query: str,
     *,
     categories: tuple[str, ...] | None = None,
 ) -> list[GoldenMinuteCard]:
-    core, extra = expand_query_tokens(query)
+    raw_core, extra = expand_query_tokens(query)
+    core = focus_search_tokens(raw_core)
     if not core and not extra:
         return []
+    specific_core = [t for t in core if _stem_lite(t) not in _NON_SPECIFIC_CARD_STEMS]
+    if not specific_core:
+        specific_core = list(core)
     core_stems = {_stem_lite(t) for t in core}
-    extra_only = [t for t in extra if _stem_lite(t) not in core_stems]
+    extra_only = [
+        t
+        for t in extra
+        if _stem_lite(t) not in core_stems and _stem_lite(t) not in _NON_SPECIFIC_CARD_STEMS
+    ]
     extra_stems = {_stem_lite(t) for t in extra_only}
     species = detect_patient_species(query)
     scored: list[tuple[tuple[int, int, int, int, int], GoldenMinuteCard]] = []
@@ -859,8 +1187,9 @@ def _match_golden_cards(
             and not (species == "pet" and card_is_pet and categories == _MEDICAL_CATEGORIES)
         ):
             continue
+        supp = _CARD_SUPPLEMENTAL_TERMS.get(card.id, "")
         title_raw, title_stems = _token_forms(card.title)
-        use_raw, use_stems = _token_forms(f"{card.summary} {card.use_when}")
+        use_raw, use_stems = _token_forms(f"{card.summary} {card.use_when} {supp}")
         table_text = " ".join(
             [
                 " ".join(card.table_headers),
@@ -876,6 +1205,7 @@ def _match_golden_cards(
                 " ".join(card.never_do),
                 " ".join(card.steps),
                 table_text,
+                supp,
             ]
         )
         all_raw, all_stems = _token_forms(body_text)
@@ -887,15 +1217,15 @@ def _match_golden_cards(
 
         title_hit = any(
             tok not in _GENERIC_TITLE_WORDS and _matches(tok, title_raw, title_stems)
-            for tok in core
+            for tok in specific_core
         )
         use_hit = any(
-            _matches(tok, use_raw, use_stems) for tok in core if len(tok) >= 3
+            _matches(tok, use_raw, use_stems) for tok in specific_core if len(tok) >= 3
         )
-        core_hits = len(
+        specific_core_hits = len(
             {
                 _stem_lite(tok)
-                for tok in core
+                for tok in specific_core
                 if _matches(tok, all_raw, all_stems)
             }
         )
@@ -907,12 +1237,12 @@ def _match_golden_cards(
             }
         )
         pet_card_match = species == "pet" and card_is_pet and (
-            core_hits >= 1 or use_hit or extra_hits >= 1
+            specific_core_hits >= 1 or use_hit or extra_hits >= 1
         )
         matched_card = (
             title_hit
-            or core_hits >= 2
-            or (core_hits >= 1 and (use_hit or extra_hits >= 2))
+            or specific_core_hits >= 2
+            or (specific_core_hits >= 1 and (use_hit or extra_hits >= 2))
             or extra_hits >= 3
             or pet_card_match
         )
@@ -927,9 +1257,12 @@ def _match_golden_cards(
             else:
                 species_rank = 0 if card_is_pet else 1
             scored.append(
-                ((species_rank, int(title_hit), core_hits, int(use_hit), extra_hits), card)
+                (
+                    (species_rank, int(title_hit), specific_core_hits, int(use_hit), extra_hits),
+                    card,
+                )
             )
-    if len(core) >= 2 and any(item[0][2] >= 2 for item in scored):
+    if len(specific_core) >= 2 and any(item[0][2] >= 2 for item in scored):
         scored = [item for item in scored if item[0][1] or item[0][2] >= 2]
     scored.sort(key=lambda item: item[0], reverse=True)
     return [c for _, c in scored[:3]]
@@ -1286,7 +1619,7 @@ _CATEGORY_LABELS: dict[str, str] = {
     "pharmacology_peds": "Medical & Pediatrics",
     "trauma_pcc": "Trauma & Field Care",
     "water_food_safety": "Water & Food Safety",
-    "comms_power": "Comms, Power & Local",
+    "comms_power": "Comms & Operations",
     "local_custom": "Household & Equipment",
 }
 
@@ -1754,8 +2087,16 @@ def _render_emergency_portal_html(
                 "</section>"
             )
 
+        ors_note_html = (
+            _ors_reconciliation_html()
+            if _is_ors_reconciliation_query(corrected_query or query)
+            and clean_scope in ("all", "medical", "water_food")
+            else ""
+        )
+
         results_html = (
             f"{spelling_note_html}\n"
+            f"{ors_note_html}\n"
             f"{matched_cards_section}\n"
             f"{guide_hits_section}\n"
             f"{outside_cards_html}\n"
@@ -2279,6 +2620,24 @@ def _render_emergency_portal_html(
     color: var(--ink);
   }}
   .spelling-note a {{ color: var(--accent); font-weight: 600; }}
+  .ors-reconcile {{
+    margin: 0 0 0.9rem;
+    padding: 0.75rem 0.95rem;
+    border: 1px solid #cbd9ec;
+    border-left: 4px solid var(--accent);
+    border-radius: var(--radius);
+    background: var(--accent-soft);
+    font-size: 0.9rem;
+    line-height: 1.45;
+    color: var(--ink);
+  }}
+  .ors-reconcile-sub {{
+    margin-top: 0.38rem;
+    font-size: 0.84rem;
+    color: var(--muted);
+  }}
+  .ors-reconcile a {{ color: var(--accent); font-weight: 700; text-decoration: none; }}
+  .ors-reconcile a:hover {{ text-decoration: underline; }}
   .outside-cards {{
     display: flex;
     flex-wrap: wrap;
@@ -2818,6 +3177,9 @@ def create_app(
                     map_hits.append(lm)
 
         base_prefix = cfg.public_base_url.rstrip("/")
+
+        if any(_is_ors_reconciliation_query(sq) for sq in search_queries[:3]):
+            sections.append(_ors_reconciliation_markdown())
 
         if matched_cards:
             card_lines = ["### Tier 0: Printed Emergency Card Checklists"]
@@ -3453,12 +3815,15 @@ def create_app(
         include_usage: bool,
         redact_private_for_cloud: bool,
         initial_reasoning_note: str | None = None,
+        initial_visible_prefix: str | None = None,
+        preset_source_refs: list[SourcePageRef] | None = None,
+        force_single_pass: bool = False,
     ) -> Iterator[bytes]:
         served_model = target_model
         last_usage: dict[str, Any] | None = None
         passthrough_mode = caller_tools is not None
         loop_messages = [dict(m) for m in initial_messages]
-        max_steps = 0 if passthrough_mode else cfg.max_agent_steps
+        max_steps = 0 if (passthrough_mode or force_single_pass) else cfg.max_agent_steps
         emitted_any_visible = False
 
         def _fmt_chunk(delta: dict[str, Any], finish_reason: str | None = None) -> bytes:
@@ -3480,13 +3845,15 @@ def create_app(
         citations: list[str] = []
         diagrams: list[str] = []
         pdfs: list[str] = []
-        source_refs: list[SourcePageRef] = []
+        source_refs: list[SourcePageRef] = list(preset_source_refs or [])
         current_resp: httpx.Response | None = first_upstream_resp
 
         try:
             yield _fmt_chunk({"role": "assistant", "content": ""}, None)
             if initial_reasoning_note:
                 yield _fmt_chunk({"reasoning_content": initial_reasoning_note}, None)
+            if initial_visible_prefix:
+                yield _fmt_chunk({"content": initial_visible_prefix}, None)
 
             for step_idx in range(max_steps + 1):
                 if current_resp is None:
@@ -4022,7 +4389,7 @@ def create_app(
 
         if unreachable and cfg.offline_search_fallback:
             return _respond_deterministic_offline(
-                "AI server unreachable — showing instant offline manual, diagram & checklist results.",
+                "AI server is off — showing matching manual pages and emergency cards.",
                 mode_tag="offline_fallback",
             )
 
@@ -4120,11 +4487,246 @@ def create_app(
             )
 
         caller_supplied_tools = req.tools if req.tools else None
+        is_fast_mode = (
+            (req.stormlamp_depth or "").strip().lower() == "fast"
+            and aux_prep is None
+            and caller_supplied_tools is None
+        )
+
+        def _select_same_server_fallback_models(
+            client_inst: ClinicalLLMClient,
+            failed_model: str,
+        ) -> tuple[bool, list[str]]:
+            """Check if `/v1/models` is still reachable and rank alternate checkpoints."""
+            try:
+                raw_items, _ = client_inst.list_upstream_models()
+            except httpx.HTTPError:
+                return (False, [])
+            virtual_skip = {
+                failed_model.lower(),
+                AUTO_MODEL_ID,
+                NAVIGATOR_MODEL_ID,
+                OFFLINE_SEARCH_MODEL_ID,
+                FORCE_OFFLINE_MODEL_ID,
+            }
+            ranked: list[tuple[tuple[int, int, int], str]] = []
+            for item in raw_items:
+                mid = str(item.get("id") or "").strip()
+                if not mid or mid.lower() in virtual_skip:
+                    continue
+                lstate = extract_model_load_state(item)
+                issues = check_model_entry_safety(item)
+                ranked.append(
+                    (
+                        (
+                            0 if lstate == "loaded" else 1,
+                            0 if not issues else 1,
+                            0 if "tp2" not in mid.lower() else 1,
+                        ),
+                        mid,
+                    )
+                )
+            ranked.sort(key=lambda pair: pair[0])
+            candidates = [mid for _, mid in ranked]
+            if has_imgs and candidates:
+                v_pick = select_vision_model_id(
+                    raw_items,
+                    current_target=candidates[0],
+                    configured_vision_model=cfg.openai_vision_model,
+                    allow_unsafe_vision=True,
+                )
+                if v_pick and v_pick.lower() != failed_model.lower():
+                    candidates = [v_pick, *[m for m in candidates if m != v_pick]]
+            return (True, candidates)
+
+        def _prepare_fast_mode_turn(
+            base_msgs: list[dict[str, Any]],
+            *,
+            redact_private: bool,
+        ) -> tuple[
+            list[dict[str, Any]],
+            list[SourcePageRef],
+            list[str],
+            list[str],
+            list[str],
+            str,
+        ]:
+            fast_query = ""
+            for msg in reversed(req.messages):
+                if isinstance(msg, dict) and str(msg.get("role", "")) == "user":
+                    fast_query, _ = _unwrap_user_turn_text(_extract_message_text(msg.get("content")))
+                    if fast_query:
+                        break
+            if not fast_query:
+                return (list(base_msgs), [], [], [], [], "")
+
+            out = _run_search_library(
+                SearchLibraryRequest(query=fast_query, top_k=5, include_zim=True),
+                exclude_user_local=redact_private,
+            )
+            base_prefix = cfg.public_base_url.rstrip("/")
+            f_cites: list[str] = []
+            f_diags: list[str] = []
+            f_pdfs: list[str] = []
+            f_refs: list[SourcePageRef] = []
+
+            for h in out["tier1_hits"]:
+                if h["citation"] not in f_cites:
+                    f_cites.append(h["citation"])
+                if h["diagram_url"] and h["diagram_url"] not in f_diags:
+                    f_diags.append(h["diagram_url"])
+                if h["pdf_url"] and h["pdf_url"] not in f_pdfs:
+                    f_pdfs.append(h["pdf_url"])
+                p_start = int(h["page_start"])
+                did = str(h["doc_id"])
+                f_refs.append(
+                    SourcePageRef(
+                        kind="manual_page",
+                        title=str(h["title"]),
+                        citation=str(h["citation"]),
+                        doc_id=did,
+                        page_num=p_start,
+                        reader_url=(
+                            f"{base_prefix}/emergency/reader/"
+                            f"{urllib.parse.quote(did)}/{p_start}"
+                        ),
+                        pdf_url=str(h["pdf_url"]),
+                        diagram_url=str(h["diagram_url"]),
+                    )
+                )
+            for z in out["tier2_zim_hits"]:
+                zc = f"[zim:{z['zim_id']}:{z['entry_path']}]"
+                if zc not in f_cites:
+                    f_cites.append(zc)
+                f_refs.append(
+                    SourcePageRef(
+                        kind="zim_article",
+                        title=f"{z['zim_id']}: {z['title']}",
+                        citation=zc,
+                        pdf_url=str(z["kiwix_url"]),
+                    )
+                )
+            for c in out["golden_minute_cards"]:
+                cid = f"[tier0:{c['id']}]"
+                if cid not in f_cites:
+                    f_cites.append(cid)
+                f_refs.append(
+                    SourcePageRef(
+                        kind="prep_card",
+                        title=str(c["title"]),
+                        citation=cid,
+                        reader_url=(
+                            f"{base_prefix}/emergency/binder#card-"
+                            f"{urllib.parse.quote(str(c['id']))}"
+                        ),
+                    )
+                )
+            for gh in out.get("plan_and_gear_guides", []):
+                gcid = f"[guide:{gh['guide_id']}]"
+                if gcid not in f_cites:
+                    f_cites.append(gcid)
+                f_refs.append(
+                    SourcePageRef(
+                        kind="plan_guide",
+                        title=f"{gh['badge']}: {gh['title']}",
+                        citation=gcid,
+                        reader_url=f"{base_prefix}{gh['href']}",
+                    )
+                )
+
+            evidence_parts: list[str] = []
+            if _is_ors_reconciliation_query(fast_query):
+                evidence_parts.append(_ors_reconciliation_markdown())
+            if out.get("wrapped_context"):
+                evidence_parts.append(str(out["wrapped_context"]))
+            evidence_blob = "\n\n".join(evidence_parts).strip()
+
+            fast_msgs = [dict(m) for m in base_msgs]
+            if evidence_blob:
+                for idx in range(len(fast_msgs) - 1, -1, -1):
+                    if str(fast_msgs[idx].get("role", "")) == "user":
+                        cur_c = fast_msgs[idx].get("content")
+                        if isinstance(cur_c, list):
+                            new_blocks: list[dict[str, Any]] = []
+                            replaced_txt = False
+                            for part in cur_c:
+                                if (
+                                    not replaced_txt
+                                    and isinstance(part, dict)
+                                    and part.get("type") == "text"
+                                ):
+                                    orig_t = str(part.get("text") or "")
+                                    new_blocks.append(
+                                        {
+                                            "type": "text",
+                                            "text": (
+                                                "RETRIEVED OFFLINE CORPUS EVIDENCE:\n"
+                                                f"{evidence_blob}\n\n"
+                                                f"EMERGENCY QUESTION:\n{orig_t}"
+                                            ),
+                                        }
+                                    )
+                                    replaced_txt = True
+                                elif isinstance(part, dict):
+                                    new_blocks.append(dict(part))
+                            fast_msgs[idx] = {**fast_msgs[idx], "content": new_blocks}
+                        else:
+                            orig_t = str(cur_c or "")
+                            fast_msgs[idx] = {
+                                **fast_msgs[idx],
+                                "content": (
+                                    "RETRIEVED OFFLINE CORPUS EVIDENCE:\n"
+                                    f"{evidence_blob}\n\n"
+                                    f"EMERGENCY QUESTION:\n{orig_t}"
+                                ),
+                            }
+                        break
+
+            fast_note = (
+                f"[Fast mode: pre-retrieved {len(out['tier1_hits'])} manual pages, "
+                f"{len(out['tier2_zim_hits'])} encyclopedia articles, "
+                f"{len(out['golden_minute_cards'])} cards]"
+            )
+            return (fast_msgs, f_refs, f_cites, f_diags, f_pdfs, fast_note)
+
+        fast_source_refs: list[SourcePageRef] = []
+        fast_citations: list[str] = []
+        fast_diagrams: list[str] = []
+        fast_pdfs: list[str] = []
+        if is_fast_mode:
+            redact_fast = (
+                cfg.llm_mode in {"cloud", "hybrid"}
+                and active_llm is upstream_llm
+                and not cfg.allow_private_corpus_cloud_egress
+            )
+            (
+                outbound_messages,
+                fast_source_refs,
+                fast_citations,
+                fast_diagrams,
+                fast_pdfs,
+                fast_status_note,
+            ) = _prepare_fast_mode_turn(outbound_messages, redact_private=redact_fast)
+            if fast_status_note:
+                combined_note = (
+                    f"{combined_note.rstrip()}\n\n{fast_status_note}\n\n"
+                    if combined_note
+                    else f"{fast_status_note}\n\n"
+                )
+
+        visible_model_fallback_prefix: str | None = None
 
         if do_stream:
             initial_tools = (
-                caller_supplied_tools if caller_supplied_tools is not None else AGENT_OPENAI_TOOLS
+                None
+                if is_fast_mode
+                else (
+                    caller_supplied_tools
+                    if caller_supplied_tools is not None
+                    else AGENT_OPENAI_TOOLS
+                )
             )
+            stream_reasoning_override = "none" if is_fast_mode else None
             first_payload = active_llm.build_safe_completion_payload(
                 outbound_messages,
                 model=target_model,
@@ -4133,13 +4735,55 @@ def create_app(
                 prefer_max_completion_tokens=prefer_max_comp,
                 tools=initial_tools,
                 tool_choice=req.tool_choice if caller_supplied_tools is not None else None,
+                reasoning_effort_override=stream_reasoning_override,
             )
             try:
                 upstream_resp = active_llm.open_raw_sse_response(first_payload)
             except httpx.HTTPError as exc:
                 if not is_failover_eligible_llm_error(exc):
                     return _upstream_http_error_response(exc, code_tag="upstream_stream_failed")
-                if active_llm is upstream_llm and fallback_llm is not None:
+                failed_primary_model = target_model
+                same_up, alt_models = _select_same_server_fallback_models(
+                    active_llm, failed_primary_model
+                )
+                recovered_resp: httpx.Response | None = None
+                if same_up:
+                    if not req.stormlamp_explicit_model:
+                        for alt_m in alt_models[:2]:
+                            alt_payload = active_llm.build_safe_completion_payload(
+                                outbound_messages,
+                                model=alt_m,
+                                stream=True,
+                                max_tokens=effective_max,
+                                prefer_max_completion_tokens=prefer_max_comp,
+                                tools=initial_tools,
+                                tool_choice=(
+                                    req.tool_choice if caller_supplied_tools is not None else None
+                                ),
+                                reasoning_effort_override=stream_reasoning_override,
+                            )
+                            try:
+                                recovered_resp = active_llm.open_raw_sse_response(alt_payload)
+                                target_model = alt_m
+                                visible_model_fallback_prefix = (
+                                    f"> Default model `{failed_primary_model}` could not load; "
+                                    f"answered with `{alt_m}`.\n\n"
+                                )
+                                break
+                            except httpx.HTTPError:
+                                continue
+                    elif cfg.offline_search_fallback:
+                        return _respond_deterministic_offline(
+                            f"Model '{failed_primary_model}' could not load on the AI server. "
+                            "Pick another model above, or use the matching manual pages below.",
+                            mode_tag="offline_fallback",
+                        )
+                    else:
+                        return _upstream_http_error_response(exc, code_tag="upstream_stream_failed")
+
+                if recovered_resp is not None:
+                    upstream_resp = recovered_resp
+                elif active_llm is upstream_llm and fallback_llm is not None:
                     fb_t, fb_vn, fb_e, _ = _resolve_client_safe_model(
                         fallback_llm, req_model_str, has_images=has_imgs, ignore_requested_id=True
                     )
@@ -4158,13 +4802,15 @@ def create_app(
                             prefer_max_completion_tokens=prefer_max_comp,
                             tools=initial_tools,
                             tool_choice=req.tool_choice if caller_supplied_tools is not None else None,
+                            reasoning_effort_override=stream_reasoning_override,
                         )
                         try:
                             upstream_resp = active_llm.open_raw_sse_response(fb_payload)
                         except httpx.HTTPError as fb_exc:
                             if is_failover_eligible_llm_error(fb_exc) and cfg.offline_search_fallback:
                                 return _respond_deterministic_offline(
-                                    "Primary & fallback AI offline — showing offline library results.",
+                                    "Primary & fallback AI servers are off — "
+                                    "showing matching manual pages and emergency cards.",
                                     mode_tag="offline_fallback",
                                 )
                             return _upstream_http_error_response(
@@ -4172,14 +4818,21 @@ def create_app(
                             )
                     elif cfg.offline_search_fallback:
                         return _respond_deterministic_offline(
-                            "Primary & fallback AI offline — showing offline library results.",
+                            "Primary & fallback AI servers are off — "
+                            "showing matching manual pages and emergency cards.",
                             mode_tag="offline_fallback",
                         )
                     else:
                         return _upstream_http_error_response(exc, code_tag="upstream_stream_failed")
                 elif cfg.offline_search_fallback:
+                    offline_msg = (
+                        f"Default model '{failed_primary_model}' could not load on the AI server — "
+                        "showing matching manual pages and emergency cards."
+                        if same_up
+                        else "AI server is off — showing matching manual pages and emergency cards."
+                    )
                     return _respond_deterministic_offline(
-                        "AI server offline — showing instant offline manual & checklist results.",
+                        offline_msg,
                         mode_tag="offline_fallback",
                     )
                 else:
@@ -4207,6 +4860,9 @@ def create_app(
                     include_usage=include_usage,
                     redact_private_for_cloud=redact_cloud_stream,
                     initial_reasoning_note=combined_note,
+                    initial_visible_prefix=visible_model_fallback_prefix,
+                    preset_source_refs=fast_source_refs if is_fast_mode else None,
+                    force_single_pass=is_fast_mode,
                 ),
                 media_type="text/event-stream",
                 headers={
@@ -4306,77 +4962,133 @@ def create_app(
             )
 
         loop_msgs = [dict(m) for m in outbound_messages]
-        citations: list[str] = []
-        diagrams: list[str] = []
-        pdfs: list[str] = []
-        source_refs: list[SourcePageRef] = []
+        citations: list[str] = list(fast_citations)
+        diagrams: list[str] = list(fast_diagrams)
+        pdfs: list[str] = list(fast_pdfs)
+        source_refs: list[SourcePageRef] = list(fast_source_refs)
         reasoning_parts: list[str] = [combined_note.strip()] if combined_note else []
         first_ttft: float | None = None
         tool_calls_executed = 0
         last_comp = None
+        nonstream_max_steps = 0 if is_fast_mode else cfg.max_agent_steps
 
-        for step_idx in range(cfg.max_agent_steps + 1):
+        for step_idx in range(nonstream_max_steps + 1):
             step_msgs = (
                 [*loop_msgs, {"role": "user", "content": FINAL_SYNTHESIS_NUDGE}]
-                if step_idx == cfg.max_agent_steps
+                if (not is_fast_mode and step_idx == nonstream_max_steps)
                 else loop_msgs
             )
+            step_tools = (
+                AGENT_OPENAI_TOOLS if (not is_fast_mode and step_idx < nonstream_max_steps) else None
+            )
+            step_reasoning_override = "none" if is_fast_mode else None
             try:
                 step_comp = active_llm.chat_completion(
                     step_msgs,
                     model=target_model,
-                    tools=AGENT_OPENAI_TOOLS if step_idx < cfg.max_agent_steps else None,
+                    tools=step_tools,
                     stream=False,
                     max_tokens=effective_max,
                     prefer_max_completion_tokens=prefer_max_comp,
+                    reasoning_effort_override=step_reasoning_override,
                 )
             except httpx.HTTPError as exc:
                 if not is_failover_eligible_llm_error(exc):
                     return _upstream_http_error_response(exc, code_tag="upstream_completion_failed")
-                if step_idx == 0 and active_llm is upstream_llm and fallback_llm is not None:
-                    fb_t, fb_vn, fb_e, _ = _resolve_client_safe_model(
-                        fallback_llm, req_model_str, has_images=has_imgs, ignore_requested_id=True
+                if step_idx == 0:
+                    failed_primary_model = target_model
+                    same_up, alt_models = _select_same_server_fallback_models(
+                        active_llm, failed_primary_model
                     )
-                    if fb_e is None and fb_t is not None:
-                        active_llm = fallback_llm
-                        target_model = fb_t
-                        reasoning_parts.insert(
-                            0, f"[Primary AI unreachable — failed over to fallback LLM: {fb_t}]"
-                        )
-                        if fb_vn:
-                            reasoning_parts.append(fb_vn.strip())
-                        try:
-                            step_comp = active_llm.chat_completion(
-                                loop_msgs,
-                                model=target_model,
-                                tools=AGENT_OPENAI_TOOLS if step_idx < cfg.max_agent_steps else None,
-                                stream=False,
-                                max_tokens=effective_max,
-                                prefer_max_completion_tokens=prefer_max_comp,
+                    recovered_comp = None
+                    if same_up:
+                        if not req.stormlamp_explicit_model:
+                            for alt_m in alt_models[:2]:
+                                try:
+                                    recovered_comp = active_llm.chat_completion(
+                                        step_msgs,
+                                        model=alt_m,
+                                        tools=step_tools,
+                                        stream=False,
+                                        max_tokens=effective_max,
+                                        prefer_max_completion_tokens=prefer_max_comp,
+                                        reasoning_effort_override=step_reasoning_override,
+                                    )
+                                    target_model = alt_m
+                                    visible_model_fallback_prefix = (
+                                        f"> Default model `{failed_primary_model}` could not load; "
+                                        f"answered with `{alt_m}`.\n\n"
+                                    )
+                                    break
+                                except httpx.HTTPError:
+                                    continue
+                        elif cfg.offline_search_fallback:
+                            return _respond_deterministic_offline(
+                                f"Model '{failed_primary_model}' could not load on the AI server. "
+                                "Pick another model above, or use the matching manual pages below.",
+                                mode_tag="offline_fallback",
                             )
-                        except httpx.HTTPError as fb_exc:
-                            if is_failover_eligible_llm_error(fb_exc) and cfg.offline_search_fallback:
-                                return _respond_deterministic_offline(
-                                    "Primary & fallback AI offline — showing offline library results.",
-                                    mode_tag="offline_fallback",
-                                )
+                        else:
                             return _upstream_http_error_response(
-                                fb_exc, code_tag="upstream_completion_failed"
+                                exc, code_tag="upstream_completion_failed"
+                            )
+                    if recovered_comp is not None:
+                        step_comp = recovered_comp
+                    elif active_llm is upstream_llm and fallback_llm is not None:
+                        fb_t, fb_vn, fb_e, _ = _resolve_client_safe_model(
+                            fallback_llm, req_model_str, has_images=has_imgs, ignore_requested_id=True
+                        )
+                        if fb_e is None and fb_t is not None:
+                            active_llm = fallback_llm
+                            target_model = fb_t
+                            reasoning_parts.insert(
+                                0, f"[Primary AI unreachable — failed over to fallback LLM: {fb_t}]"
+                            )
+                            if fb_vn:
+                                reasoning_parts.append(fb_vn.strip())
+                            try:
+                                step_comp = active_llm.chat_completion(
+                                    loop_msgs,
+                                    model=target_model,
+                                    tools=step_tools,
+                                    stream=False,
+                                    max_tokens=effective_max,
+                                    prefer_max_completion_tokens=prefer_max_comp,
+                                    reasoning_effort_override=step_reasoning_override,
+                                )
+                            except httpx.HTTPError as fb_exc:
+                                if is_failover_eligible_llm_error(fb_exc) and cfg.offline_search_fallback:
+                                    return _respond_deterministic_offline(
+                                        "Primary & fallback AI servers are off — "
+                                        "showing matching manual pages and emergency cards.",
+                                        mode_tag="offline_fallback",
+                                    )
+                                return _upstream_http_error_response(
+                                    fb_exc, code_tag="upstream_completion_failed"
+                                )
+                        elif cfg.offline_search_fallback:
+                            return _respond_deterministic_offline(
+                                "Primary & fallback AI servers are off — "
+                                "showing matching manual pages and emergency cards.",
+                                mode_tag="offline_fallback",
+                            )
+                        else:
+                            return _upstream_http_error_response(
+                                exc, code_tag="upstream_completion_failed"
                             )
                     elif cfg.offline_search_fallback:
+                        offline_msg = (
+                            f"Default model '{failed_primary_model}' could not load on the AI server — "
+                            "showing matching manual pages and emergency cards."
+                            if same_up
+                            else "AI server is off — showing matching manual pages and emergency cards."
+                        )
                         return _respond_deterministic_offline(
-                            "Primary & fallback AI offline — showing offline library results.",
+                            offline_msg,
                             mode_tag="offline_fallback",
                         )
                     else:
-                        return _upstream_http_error_response(
-                            exc, code_tag="upstream_completion_failed"
-                        )
-                elif step_idx == 0 and cfg.offline_search_fallback:
-                    return _respond_deterministic_offline(
-                        "AI server offline — showing instant offline manual & checklist results.",
-                        mode_tag="offline_fallback",
-                    )
+                        return _upstream_http_error_response(exc, code_tag="upstream_completion_failed")
                 else:
                     return _upstream_http_error_response(exc, code_tag="upstream_completion_failed")
             last_comp = step_comp
@@ -4385,7 +5097,7 @@ def create_app(
             if step_comp.reasoning_content:
                 reasoning_parts.append(step_comp.reasoning_content)
 
-            if not step_comp.tool_calls or step_idx >= cfg.max_agent_steps:
+            if not step_comp.tool_calls or step_idx >= nonstream_max_steps:
                 break
 
             loop_msgs.append(
@@ -4425,7 +5137,9 @@ def create_app(
                 )
 
         assert last_comp is not None
-        final_content = strip_stray_tool_call_tags(last_comp.content)
+        final_content = strip_sources_drawer_blocks(strip_stray_tool_call_tags(last_comp.content))
+        if visible_model_fallback_prefix:
+            final_content = f"{visible_model_fallback_prefix}{final_content}"
         if last_comp.finish_reason == "length":
             final_content = f"{final_content}{format_length_cutoff_suffix(final_content)}"
         drawer_md = format_sources_drawer_markdown(source_refs)
@@ -4889,6 +5603,35 @@ def create_app(
             return JSONResponse(status_code=404, content={"detail": "Conversation not found"})
         return JSONResponse(status_code=200, content={"deleted": True, "id": thread_id})
 
+    @app.get("/emergency/chat/api/quick-cards", include_in_schema=False)
+    def emergency_chat_quick_cards(
+        request: Request,
+        q: str = Query(default="", max_length=2000),
+    ) -> JSONResponse:
+        if cfg.llm_mode == "none":
+            raise HTTPException(status_code=404, detail="AI chat is not set up on this Stormlamp")
+        csrf_err = _check_chat_csrf(request, mutating=False)
+        if csrf_err is not None:
+            return csrf_err
+        matched = _match_acute_chat_quick_cards(cards, q)
+        return JSONResponse(
+            status_code=200,
+            content={
+                "cards": [
+                    {
+                        "id": c.id,
+                        "code": c.code,
+                        "title": c.title,
+                        "first_action": c.first_action,
+                        "steps": list(c.steps[:4]),
+                        "never_do": list(c.never_do[:2]),
+                        "binder_url": f"/emergency/binder#card-{urllib.parse.quote(c.id)}",
+                    }
+                    for c in matched[:2]
+                ]
+            },
+        )
+
     @app.post("/emergency/chat/api/completions", include_in_schema=False)
     def emergency_chat_completions(req: NativeChatTurnRequest, request: Request) -> Response:
         if cfg.llm_mode == "none":
@@ -4910,7 +5653,8 @@ def create_app(
                 content={"detail": "Attached image must be a base64 data:image/* URL"},
             )
 
-        effective_model = req.model.strip() or chat_store.get_setting("default_model", "")
+        user_picked_model = req.model.strip()
+        effective_model = user_picked_model or chat_store.get_setting("default_model", "")
         can_write = chat_store.is_writable()
         thread_id = ""
         openai_msgs: list[dict[str, Any]] = []
@@ -4986,6 +5730,8 @@ def create_app(
                 model=effective_model or None,
                 messages=openai_msgs,
                 stream=True,
+                stormlamp_depth=req.depth,
+                stormlamp_explicit_model=bool(user_picked_model),
             )
         )
         if not isinstance(inner_resp, StreamingResponse):
@@ -5036,11 +5782,21 @@ def create_app(
                     yield chunk_bytes
             finally:
                 if can_write and thread_id and (acc_content or acc_reasoning):
+                    raw_saved = "".join(acc_content)
+                    canonical_marker = "\n\n<details>\n<summary><strong>Sources &amp; Original Manual Pages"
+                    marker_pos = raw_saved.rfind(canonical_marker)
+                    if marker_pos >= 0:
+                        saved_content = (
+                            strip_sources_drawer_blocks(raw_saved[:marker_pos])
+                            + raw_saved[marker_pos:]
+                        )
+                    else:
+                        saved_content = strip_sources_drawer_blocks(raw_saved)
                     with contextlib.suppress(ChatStoreReadOnlyError):
                         chat_store.append_message(
                             thread_id,
                             role="assistant",
-                            content="".join(acc_content),
+                            content=saved_content,
                             reasoning="".join(acc_reasoning),
                             model=served_model,
                         )
@@ -5097,9 +5853,33 @@ def create_app(
             except httpx.HTTPError:
                 fallback_reachable = False
 
-        pmtiles_archives: list[str] = []
-        if cfg.maps_dir.is_dir():
-            pmtiles_archives = sorted(p.name for p in cfg.maps_dir.glob("*.pmtiles") if p.is_file())
+        gaz = load_map_gazetteer(cfg.maps_dir)
+        pmtiles_found = discover_pmtiles_archives(
+            cfg.maps_dir,
+            public_base_url=cfg.public_base_url,
+            archive_views=gaz.archive_views,
+        )
+        pmtiles_archives = [str(item["filename"]) for item in pmtiles_found]
+        pmtiles_details = [
+            {
+                "id": str(item.get("id") or ""),
+                "label": str(item.get("label") or item.get("filename") or ""),
+                "filename": str(item.get("filename") or ""),
+                "size_bytes": int(item.get("size_bytes") or 0),
+            }
+            for item in pmtiles_found
+        ]
+
+        zim_sizes: dict[str, int] = {}
+        if cfg.zims_dir.is_dir():
+            with contextlib.suppress(OSError):
+                for zp in cfg.zims_dir.rglob("*.zim"):
+                    with contextlib.suppress(OSError):
+                        if zp.is_file():
+                            zim_sizes[zp.stem] = zp.stat().st_size
+        zim_details = [
+            {"id": zid, "size_bytes": zim_sizes.get(zid, 0)} for zid in zim_mgr.archive_ids
+        ]
 
         stats = searcher.stats()
         models_body = _collect_models_payload()
@@ -5123,7 +5903,9 @@ def create_app(
                 "documents": stats.get("documents", 0),
                 "pages": stats.get("pages", 0),
                 "zim_archives": list(zim_mgr.archive_ids),
+                "zim_details": zim_details,
                 "pmtiles_archives": pmtiles_archives,
+                "pmtiles_details": pmtiles_details,
                 "corpus_bytes": _compute_corpus_bytes(),
                 "custom_manuals": _list_custom_manuals_payload(),
                 "custom_writable": _is_custom_upload_writable() and _is_index_writable(),
@@ -5331,13 +6113,27 @@ def create_app(
         )
         return _html_response_with_csp(html_doc)
 
+    manifest_cat_overrides: dict[str, str] = {}
+    if cfg.manifest_path.is_file():
+        with contextlib.suppress(OSError, ValueError):
+            loaded_mf = load_manifest(cfg.manifest_path)
+            for mf_pack in loaded_mf.packs:
+                for mf_art in mf_pack.artifacts:
+                    if mf_art.doc_id and mf_art.category:
+                        manifest_cat_overrides[mf_art.doc_id] = mf_art.category
+
     @app.get("/emergency/manuals", response_class=HTMLResponse, include_in_schema=False)
     def emergency_manuals_catalog(request: Request) -> HTMLResponse:
-        docs = searcher.list_documents()
+        docs = [
+            {
+                **d,
+                "category": manifest_cat_overrides.get(str(d["doc_id"]), str(d["category"])),
+            }
+            for d in searcher.list_documents()
+        ]
         custom_docs = [d for d in docs if d["pack_id"] == "local_custom_pdfs"]
         ref_docs = [d for d in docs if d["pack_id"] != "local_custom_pdfs"]
         can_manage_custom = _is_custom_upload_writable() and _is_index_writable()
-        needs_upload_key = bool(cfg.upload_api_key)
 
         cat_counts: dict[str, tuple[str, int]] = {}
         if custom_docs:
@@ -5370,13 +6166,6 @@ def create_app(
                 if is_pdf_doc
                 else ""
             )
-            del_html = (
-                f'<button type="button" class="row-del" '
-                f'data-del-doc="{html.escape(did_str, quote=True)}" '
-                f'data-del-title="{html.escape(title_str, quote=True)}">Remove</button>'
-                if (is_custom and can_manage_custom)
-                else ""
-            )
             return (
                 f'<div class="doc-row" data-cat="{html.escape(cat_key, quote=True)}" '
                 f'data-doc-id="{html.escape(did_str, quote=True)}" '
@@ -5388,7 +6177,7 @@ def create_app(
                 f'    <span class="pill-tag{" accent" if is_custom else ""}">{cat_esc}</span>\n'
                 f'    <span class="doc-len">{pages_txt}</span>\n'
                 '    <span class="doc-acts">'
-                f'<a class="row-read" href="{reader1_esc}">Read</a>{pdf_link}{del_html}'
+                f'<a class="row-read" href="{reader1_esc}">Read</a>{pdf_link}'
                 "</span>\n"
                 "  </div>\n"
                 "</div>"
@@ -5397,12 +6186,17 @@ def create_app(
         sections_html: list[str] = []
         if custom_docs:
             custom_rows = "\n".join(_render_doc_row(d, is_custom=True) for d in custom_docs)
+            manage_link = (
+                ' &middot; <a href="/emergency/upload#custom-manuals-panel">Manage in Add Manuals</a>'
+                if can_manage_custom
+                else ""
+            )
             sections_html.append(
                 '<section class="panel list-panel" id="household" data-section="household">\n'
                 '  <div class="tbl-hdr">\n'
                 '    <h2>Household &amp; Equipment Manuals '
                 f'(<span class="sec-cnt">{len(custom_docs)}</span>)</h2>\n'
-                '    <span class="tbl-sub">Private guides stored on this device</span>\n'
+                f'    <span class="tbl-sub">Private guides stored on this device{manage_link}</span>\n'
                 "  </div>\n"
                 f'  <div class="doc-list">{custom_rows}</div>\n'
                 "</section>"
@@ -5572,6 +6366,8 @@ def create_app(
   }}
   .tbl-hdr h2 {{ margin: 0; font-size: 1rem; font-weight: 700; color: var(--ink); }}
   .tbl-sub {{ font-size: 0.8rem; color: var(--muted); }}
+  .tbl-sub a {{ color: var(--accent); font-weight: 600; text-decoration: none; }}
+  .tbl-sub a:hover {{ text-decoration: underline; }}
   .doc-row {{
     display: flex;
     justify-content: space-between;
@@ -5635,68 +6431,6 @@ def create_app(
     border: 1px solid var(--line);
   }}
   .row-pdf:hover {{ border-color: var(--accent); color: var(--accent); }}
-  .row-del, .row-del-confirm, .row-del-cancel {{
-    display: inline-block;
-    padding: 0.22rem 0.55rem;
-    border-radius: 6px;
-    font-size: 0.78rem;
-    font-weight: 600;
-    cursor: pointer;
-    font-family: inherit;
-    line-height: 1.3;
-  }}
-  .row-del {{
-    background: transparent;
-    color: var(--danger-ink);
-    border: 1px solid var(--line);
-  }}
-  .row-del:hover {{
-    background: var(--danger-bg);
-    border-color: var(--danger-line);
-  }}
-  .row-del-confirm {{
-    background: var(--danger-line);
-    color: #ffffff;
-    border: 1px solid var(--danger-line);
-  }}
-  .row-del-cancel {{
-    background: var(--subtle);
-    color: var(--ink);
-    border: 1px solid var(--line-strong);
-  }}
-  .del-banner {{
-    margin-bottom: 0.75rem;
-    padding: 0.65rem 0.85rem;
-    border-radius: 8px;
-    font-size: 0.86rem;
-    border: 1px solid var(--line);
-    background: var(--card);
-  }}
-  .del-banner.ok {{
-    border-left: 3px solid var(--ok);
-  }}
-  .del-banner.err {{
-    border-left: 3px solid var(--danger-line);
-    color: var(--danger-ink);
-    background: var(--danger-bg);
-  }}
-  .del-banner[hidden] {{ display: none; }}
-  .del-key-box {{
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.5rem;
-    margin-top: 0.45rem;
-  }}
-  .del-key-box input {{
-    min-height: 34px;
-    padding: 0.3rem 0.55rem;
-    border: 1px solid var(--line-strong);
-    border-radius: 6px;
-    font-size: 0.85rem;
-    background: var(--card);
-    color: var(--ink);
-  }}
   details.cli-tip {{
     background: var(--card);
     border: 1px solid var(--line);
@@ -5718,10 +6452,10 @@ def create_app(
     .doc-row {{ flex-direction: column; align-items: flex-start; gap: 0.45rem; }}
     .doc-meta {{ width: 100%; flex-wrap: wrap; justify-content: space-between; }}
     .doc-len {{ min-width: 0; text-align: left; }}
-    /* Thumb-sized on phones: Read / PDF / Remove and the remove confirmation were 25-28px
-       tall. They may wrap to a second line instead of squeezing into one. */
+    /* Thumb-sized on phones: Read / PDF were 25-28px tall. They may wrap to a second
+       line instead of squeezing into one. */
     .doc-acts {{ flex-wrap: wrap; white-space: normal; gap: 0.4rem; }}
-    .row-read, .row-pdf, .row-del, .row-del-confirm, .row-del-cancel {{
+    .row-read, .row-pdf {{
       display: inline-flex;
       align-items: center;
       min-height: 40px;
@@ -5733,9 +6467,8 @@ def create_app(
   </style>
 </head>
 <body>
-<div class="wrap" data-needs-key="{1 if needs_upload_key else 0}">
+<div class="wrap">
   {site_hdr}
-  <div id="del-banner" class="del-banner" hidden role="status"></div>
   {filter_bar}
   {"".join(sections_html)}
   <details class="cli-tip">
@@ -5749,9 +6482,6 @@ def create_app(
 </div>
 <script>
 (function() {{
-  const wrap = document.querySelector('.wrap');
-  const needsKey = wrap && wrap.getAttribute('data-needs-key') === '1';
-  const banner = document.getElementById('del-banner');
   const inp = document.getElementById('manual-filter');
   const countEl = document.getElementById('filter-count');
   const insideEl = document.getElementById('filter-search-inside');
@@ -5766,30 +6496,6 @@ def create_app(
 
   function getRows() {{
     return Array.from(document.querySelectorAll('.doc-row'));
-  }}
-
-  function refreshPillCounts() {{
-    const allRows = getRows();
-    const byCat = {{}};
-    for (const r of allRows) {{
-      const c = r.getAttribute('data-cat') || '';
-      byCat[c] = (byCat[c] || 0) + 1;
-    }}
-    for (const pill of pills) {{
-      const c = pill.getAttribute('data-cat-filter') || 'all';
-      const base = pill.textContent.replace(/\\s*\\(\\d+\\)\\s*$/, '').trim();
-      const n = c === 'all' ? allRows.length : (byCat[c] || 0);
-      pill.textContent = base + ' (' + n + ')';
-      if (c !== 'all' && n === 0) {{
-        pill.hidden = true;
-        if (activeCat === c) {{
-          activeCat = 'all';
-          for (const p of pills) {{
-            p.classList.toggle('active', p.getAttribute('data-cat-filter') === 'all');
-          }}
-        }}
-      }}
-    }}
   }}
 
   function applyFilter() {{
@@ -5852,95 +6558,11 @@ def create_app(
       }});
     }}
   }}
-
-  function showBanner(msg, isErr, showKeyPrompt) {{
-    if (!banner) return;
-    banner.hidden = false;
-    banner.className = 'del-banner ' + (isErr ? 'err' : 'ok');
-    banner.textContent = msg;
-    if (showKeyPrompt) {{
-      const box = document.createElement('div');
-      box.className = 'del-key-box';
-      const ki = document.createElement('input');
-      ki.type = 'password';
-      ki.id = 'del-passcode-input';
-      ki.placeholder = 'Enter upload passcode';
-      ki.value = sessionStorage.getItem('stormlamp_upload_key') || '';
-      ki.addEventListener('input', () => {{
-        sessionStorage.setItem('stormlamp_upload_key', ki.value.trim());
-      }});
-      box.appendChild(ki);
-      banner.appendChild(box);
-    }}
-  }}
-
-  async function performDelete(docId, title, row, actsEl, origBtn) {{
-    const headers = {{ 'X-Stormlamp-Upload': '1' }};
-    const savedKey = (sessionStorage.getItem('stormlamp_upload_key') || '').trim();
-    if (savedKey) headers['Authorization'] = 'Bearer ' + savedKey;
-    try {{
-      const resp = await fetch('/emergency/manuals/custom/' + encodeURIComponent(docId), {{
-        method: 'DELETE',
-        headers
-      }});
-      const data = await resp.json().catch(() => ({{}}));
-      if (!resp.ok) {{
-        showBanner(
-          'Could not remove "' + title + '": ' + (data.detail || resp.statusText),
-          true,
-          resp.status === 401 || needsKey
-        );
-        actsEl.querySelectorAll('.row-del-confirm, .row-del-cancel').forEach((n) => n.remove());
-        origBtn.hidden = false;
-        return;
-      }}
-      row.remove();
-      refreshPillCounts();
-      applyFilter();
-      showBanner('Removed "' + title + '" from your offline library.', false, false);
-    }} catch (err) {{
-      showBanner('Failed to remove "' + title + '": ' + err, true, false);
-      actsEl.querySelectorAll('.row-del-confirm, .row-del-cancel').forEach((n) => n.remove());
-      origBtn.hidden = false;
-    }}
-  }}
-
-  document.addEventListener('click', (e) => {{
-    const btn = e.target && e.target.closest ? e.target.closest('.row-del') : null;
-    if (!btn) return;
-    const row = btn.closest('.doc-row');
-    const actsEl = btn.closest('.doc-acts');
-    if (!row || !actsEl) return;
-    const docId = btn.getAttribute('data-del-doc') || '';
-    const title = btn.getAttribute('data-del-title') || docId;
-    btn.hidden = true;
-    const confirmBtn = document.createElement('button');
-    confirmBtn.type = 'button';
-    confirmBtn.className = 'row-del-confirm';
-    confirmBtn.textContent = 'Confirm remove';
-    const cancelBtn = document.createElement('button');
-    cancelBtn.type = 'button';
-    cancelBtn.className = 'row-del-cancel';
-    cancelBtn.textContent = 'Cancel';
-    cancelBtn.addEventListener('click', () => {{
-      confirmBtn.remove();
-      cancelBtn.remove();
-      btn.hidden = false;
-    }});
-    confirmBtn.addEventListener('click', () => {{
-      confirmBtn.disabled = true;
-      confirmBtn.textContent = 'Removing...';
-      cancelBtn.disabled = true;
-      performDelete(docId, title, row, actsEl, btn);
-    }});
-    actsEl.appendChild(confirmBtn);
-    actsEl.appendChild(cancelBtn);
-  }});
 }})();
 </script>
 </body>
 </html>"""
-        return _html_response_with_csp(body, allow_same_origin_connect=True)
+        return _html_response_with_csp(body)
 
     @app.get("/emergency/binder", response_class=HTMLResponse, include_in_schema=False)
     def emergency_printable_binder(
