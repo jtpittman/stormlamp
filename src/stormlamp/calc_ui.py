@@ -330,19 +330,21 @@ _CSS = (
       color: var(--muted);
       margin-bottom: 0.12rem;
     }
-    .dev-c-name { grid-column: 1 / 3; }
+    .dev-c-name { grid-column: 1 / 3; grid-row: 1; }
     .dev-c-wh {
       grid-column: 3 / 4;
+      grid-row: 1;
       align-self: end;
       padding-bottom: 0.45rem;
     }
     .dev-c-rm {
       grid-column: 4 / 5;
+      grid-row: 1;
       align-self: end;
     }
-    .dev-c-w { grid-column: 1 / 2; }
-    .dev-c-h { grid-column: 2 / 3; }
-    .dev-c-port { grid-column: 3 / 5; }
+    .dev-c-w { grid-column: 1 / 2; grid-row: 2; }
+    .dev-c-h { grid-column: 2 / 3; grid-row: 2; }
+    .dev-c-port { grid-column: 3 / 5; grid-row: 2; }
   }
   .result-box {
     background: var(--subtle);
