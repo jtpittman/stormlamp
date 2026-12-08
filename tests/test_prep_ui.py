@@ -57,18 +57,32 @@ def test_prep_ui_catalog_aware_reference_links() -> None:
     assert "/emergency/reader/epa-emergency-water/2" not in short_page
 
     full_page = render_prep_planner_page(
-        {"epa-emergency-water", "fema-food-water-emergency", "usda-home-canning-539", "dhs-nifog"},
+        {
+            "epa-emergency-water",
+            "fema-food-water-emergency",
+            "usda-home-canning-539",
+            "dhs-nifog",
+            "osha-niosh-respiratory-toolkit",
+            "who-home-care-respiratory",
+            "fema-nuclear-detonation-3e",
+        },
         {
             "epa-emergency-water": 2,
             "fema-food-water-emergency": 12,
             "usda-home-canning-539": 40,
             "dhs-nifog": 80,
+            "osha-niosh-respiratory-toolkit": 96,
+            "who-home-care-respiratory": 9,
+            "fema-nuclear-detonation-3e": 258,
         },
     )
     assert "/emergency/reader/epa-emergency-water/2" in full_page
     assert "/emergency/reader/fema-food-water-emergency/1" in full_page
     assert "/emergency/reader/usda-home-canning-539/1" in full_page
     assert "/emergency/reader/dhs-nifog/1" in full_page
+    assert "/emergency/reader/osha-niosh-respiratory-toolkit/1" in full_page
+    assert "/emergency/reader/who-home-care-respiratory/1" in full_page
+    assert "/emergency/reader/fema-nuclear-detonation-3e/64" in full_page
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="Node.js not available")

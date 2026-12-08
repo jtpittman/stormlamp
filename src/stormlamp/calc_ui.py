@@ -254,6 +254,96 @@ _CSS = (
     font-size: 0.8rem;
     padding: 0.22rem 0.6rem;
   }
+  .dev-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    margin-bottom: 0.35rem;
+  }
+  .dev-toolbar > label {
+    font-weight: 600;
+    font-size: 0.84rem;
+    color: var(--ink);
+  }
+  .dev-table {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+    margin-bottom: 0.55rem;
+  }
+  .dev-head,
+  .dev-row {
+    display: grid;
+    grid-template-columns: minmax(140px, 1.8fr) 88px 88px 116px 76px 36px;
+    gap: 0.45rem;
+    align-items: center;
+  }
+  .dev-head {
+    font-size: 0.72rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--muted);
+    padding: 0 0.1rem;
+  }
+  .dev-head > span:nth-child(5) { text-align: right; }
+  .dev-lbl { display: none; }
+  .dev-c-wh { text-align: right; }
+  .dev-wh {
+    font-size: 0.86rem;
+    font-weight: 700;
+    color: var(--ink);
+    white-space: nowrap;
+  }
+  .dev-rm {
+    min-height: 36px;
+    width: 36px;
+    padding: 0;
+    font-size: 1.15rem;
+    line-height: 1;
+    color: var(--muted);
+    background: var(--card);
+    border: 1px solid var(--line-strong);
+    border-radius: 7px;
+    cursor: pointer;
+  }
+  .dev-rm:hover {
+    color: var(--brand);
+    border-color: var(--brand);
+    background: var(--danger-bg);
+  }
+  @media (max-width: 620px) {
+    .dev-head { display: none; }
+    .dev-row {
+      grid-template-columns: 1fr 1fr 1fr 36px;
+      gap: 0.38rem;
+      background: var(--subtle);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 0.5rem;
+    }
+    .dev-lbl {
+      display: block;
+      font-size: 0.69rem;
+      font-weight: 600;
+      color: var(--muted);
+      margin-bottom: 0.12rem;
+    }
+    .dev-c-name { grid-column: 1 / 3; }
+    .dev-c-wh {
+      grid-column: 3 / 4;
+      align-self: end;
+      padding-bottom: 0.45rem;
+    }
+    .dev-c-rm {
+      grid-column: 4 / 5;
+      align-self: end;
+    }
+    .dev-c-w { grid-column: 1 / 2; }
+    .dev-c-h { grid-column: 2 / 3; }
+    .dev-c-port { grid-column: 3 / 5; }
+  }
   .result-box {
     background: var(--subtle);
     border: 1px solid var(--line);
@@ -1226,8 +1316,54 @@ _ENGINE_JS = """(function (root) {
     }
 
     var loadMode = String((opts && opts.loadMode) || "wh_day");
-    var rawLoadWh;
-    if (loadMode === "watts_hours") {
+    var rawLoadWh = 0;
+    var dcLoadWh = 0;
+    var acLoadWh = 0;
+    var customEffectiveDrawWh = null;
+    if (loadMode === "devices") {
+      var devices = opts && opts.devices;
+      if (!Array.isArray(devices) || devices.length === 0) {
+        return { ok: false, error: "Add at least one device with positive Watts and Hours/day." };
+      }
+      var effDrawSum = 0;
+      for (var di = 0; di < devices.length; di++) {
+        var dev = devices[di] || {};
+        var dw = parseRequiredNum(dev.watts);
+        var dh = parseRequiredNum(dev.hours);
+        var dport = String(dev.port || "ac").toLowerCase();
+        if (!isValidNumber(dw) || dw <= 0 || dw > 1e6) {
+          return {
+            ok: false,
+            error: "Each device needs positive Watts (between 1 and 1,000,000 W)."
+          };
+        }
+        if (!isValidNumber(dh) || dh <= 0 || dh > 24) {
+          return {
+            ok: false,
+            error: "Each device needs Hours/day greater than 0 and at most 24."
+          };
+        }
+        if (dport !== "dc" && dport !== "ac") {
+          return { ok: false, error: "Device port must be DC or AC." };
+        }
+        var rowWh = dw * dh;
+        rawLoadWh += rowWh;
+        if (dport === "dc") {
+          dcLoadWh += rowWh;
+          effDrawSum += rowWh;
+        } else {
+          acLoadWh += rowWh;
+          effDrawSum += rowWh / (inverterEffPct / 100.0);
+        }
+      }
+      if (!isValidNumber(rawLoadWh) || rawLoadWh < 0.5 || rawLoadWh > 1e7) {
+        return {
+          ok: false,
+          error: "Total daily load must be between 0.5 and 10,000,000 Wh/day."
+        };
+      }
+      customEffectiveDrawWh = effDrawSum;
+    } else if (loadMode === "watts_hours") {
       var loadWatts = parseRequiredNum(opts && opts.loadWatts);
       var loadHours = parseRequiredNum(opts && opts.loadHoursPerDay);
       if (!isValidNumber(loadWatts) || loadWatts <= 0 ||
@@ -1244,7 +1380,7 @@ _ENGINE_JS = """(function (root) {
         return { ok: false, error: "Enter a daily load between 1 and 10,000,000 Wh/day." };
       }
     }
-    if (!isValidNumber(rawLoadWh) || rawLoadWh < 1 || rawLoadWh > 1e7) {
+    if (loadMode !== "devices" && (!isValidNumber(rawLoadWh) || rawLoadWh < 1 || rawLoadWh > 1e7)) {
       return {
         ok: false,
         error: "Daily load must be between 1 and 10,000,000 Wh/day."
@@ -1293,7 +1429,9 @@ _ENGINE_JS = """(function (root) {
 
     var availableSocPct = Math.max(0, startSocPct - (100 - usableDodPct));
     var usableWh = (totalWh * availableSocPct) / 100.0;
-    var effectiveDrawWh = rawLoadWh / (inverterEffPct / 100.0);
+    var effectiveDrawWh = customEffectiveDrawWh !== null
+      ? customEffectiveDrawWh
+      : rawLoadWh / (inverterEffPct / 100.0);
     var rawSolarWh = solarPanelWatts * peakSunHours * (solarDeratePct / 100.0);
     var freezeLockout = tempC !== null && tempC <= 0 + EPS;
     var solarTemperatureUnconfirmed = tempC === null && solarPanelWatts > 0;
@@ -1362,7 +1500,8 @@ _ENGINE_JS = """(function (root) {
           (100 - usableDodPct) + "% of capacity to protect cycle life and BMS cutoff."
       );
     }
-    if (inverterEffPct < 100) {
+    var hasAcLoad = loadMode !== "devices" || acLoadWh > 0;
+    if (inverterEffPct < 100 && hasAcLoad) {
       warnings.push(
         "Inverter idle/tare draw: AC inverters also consume continuous standby power " +
           "(typically 10-40 W) in addition to the " + inverterEffPct + "% conversion efficiency " +
@@ -1384,6 +1523,8 @@ _ENGINE_JS = """(function (root) {
       availableSocPct: availableSocPct,
       usableWh: usableWh,
       rawLoadWh: rawLoadWh,
+      dcLoadWh: dcLoadWh,
+      acLoadWh: acLoadWh,
       effectiveDrawWh: effectiveDrawWh,
       rawSolarWh: rawSolarWh,
       effectiveSolarWh: effectiveSolarWh,
@@ -2036,19 +2177,56 @@ _UI_JS = """(function () {
   }
 
   /* ---- 5. LiFePO4 Battery & Solar Autonomy ---- */
+  function readPowerDevices() {
+    var list = byId("pwr-device-list");
+    var rows = list ? list.querySelectorAll(".dev-row") : [];
+    var out = [];
+    for (var i = 0; i < rows.length; i++) {
+      var r = rows[i];
+      var nameIn = r.querySelector(".dev-name");
+      var wIn = r.querySelector(".dev-watts");
+      var hIn = r.querySelector(".dev-hours");
+      var pIn = r.querySelector(".dev-port");
+      var whSpan = r.querySelector(".dev-wh");
+      var wNum = Number(wIn ? wIn.value : "");
+      var hNum = Number(hIn ? hIn.value : "");
+      if (whSpan) {
+        whSpan.textContent = (isFinite(wNum) && wNum > 0 && isFinite(hNum) && hNum > 0)
+          ? Math.round(wNum * hNum) + " Wh"
+          : "--";
+      }
+      out.push({
+        name: nameIn ? nameIn.value.trim() : "",
+        watts: wIn ? wIn.value : "",
+        hours: hIn ? hIn.value : "",
+        port: pIn ? pIn.value : "ac"
+      });
+    }
+    return out;
+  }
+
+  function syncSolarPresetChips() {
+    var sunVal = byId("pwr-sun-h").value.trim();
+    var derateVal = byId("pwr-derate").value.trim();
+    var chips = document.querySelectorAll("[data-solar-preset]");
+    for (var i = 0; i < chips.length; i++) {
+      var match = chips[i].getAttribute("data-sun") === sunVal &&
+        chips[i].getAttribute("data-derate") === derateVal;
+      chips[i].classList.toggle("active", match);
+      chips[i].setAttribute("aria-pressed", match ? "true" : "false");
+    }
+  }
+
   function updatePower() {
     syncChipActive("[data-inv-eff]", "data-inv-eff", byId("pwr-eff").value);
+    syncSolarPresetChips();
     var capMode = byId("pwr-cap-mode").value;
-    var loadMode = byId("pwr-load-mode").value;
 
     byId("pwr-cap-wh-wrap").className = capMode === "wh" ? "field" : "field hidden";
     byId("pwr-cap-v-wrap").className = capMode === "volts_ah" ? "field" : "field hidden";
     byId("pwr-cap-ah-wrap").className = capMode === "volts_ah" ? "field" : "field hidden";
 
-    byId("pwr-load-wh-wrap").className = loadMode === "wh_day" ? "field" : "field hidden";
-    byId("pwr-load-w-wrap").className = loadMode === "watts_hours" ? "field" : "field hidden";
-    byId("pwr-load-h-wrap").className = loadMode === "watts_hours" ? "field" : "field hidden";
-
+    var devices = readPowerDevices();
     var res = C.calcBatteryAutonomy({
       capacityMode: capMode,
       totalWh: byId("pwr-total-wh").value,
@@ -2057,10 +2235,8 @@ _UI_JS = """(function () {
       usableDodPct: byId("pwr-dod").value,
       startSocPct: byId("pwr-soc").value,
       inverterEffPct: byId("pwr-eff").value,
-      loadMode: loadMode,
-      dailyLoadWh: byId("pwr-load-wh").value,
-      loadWatts: byId("pwr-load-w").value,
-      loadHoursPerDay: byId("pwr-load-h").value,
+      loadMode: "devices",
+      devices: devices,
       solarPanelWatts: byId("pwr-solar-w").value.trim(),
       peakSunHours: byId("pwr-sun-h").value.trim(),
       solarDeratePct: byId("pwr-derate").value.trim(),
@@ -2072,13 +2248,33 @@ _UI_JS = """(function () {
     var tempText = byId("pwr-temp").value.trim();
     byId("pwr-adv-battery-sum").textContent = "Battery settings: " +
       byId("pwr-dod").value + "% usable, starts " + byId("pwr-soc").value + "% charged, " +
-      byId("pwr-eff").value + "% inverter efficiency";
+      byId("pwr-eff").value + "% AC inverter efficiency";
     byId("pwr-adv-solar-sum").textContent = hasSolar
       ? "Solar: " + byId("pwr-solar-w").value + " W of panels, " +
-        byId("pwr-sun-h").value + " sun hours/day"
+        byId("pwr-sun-h").value + " sun hours/day (" + byId("pwr-derate").value + "% eff)"
       : (tempText !== ""
-        ? "Battery temperature entered; no solar panels"
+        ? "Solar & temperature: no panels, battery at " + tempText + "\u00b0" +
+          byId("pwr-temp-unit").value
         : "Add solar panels or battery temperature");
+
+    var sumEl = byId("pwr-load-sum");
+    if (sumEl) {
+      if (res.ok) {
+        var splitParts = [];
+        if (res.dcLoadWh > 0) {
+          splitParts.push(fmt(res.dcLoadWh, 0) + " Wh Direct DC");
+        }
+        if (res.acLoadWh > 0) {
+          splitParts.push(fmt(res.acLoadWh, 0) + " Wh AC");
+        }
+        sumEl.textContent = "Total load: " + fmt(res.rawLoadWh, 0) + " Wh/day across " +
+          devices.length + (devices.length === 1 ? " device" : " devices") +
+          (splitParts.length > 0 ? " (" + splitParts.join(" + ") + ")" : "") +
+          " \u2192 " + fmt(res.effectiveDrawWh, 0) + " Wh/day drawn from battery.";
+      } else {
+        sumEl.textContent = "";
+      }
+    }
 
     var out = byId("pwr-result");
     if (!res.ok) {
@@ -2351,7 +2547,6 @@ _UI_JS = """(function () {
     var pwrIds = [
       "pwr-cap-mode", "pwr-total-wh", "pwr-volts", "pwr-ah",
       "pwr-dod", "pwr-soc", "pwr-eff",
-      "pwr-load-mode", "pwr-load-wh", "pwr-load-w", "pwr-load-h",
       "pwr-solar-w", "pwr-sun-h", "pwr-derate",
       "pwr-temp", "pwr-temp-unit"
     ];
@@ -2373,52 +2568,193 @@ _UI_JS = """(function () {
       });
     }
 
-    // Example loads add up: each tap switches one device on or off, and the daily load
-    // becomes the sum of the devices that are on ("CPAP + router" is two taps). They never
-    // touch inverter efficiency; a preset once flipped it to 100% without saying so.
-    var loadPresets = document.querySelectorAll("[data-pwr-preset]");
-    function clearLoadPresets() {
-      for (var m = 0; m < loadPresets.length; m++) {
-        loadPresets[m].classList.remove("active");
-        loadPresets[m].setAttribute("aria-pressed", "false");
-      }
-      byId("pwr-load-sum").textContent = "";
-    }
-    function applyLoadPresets() {
-      var total = 0;
-      var parts = [];
-      for (var m = 0; m < loadPresets.length; m++) {
-        if (loadPresets[m].getAttribute("aria-pressed") !== "true") {
-          continue;
-        }
-        var wh = Number(loadPresets[m].getAttribute("data-wh-day"));
-        total += wh;
-        parts.push(loadPresets[m].getAttribute("data-name") + " " + wh);
-      }
-      if (parts.length === 0) {
-        byId("pwr-load-sum").textContent = "";
-        return;
-      }
-      byId("pwr-load-mode").value = "wh_day";
-      byId("pwr-load-wh").value = String(total);
-      byId("pwr-load-sum").textContent = "Daily load set to " + parts.join(" + ") +
-        (parts.length > 1 ? " = " + total : "") + " Wh/day.";
-    }
-    for (var lp = 0; lp < loadPresets.length; lp++) {
-      loadPresets[lp].addEventListener("click", function (ev) {
+    var solarPresets = document.querySelectorAll("[data-solar-preset]");
+    for (var sp = 0; sp < solarPresets.length; sp++) {
+      solarPresets[sp].addEventListener("click", function (ev) {
         var btn = ev.currentTarget;
-        var on = btn.getAttribute("aria-pressed") !== "true";
-        btn.setAttribute("aria-pressed", on ? "true" : "false");
-        btn.classList.toggle("active", on);
-        applyLoadPresets();
+        byId("pwr-sun-h").value = btn.getAttribute("data-sun");
+        byId("pwr-derate").value = btn.getAttribute("data-derate");
         updatePower();
       });
     }
-    // Typing a load by hand takes over from the example chips.
-    var loadFieldIds = ["pwr-load-mode", "pwr-load-wh", "pwr-load-w", "pwr-load-h"];
-    for (var lf = 0; lf < loadFieldIds.length; lf++) {
-      byId(loadFieldIds[lf]).addEventListener("input", clearLoadPresets);
-      byId(loadFieldIds[lf]).addEventListener("change", clearLoadPresets);
+
+    var devList = byId("pwr-device-list");
+    var loadPresets = document.querySelectorAll("[data-pwr-preset]");
+
+    function syncLoadPresetButtons() {
+      var activeKeys = {};
+      var rows = devList ? devList.querySelectorAll(".dev-row[data-preset-key]") : [];
+      for (var i = 0; i < rows.length; i++) {
+        var key = rows[i].getAttribute("data-preset-key");
+        if (key) {
+          activeKeys[key] = true;
+        }
+      }
+      for (var m = 0; m < loadPresets.length; m++) {
+        var k = loadPresets[m].getAttribute("data-pwr-preset");
+        var on = Boolean(activeKeys[k]);
+        loadPresets[m].classList.toggle("active", on);
+        loadPresets[m].setAttribute("aria-pressed", on ? "true" : "false");
+      }
+    }
+
+    function createDeviceRow(spec) {
+      var portSel = el("select", { "class": "dev-port", "aria-label": "Power port" }, [
+        el("option", { value: "dc" }, "DC (100%)"),
+        el("option", { value: "ac" }, "AC Inv")
+      ]);
+      portSel.value = spec.port === "dc" ? "dc" : "ac";
+
+      var nameIn = el("input", {
+        type: "text",
+        "class": "dev-name",
+        "aria-label": "Device name",
+        value: spec.name || "Custom load"
+      });
+      var wattsIn = el("input", {
+        type: "number",
+        "class": "dev-watts",
+        "aria-label": "Device watts",
+        min: "1",
+        step: "any",
+        inputmode: "decimal",
+        value: String(spec.watts)
+      });
+      var hoursIn = el("input", {
+        type: "number",
+        "class": "dev-hours",
+        "aria-label": "Hours per day",
+        min: "0.01",
+        max: "24",
+        step: "any",
+        inputmode: "decimal",
+        value: String(spec.hours)
+      });
+      var rmBtn = el("button", {
+        type: "button",
+        "class": "dev-rm",
+        "aria-label": "Remove device",
+        title: "Remove device"
+      }, "\u00d7");
+
+      var rowAttrs = { "class": "dev-row" };
+      if (spec.presetKey) {
+        rowAttrs["data-preset-key"] = spec.presetKey;
+      }
+      if (spec.starter) {
+        rowAttrs["data-starter"] = "1";
+      }
+
+      var row = el("div", rowAttrs, [
+        el("div", { "class": "dev-cell dev-c-name" }, [
+          el("span", { "class": "dev-lbl" }, "Device"),
+          nameIn
+        ]),
+        el("div", { "class": "dev-cell dev-c-w" }, [
+          el("span", { "class": "dev-lbl" }, "Watts"),
+          wattsIn
+        ]),
+        el("div", { "class": "dev-cell dev-c-h" }, [
+          el("span", { "class": "dev-lbl" }, "Hours/day"),
+          hoursIn
+        ]),
+        el("div", { "class": "dev-cell dev-c-port" }, [
+          el("span", { "class": "dev-lbl" }, "Port"),
+          portSel
+        ]),
+        el("div", { "class": "dev-cell dev-c-wh" }, [
+          el("span", { "class": "dev-lbl" }, "Daily"),
+          el("span", { "class": "dev-wh" }, "--")
+        ]),
+        el("div", { "class": "dev-cell dev-c-rm" }, [rmBtn])
+      ]);
+
+      function onEdit() {
+        row.removeAttribute("data-starter");
+        updatePower();
+      }
+      nameIn.addEventListener("input", onEdit);
+      wattsIn.addEventListener("input", onEdit);
+      wattsIn.addEventListener("change", onEdit);
+      hoursIn.addEventListener("input", onEdit);
+      hoursIn.addEventListener("change", onEdit);
+      portSel.addEventListener("change", onEdit);
+
+      rmBtn.addEventListener("click", function () {
+        var allRows = devList.querySelectorAll(".dev-row");
+        if (allRows.length <= 1) {
+          row.removeAttribute("data-preset-key");
+          row.setAttribute("data-starter", "1");
+          nameIn.value = "Household load";
+          wattsIn.value = "50";
+          hoursIn.value = "8";
+          portSel.value = "ac";
+        } else {
+          devList.removeChild(row);
+        }
+        syncLoadPresetButtons();
+        updatePower();
+      });
+      return row;
+    }
+
+    function ensureStarterRow() {
+      if (devList && devList.querySelectorAll(".dev-row").length === 0) {
+        devList.appendChild(createDeviceRow({
+          name: "Household load",
+          watts: 50,
+          hours: 8,
+          port: "ac",
+          starter: true
+        }));
+      }
+    }
+
+    ensureStarterRow();
+
+    var addDevBtn = byId("pwr-add-device");
+    if (addDevBtn) {
+      addDevBtn.addEventListener("click", function () {
+        var starter = devList.querySelector('.dev-row[data-starter="1"]');
+        if (starter) {
+          starter.removeAttribute("data-starter");
+        }
+        devList.appendChild(createDeviceRow({
+          name: "Custom device",
+          watts: 50,
+          hours: 2,
+          port: "ac"
+        }));
+        updatePower();
+      });
+    }
+
+    // Example loads add up as editable rows, each with its own DC (100%) vs. AC port,
+    // without touching the global AC inverter efficiency setting.
+    for (var lp = 0; lp < loadPresets.length; lp++) {
+      loadPresets[lp].addEventListener("click", function (ev) {
+        var btn = ev.currentTarget;
+        var key = btn.getAttribute("data-pwr-preset");
+        var existing = devList.querySelector('.dev-row[data-preset-key="' + key + '"]');
+        if (existing) {
+          devList.removeChild(existing);
+          ensureStarterRow();
+        } else {
+          var starter = devList.querySelector('.dev-row[data-starter="1"]');
+          if (starter && devList.querySelectorAll(".dev-row").length === 1) {
+            devList.removeChild(starter);
+          }
+          devList.appendChild(createDeviceRow({
+            presetKey: key,
+            name: btn.getAttribute("data-name"),
+            watts: btn.getAttribute("data-watts"),
+            hours: btn.getAttribute("data-hours"),
+            port: btn.getAttribute("data-port")
+          }));
+        }
+        syncLoadPresetButtons();
+        updatePower();
+      });
     }
 
     bindUnitConverters();
@@ -2907,49 +3243,66 @@ def render_calculators_page(
       </div>
     </div>
 
-    <div class="form-grid">
-      <div class="field">
-        <label for="pwr-load-mode">Daily Load Input</label>
-        <select id="pwr-load-mode">
-          <option value="wh_day" selected>Wh/day directly</option>
-          <option value="watts_hours">Watts &times; Hours/day</option>
-        </select>
-      </div>
-      <div id="pwr-load-wh-wrap" class="field">
-        <label for="pwr-load-wh">Daily Load (Wh/day)</label>
-        <input id="pwr-load-wh" type="number" min="1" step="any" value="400"
-          inputmode="decimal">
-      </div>
-      <div id="pwr-load-w-wrap" class="field hidden">
-        <label for="pwr-load-w">Average Load (Watts)</label>
-        <input id="pwr-load-w" type="number" min="1" step="any" value="50"
-          inputmode="decimal">
-      </div>
-      <div id="pwr-load-h-wrap" class="field hidden">
-        <label for="pwr-load-h">Run Time (Hours/day)</label>
-        <input id="pwr-load-h" type="number" min="0.1" max="24" step="any" value="8"
-          inputmode="decimal">
-      </div>
-    </div>
-
     <div class="field" style="margin-bottom:0.85rem;">
-      <label>Example Loads (tap each device you run; tap again to remove)</label>
-      <div class="chip-row" aria-label="Example battery loads; each one adds to the daily load">
+      <div class="dev-toolbar">
+        <label>Devices &amp; Daily Duty Cycle</label>
+        <button type="button" class="btn secondary small" id="pwr-add-device">+ Add Device</button>
+      </div>
+      <div class="dev-head" aria-hidden="true">
+        <span>Device</span>
+        <span>Watts</span>
+        <span>Hours/day</span>
+        <span>Port</span>
+        <span>Daily</span>
+        <span></span>
+      </div>
+      <div class="dev-table" id="pwr-device-list" role="region" aria-label="Device duty-cycle rows"></div>
+      <label style="margin-top:0.2rem;">Quick-Add Presets (tap to add row; tap again to remove)</label>
+      <div class="chip-row" aria-label="Example battery loads; each one adds a row to the device list">
         <button type="button" class="chip-btn" data-pwr-preset="router"
-          data-name="Router" data-wh-day="240" aria-pressed="false">
-          Router / Fiber (~10W, 24h)
-        </button>
-        <button type="button" class="chip-btn" data-pwr-preset="blanket"
-          data-name="Blanket" data-wh-day="400" aria-pressed="false">
-          Electric Blanket (~50W, 8h)
+          data-name="Router / Fiber" data-watts="10" data-hours="24" data-port="dc"
+          aria-pressed="false">
+          Router (~10W DC, 24h)
         </button>
         <button type="button" class="chip-btn" data-pwr-preset="cpap"
-          data-name="CPAP" data-wh-day="280" aria-pressed="false">
-          CPAP (~35W, 8h)
+          data-name="CPAP (DC adapter)" data-watts="35" data-hours="8" data-port="dc"
+          aria-pressed="false">
+          CPAP (~35W DC, 8h)
+        </button>
+        <button type="button" class="chip-btn" data-pwr-preset="hepa"
+          data-name="HEPA Purifier" data-watts="15" data-hours="24" data-port="ac"
+          aria-pressed="false">
+          HEPA Purifier (~15W AC, 24h)
+        </button>
+        <button type="button" class="chip-btn" data-pwr-preset="blanket"
+          data-name="Electric Blanket" data-watts="50" data-hours="8" data-port="ac"
+          aria-pressed="false">
+          Electric Blanket (~50W AC, 8h)
         </button>
         <button type="button" class="chip-btn" data-pwr-preset="fridge"
-          data-name="Fridge" data-wh-day="1200" aria-pressed="false">
-          Fridge (~1,200 Wh/day)
+          data-name="Refrigerator (avg)" data-watts="50" data-hours="24" data-port="ac"
+          aria-pressed="false">
+          Fridge (~50W avg AC, 24h)
+        </button>
+        <button type="button" class="chip-btn" data-pwr-preset="ai_burst"
+          data-name="Local AI Server (4x 15m)" data-watts="180" data-hours="1" data-port="ac"
+          aria-pressed="false">
+          Local AI Server &mdash; 15m Bursts (~180W AC, 1h)
+        </button>
+        <button type="button" class="chip-btn" data-pwr-preset="inv_idle"
+          data-name="AC Inverter Idle" data-watts="15" data-hours="1" data-port="ac"
+          aria-pressed="false">
+          AC Inverter Idle (~15W AC, 1h)
+        </button>
+        <button type="button" class="chip-btn" data-pwr-preset="instant_pot"
+          data-name="Instant Pot Meal" data-watts="1000" data-hours="0.2" data-port="ac"
+          aria-pressed="false">
+          Instant Pot Meal (~1,000W AC, 0.2h)
+        </button>
+        <button type="button" class="chip-btn" data-pwr-preset="kettle"
+          data-name="Electric Kettle (0.5 L)" data-watts="1500" data-hours="0.08" data-port="ac"
+          aria-pressed="false">
+          Kettle Boil (~1,500W AC, 0.08h)
         </button>
       </div>
       <span id="pwr-load-sum" class="hint" aria-live="polite"></span>
@@ -2984,7 +3337,24 @@ def render_calculators_page(
       </div>
     </details>
     <details class="adv-fields" id="pwr-adv-solar">
-      <summary id="pwr-adv-solar-sum">Add solar panels or battery temperature</summary>
+      <summary id="pwr-adv-solar-sum">Solar &amp; temperature: no panels, battery at 65&deg;F</summary>
+      <div class="field" style="margin-bottom:0.55rem;">
+        <label>Solar Conditions (sets sun hours &amp; real-world efficiency)</label>
+        <div class="chip-row" aria-label="Solar condition presets">
+          <button type="button" class="chip-btn" data-solar-preset="clear"
+            data-sun="5" data-derate="75" aria-pressed="false">
+            Clear Sun (5h, 75%)
+          </button>
+          <button type="button" class="chip-btn" data-solar-preset="fog"
+            data-sun="1.5" data-derate="65" aria-pressed="false">
+            Coastal Fog / Overcast (1.5h, 65%)
+          </button>
+          <button type="button" class="chip-btn" data-solar-preset="balcony"
+            data-sun="1.5" data-derate="50" aria-pressed="false">
+            Apartment Balcony (1.5h, 50%)
+          </button>
+        </div>
+      </div>
       <div class="form-grid">
         <div class="field">
           <label for="pwr-solar-w">Solar Panel Array (Watts)</label>
@@ -3004,7 +3374,7 @@ def render_calculators_page(
         <div class="field">
           <label for="pwr-temp">Battery Temperature</label>
           <div class="input-row">
-            <input id="pwr-temp" type="number" step="any" placeholder="e.g. 68 or 20">
+            <input id="pwr-temp" type="number" step="any" value="65" placeholder="e.g. 65 or 18">
             <select id="pwr-temp-unit" aria-label="Battery temperature unit">
               <option value="F" selected>&deg;F</option>
               <option value="C">&deg;C</option>

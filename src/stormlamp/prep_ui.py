@@ -1521,7 +1521,9 @@ _SCRIPT = r"""
         id: "sanitizer_wipes",
         title: "Alcohol hand sanitizer (60%+) & wet wipes",
         qty: p.d >= 30 ? "2\u20133 large bottles + wipes" : "1\u20132 bottles + wipes",
-        note: "Saves handwashing water and helps reduce illness spread."
+        note: "Saves handwashing water. Alcohol gel does not kill stomach bugs like norovirus well; " +
+          "wash hands with soap when able and wipe toilet/kitchen surfaces with diluted " +
+          "unscented household bleach."
       },
       {
         id: "tp_bags",
@@ -1559,16 +1561,22 @@ _SCRIPT = r"""
     renderChecklist("list-sanitation", "sanitation", sanItems);
 
     // 4. Health & Household Medical
-    const maskQty = p.conds.has("air_bio")
-      ? (peopleCount * Math.max(10, Math.min(30, p.d))) + " masks"
+    const airBioOn = p.conds.has("air_bio");
+    const maskQty = airBioOn
+      ? (peopleCount * Math.max(10, Math.min(30, p.d))) + " N95s + " + p.adults + " elastomeric"
       : (peopleCount * 10) + " masks";
     const healthItems = [
       {
         id: "n95_masks",
-        title: "Well-fitting N95 / KN95 masks",
+        title: airBioOn
+          ? "Head-strap N95 masks + 1 reusable elastomeric half-mask per adult"
+          : "Well-fitting head-strap N95 masks",
         qty: maskQty,
-        note: "Useful for wildfire smoke, dust, or airborne illness. " +
-          "Try one on now to make sure it seals well."
+        note: airBioOn
+          ? "Head straps seal far better than ear-loop KN95s; one wipe-clean NIOSH P100 " +
+            "elastomeric half-mask per adult outlasts months of disposable shortages."
+          : "Useful for wildfire smoke, dust, or airborne illness. " +
+            "Head straps seal better than ear loops; try one on now to check fit."
       },
       {
         id: "otc_meds",
@@ -1736,9 +1744,10 @@ _SCRIPT = r"""
     if (p.conds.has("air_bio")) {
       powerItems.push({
         id: "air_filter",
-        title: "Spare HEPA or MERV-13 filter (+ box fan / tape)",
-        qty: "1\u20132 filters",
-        note: "A box fan taped to MERV-13 filters cleans indoor smoke quickly when power is available."
+        title: "Low-watt HEPA room purifier + spare filter (or box-fan MERV-13 backup)",
+        qty: "1 purifier + 1\u20132 filters",
+        note: "A quiet ~15 W HEPA purifier cuts indoor smoke on battery power; a box fan taped " +
+          "to MERV-13 filters is a louder, higher-watt backup when grid power is on."
       });
     }
     renderChecklist("list-power", "power", powerItems);
@@ -2314,6 +2323,20 @@ def _build_reference_bars(
         _ref_link("/emergency/binder", "Printable Emergency Cards"),
         _ref_link("/emergency/manuals", "Medical Manuals"),
     ]
+    if _has_doc_page("osha-niosh-respiratory-toolkit", 1):
+        health_links.append(
+            _ref_link(
+                "/emergency/reader/osha-niosh-respiratory-toolkit/1",
+                "OSHA/NIOSH Respirator Toolkit",
+            )
+        )
+    if _has_doc_page("who-home-care-respiratory", 1):
+        health_links.append(
+            _ref_link(
+                "/emergency/reader/who-home-care-respiratory/1",
+                "WHO Respiratory Home Care",
+            )
+        )
 
     power_links = [
         _ref_link("/emergency/calc#power", "Battery & Solar Calculator"),
@@ -2324,6 +2347,10 @@ def _build_reference_bars(
     else:
         power_links.append(
             _ref_link("/emergency/search?q=emergency+radio+NOAA+frequencies", "Search Radio Guide")
+        )
+    if _has_doc_page("fema-nuclear-detonation-3e", 64):
+        power_links.append(
+            _ref_link("/emergency/reader/fema-nuclear-detonation-3e/64", "FEMA Fallout Shelter Guide")
         )
 
     sep = " &middot; "

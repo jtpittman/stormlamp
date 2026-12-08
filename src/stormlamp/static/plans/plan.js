@@ -50,14 +50,33 @@
     });
     return out;
   }
+  function splitKeys(raw) {
+    return (raw || '').split(',').map(function (s) { return s.trim(); }).filter(Boolean);
+  }
+  function hasSavedAnswer(el) {
+    return Array.from(el.querySelectorAll('[data-f], [data-k]')).some(function (input) {
+      return input.dataset.f ? !!(state.fields[input.dataset.f] || '').trim() : !!state.checks[input.dataset.k];
+    });
+  }
   function applySituation() {
     var p = picked();
     document.querySelectorAll('[data-show]').forEach(function (el) {
-      var ok = showAll || p.indexOf(el.getAttribute('data-show')) !== -1;
-      var saved = Array.from(el.querySelectorAll('[data-f], [data-k]')).some(function (input) {
-        return input.dataset.f ? !!(state.fields[input.dataset.f] || '').trim() : state.checks[input.dataset.k];
-      });
-      el.classList.toggle('hidden-by-sit', !ok && !saved);
+      var keys = splitKeys(el.getAttribute('data-show'));
+      var matched = keys.filter(function (k) { return p.indexOf(k) !== -1; });
+      var ok = showAll || matched.length > 0;
+      el.classList.toggle('hidden-by-sit', !ok && !hasSavedAnswer(el));
+      var pickTag = el.querySelector('.ic > .tag.pick');
+      if (pickTag) {
+        var labelKeys = matched.length ? matched : keys;
+        var names = labelKeys.map(function (k) { return (LABELS[k] || k).toLowerCase(); });
+        pickTag.textContent = 'You picked ' + names.join(' or ');
+      }
+    });
+    document.querySelectorAll('[data-hide]').forEach(function (el) {
+      if (el.hasAttribute('data-show')) return;
+      var keys = splitKeys(el.getAttribute('data-hide'));
+      var hide = !showAll && keys.some(function (k) { return p.indexOf(k) !== -1; });
+      el.classList.toggle('hidden-by-sit', hide && !hasSavedAnswer(el));
     });
     var bar = document.getElementById('sitbar');
     var chips = document.getElementById('sit-chips');

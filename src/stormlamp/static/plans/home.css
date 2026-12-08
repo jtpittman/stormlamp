@@ -77,3 +77,4 @@
     .cols, .plans, .upgrade { grid-template-columns: minmax(0, 1fr); }
     .sit-cta .btn { width: 100%; justify-content: center; }
   }
+  .hidden-by-sit { display: none !important; }

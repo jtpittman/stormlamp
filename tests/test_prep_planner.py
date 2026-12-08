@@ -134,11 +134,20 @@ def test_practical_water_savers_and_household_medical_scope() -> None:
         "powered_med",
     } <= health_ids
 
-    # No tactical trauma / decompression needle / fish-antibiotic copy
+    # No tactical trauma / decompression needle / fish-antibiotic / failed-RCT gadget copy
     health_blob = json.dumps(plan["health"]).lower()
     assert "tourniquet" not in health_blob
     assert "decompression" not in health_blob
     assert "fish antibiotics" not in health_blob
+    assert "oximeter" not in health_blob
+    assert "goggles" not in health_blob
+    assert "elastomeric" in health_blob
+
+    power_blob = json.dumps(plan["power"]).lower()
+    assert "low-watt hepa" in power_blob
+
+    san_blob = json.dumps(plan["sanitation"]).lower()
+    assert "norovirus" in san_blob and "bleach" in san_blob
 
 
 def test_calm_safety_notes_for_co_and_cold() -> None:

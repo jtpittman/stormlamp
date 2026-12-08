@@ -109,9 +109,12 @@ PREP_BUYING_SPECS: dict[str, PrepBuyingSpec] = {
         ),
     },
     "n95_masks": {
-        "title": "N95 Masks",
+        "title": "N95 & Elastomeric Half-Mask Respirators",
         "risk_class": "life_safety",
-        "summary": "Close-fitting N95 masks for airborne illness. They also filter smoke and dust.",
+        "summary": (
+            "Head-strap N95 respirators for airborne illness, smoke, and dust, plus a wipe-clean "
+            "elastomeric half-mask for long shortages."
+        ),
         "specs": (
             (
                 "NIOSH-approved N95 only (TC-84A-XXXX printed on each respirator; dual head straps, "
@@ -119,14 +122,19 @@ PREP_BUYING_SPECS: dict[str, PrepBuyingSpec] = {
             ),
             "Moldable metal nose clip with interior foam pad for a tight nose-bridge seal.",
             (
+                "Long-shortage backup: NIOSH-approved silicone elastomeric half-mask (e.g. 3M 6500 "
+                "or 7500 series) with enclosed hard-case P100 particulate cartridges (7093) that "
+                "can be wiped clean."
+            ),
+            (
                 "Try one on before an emergency to check seal; store unopened boxes cool, dry, "
                 "and out of UV light."
             ),
         ),
         "safety_note": (
-            "Source NIOSH-approved N95 respirators strictly from authorized industrial or medical "
-            "distributors so every box carries verifiable NIOSH TC-84A approval numbers, manufacturer "
-            "lot codes, and fresh elastic straps."
+            "Source NIOSH-approved N95 and elastomeric P100 respirators strictly from authorized "
+            "industrial or medical distributors so every box carries verifiable NIOSH TC-84A "
+            "approval numbers, manufacturer lot codes, and fresh straps/valves."
         ),
         "components": (
             {
@@ -134,6 +142,19 @@ PREP_BUYING_SPECS: dict[str, PrepBuyingSpec] = {
                 "name": "NIOSH-Approved Particulate N95 Respirators (Box of 20)",
                 "spec": "NIOSH TC-84A certified, dual headband straps, foam nose bridge",
                 "buy_locally_note": "",
+            },
+            {
+                "id": "elastomeric_p100",
+                "name": "NIOSH Silicone Elastomeric Half-Mask + Hard-Case P100 Cartridges",
+                "spec": (
+                    "NIOSH-approved silicone half-mask facepiece + enclosed P100 particulate "
+                    "cartridges (wipe-clean exterior)"
+                ),
+                "buy_locally_note": (
+                    "Buy a NIOSH-approved silicone half-mask facepiece (check adult size fit) and "
+                    "enclosed hard-case P100 particulate cartridges at a local industrial safety "
+                    "or welding supply distributor."
+                ),
             },
         ),
     },
@@ -355,11 +376,11 @@ PREP_BUYING_SPECS: dict[str, PrepBuyingSpec] = {
         ),
     },
     "air_filter": {
-        "title": "Air Purifier (HEPA or box-fan filter)",
+        "title": "Air Purifier (Low-Watt HEPA or Box-Fan MERV-13)",
         "risk_class": "standard",
         "summary": (
-            "Filters the air in one room, including the fine particles that carry viruses. "
-            "It also clears smoke."
+            "Clears smoke and fine airborne particles in one closed room on low battery draw "
+            "(~15 W), with a hardware-store MERV-13 box-fan backup when grid power is on."
         ),
         "specs": (
             (

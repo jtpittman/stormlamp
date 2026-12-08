@@ -16,6 +16,8 @@ Everyday emergencies (CPR, choking, severe bleeding) are a supporting section, n
 
 **Recommend what has proven useful to people in similar real catastrophes, and link the evidence.** It may be more than a household would normally keep (weeks of stored water, a packed go bag); what counts is whether it helped when it mattered. Read a source before citing it; a summary of sources is not evidence.
 
+**Optimize for quality-adjusted life years (QALYs) saved per pixel, and cut performative prep.** Screen and printout space are scarce: every added card, gadget, or form field competes with water, regular medicines, food, warmth, sanitation, and carbon monoxide safety. Check outcome trials and real-catastrophe evaluations before repeating forward guidance, and drop items that failed empirical tests or address narrow edge cases with low expected benefit per pixel.
+
 ## Writing Copy
 
 Write page copy the way FEMA's family plan forms, the Red Cross, New Zealand's Get Ready plan, and fire-service evacuation guides do: short, direct, and concrete. Readers spot machine-written copy quickly and stop trusting it.

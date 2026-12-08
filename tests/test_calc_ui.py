@@ -1163,39 +1163,124 @@ def test_example_loads_add_up_and_leave_inverter_efficiency_alone() -> None:
     power = page.split('<section class="calc-card" id="power">')[1].split("</section>")[0]
 
     chips = re.findall(
-        r'data-pwr-preset="(\w+)"\s+data-name="(\w+)" data-wh-day="(\d+)" aria-pressed="false"',
+        r'data-pwr-preset="(\w+)"\s+data-name="([^"]+)"\s+'
+        r'data-watts="([\d.]+)"\s+data-hours="([\d.]+)"\s+data-port="(dc|ac)"\s+'
+        r'aria-pressed="false"',
         power,
     )
     assert chips == [
-        ("router", "Router", "240"),
-        ("blanket", "Blanket", "400"),
-        ("cpap", "CPAP", "280"),
-        ("fridge", "Fridge", "1200"),
+        ("router", "Router / Fiber", "10", "24", "dc"),
+        ("cpap", "CPAP (DC adapter)", "35", "8", "dc"),
+        ("hepa", "HEPA Purifier", "15", "24", "ac"),
+        ("blanket", "Electric Blanket", "50", "8", "ac"),
+        ("fridge", "Refrigerator (avg)", "50", "24", "ac"),
+        ("ai_burst", "Local AI Server (4x 15m)", "180", "1", "ac"),
+        ("inv_idle", "AC Inverter Idle", "15", "1", "ac"),
+        ("instant_pot", "Instant Pot Meal", "1000", "0.2", "ac"),
+        ("kettle", "Electric Kettle (0.5 L)", "1500", "0.08", "ac"),
     ]
-    assert "tap each device you run; tap again to remove" in power
+    assert 'id="pwr-add-device"' in power
+    assert 'id="pwr-device-list"' in power
+    assert "tap to add row; tap again to remove" in power
     assert 'id="pwr-load-sum"' in power
-    # A preset no longer carries, or sets, an inverter efficiency.
+    # A preset no longer carries, or overwrites, global inverter efficiency.
     assert "data-eff" not in page
-    handler = page.split("function applyLoadPresets()")[1].split("bindUnitConverters();")[0]
+    handler = page.split("function createDeviceRow(")[1].split("bindUnitConverters();")[0]
     assert "pwr-eff" not in handler
-    assert "total += wh;" in handler
-    assert 'addEventListener("input", clearLoadPresets);' in handler
+
+
+def test_js_multi_device_burst_and_dc_vs_ac_vectors() -> None:
+    engine = _extract_engine_js(render_calculators_page())
+    out = _run_node_calc(
+        engine,
+        """({
+          mixedBurst: StormlampCalc.calcBatteryAutonomy({
+            capacityMode: "wh",
+            totalWh: 2048,
+            usableDodPct: 80,
+            startSocPct: 100,
+            inverterEffPct: 85,
+            loadMode: "devices",
+            devices: [
+              { name: "Router", watts: 10, hours: 24, port: "dc" },
+              { name: "Local AI (4x 15m)", watts: 180, hours: 1, port: "ac" },
+              { name: "Inverter idle", watts: 15, hours: 1, port: "ac" },
+              { name: "Instant Pot", watts: 1000, hours: 0.2, port: "ac" }
+            ],
+            solarPanelWatts: 200,
+            peakSunHours: 1.5,
+            solarDeratePct: 65,
+            tempValue: 65,
+            tempUnit: "F"
+          }),
+          dcOnly: StormlampCalc.calcBatteryAutonomy({
+            capacityMode: "wh",
+            totalWh: 1280,
+            usableDodPct: 80,
+            startSocPct: 100,
+            inverterEffPct: 85,
+            loadMode: "devices",
+            devices: [{ name: "Router", watts: 10, hours: 24, port: "dc" }]
+          }),
+          emptyDevices: StormlampCalc.calcBatteryAutonomy({
+            capacityMode: "wh",
+            totalWh: 1280,
+            usableDodPct: 80,
+            startSocPct: 100,
+            inverterEffPct: 85,
+            loadMode: "devices",
+            devices: []
+          }),
+          badDeviceHours: StormlampCalc.calcBatteryAutonomy({
+            capacityMode: "wh",
+            totalWh: 1280,
+            usableDodPct: 80,
+            startSocPct: 100,
+            inverterEffPct: 85,
+            loadMode: "devices",
+            devices: [{ name: "Bad", watts: 50, hours: 30, port: "ac" }]
+          })
+        })""",
+    )
+
+    mixed = out["mixedBurst"]
+    assert isinstance(mixed, dict) and mixed["ok"] is True
+    assert math.isclose(float(mixed["dcLoadWh"]), 240.0, rel_tol=1e-9)
+    assert math.isclose(float(mixed["acLoadWh"]), 395.0, rel_tol=1e-9)
+    assert math.isclose(float(mixed["rawLoadWh"]), 635.0, rel_tol=1e-9)
+    # 240 Wh DC (100%) + 395 / 0.85 AC = 704.70588 Wh/day battery draw
+    assert math.isclose(float(mixed["effectiveDrawWh"]), 240.0 + 395.0 / 0.85, rel_tol=1e-9)
+    # 200 W * 1.5h * 0.65 (coastal fog) = 195 Wh/day solar at 65°F (no freeze lockout)
+    assert mixed["freezeLockout"] is False
+    assert mixed["solarTemperatureUnconfirmed"] is False
+    assert math.isclose(float(mixed["effectiveSolarWh"]), 195.0, rel_tol=1e-9)
+
+    dc_only = out["dcOnly"]
+    assert isinstance(dc_only, dict) and dc_only["ok"] is True
+    assert math.isclose(float(dc_only["effectiveDrawWh"]), 240.0, rel_tol=1e-9)
+    dc_warn = " ".join(str(w) for w in dc_only["warnings"])  # type: ignore[union-attr]
+    assert "idle/tare" not in dc_warn
+
+    assert out["emptyDevices"]["ok"] is False  # type: ignore[index]
+    assert out["badDeviceHours"]["ok"] is False  # type: ignore[index]
 
 
 def test_battery_answer_sits_near_the_inputs_and_solar_tiles_need_solar() -> None:
     page = render_calculators_page()
     power = page.split('<section class="calc-card" id="power">')[1].split("</section>")[0]
 
-    # Capacity, load and the example chips come first; settings with safe defaults fold.
+    # Capacity, multi-device table, and preset chips come first; settings with safe defaults fold.
     order = [
         power.index('id="pwr-total-wh"'),
-        power.index('id="pwr-load-wh"'),
+        power.index('id="pwr-add-device"'),
+        power.index('id="pwr-device-list"'),
         power.index('data-pwr-preset="router"'),
         power.index('<details class="adv-fields" id="pwr-adv-battery">'),
         power.index('id="pwr-dod"'),
         power.index('id="pwr-soc"'),
         power.index('id="pwr-eff"'),
         power.index('<details class="adv-fields" id="pwr-adv-solar">'),
+        power.index('data-solar-preset="fog"'),
         power.index('id="pwr-solar-w"'),
         power.index('id="pwr-temp"'),
         power.index('id="pwr-result"'),
@@ -1203,6 +1288,16 @@ def test_battery_answer_sits_near_the_inputs_and_solar_tiles_need_solar() -> Non
     assert order == sorted(order)
     assert power.count("<details") == power.count("</details>") == 2
     assert " open" not in power.split('id="pwr-adv-battery"')[0].rsplit("<details", 1)[1]
+    assert 'id="pwr-temp" type="number" step="any" value="65"' in power
+    solar_chips = re.findall(
+        r'data-solar-preset="(\w+)"\s+data-sun="([\d.]+)"\s+data-derate="(\d+)"',
+        power,
+    )
+    assert solar_chips == [
+        ("clear", "5", "75"),
+        ("fog", "1.5", "65"),
+        ("balcony", "1.5", "50"),
+    ]
 
     ui_js = page.split("function updatePower()")[1].split("function setUnitMsg(")[0]
     # With no panels entered only Runtime and Usable Reserve are shown.

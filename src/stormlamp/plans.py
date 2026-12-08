@@ -71,13 +71,27 @@ def _asset(name: str) -> str:
     return (_ASSETS / name).read_text(encoding="utf-8")
 
 
+def _split_sit_keys(raw: str | None) -> list[str]:
+    if not raw:
+        return []
+    return [k.strip() for k in raw.split(",") if k.strip()]
+
+
+def _picked_tag(show_if: str | None) -> str:
+    keys = _split_sit_keys(show_if)
+    if not keys:
+        return ""
+    return "You picked " + " or ".join(SITUATION_LABELS[k].lower() for k in keys)
+
+
 def load_plans(path: Path) -> dict[str, Any]:
-    """Load `plans.toml` and check every `show_if` names a known situation answer."""
+    """Load `plans.toml` and check every `show_if` / `hide_if` names a known situation answer."""
     data = tomllib.loads(path.read_text(encoding="utf-8"))
     for item in iter_plan_items(data):
-        show_if = item.get("show_if")
-        if show_if and show_if not in SITUATION_LABELS:
-            raise ValueError(f"plans.toml: unknown show_if {show_if!r} on {item.get('id')!r}")
+        for attr in ("show_if", "hide_if"):
+            for key in _split_sit_keys(item.get(attr)):
+                if key not in SITUATION_LABELS:
+                    raise ValueError(f"plans.toml: unknown {attr} {key!r} on {item.get('id')!r}")
     return data
 
 
@@ -109,6 +123,8 @@ def texts_needing_sources(data: dict[str, Any]) -> list[tuple[str, str, list[dic
             out.append((f"stay.{part['id']}.intro", part["intro"], part["intro_sources"]))
     out.append(("stay.never", stay["never"]["why"], stay["never"].get("sources", [])))
     out.append(("leave.warn", leave["warn"], leave.get("warn_sources", [])))
+    if "stay_put" in leave:
+        out.append(("leave.stay_put", leave["stay_put"]["text"], leave["stay_put"].get("sources", [])))
     if "intro_sources" in leave["when"]:
         out.append(("leave.when.intro", leave["when"]["intro"], leave["when"]["intro_sources"]))
     out.append(
@@ -274,8 +290,12 @@ def _agree_html(agree: dict[str, str]) -> str:
 
 
 def _show_attr(obj: dict[str, Any]) -> str:
-    show_if = obj.get("show_if")
-    return f' data-show="{_e(show_if, quote=True)}"' if show_if else ""
+    out = ""
+    if obj.get("show_if"):
+        out += f' data-show="{_e(obj["show_if"], quote=True)}"'
+    if obj.get("hide_if"):
+        out += f' data-hide="{_e(obj["hide_if"], quote=True)}"'
+    return out
 
 
 def _item_html(site: PlanSite, item: dict[str, Any], *, group_tag: str = "") -> str:
@@ -333,7 +353,12 @@ def situation_questions_html(plans: dict[str, Any], site: PlanSite) -> str:
         )
         hint = ""
         if qid == "weather":
-            hint = f'<p class="hint">{_e(heat["text"])}</p>' + _sources_html(site, heat["sources"])
+            hint = (
+                '<div class="heat-note hidden-by-sit" data-sit-show="hot">'
+                f'<p class="hint">{_e(heat["text"])}</p>'
+                + _sources_html(site, heat["sources"])
+                + "</div>"
+            )
         questions.append(
             f'<div class="q" role="group" aria-label="{_e(label, quote=True)}"><p>{_e(label)}</p>'
             f'<div class="opts">{buttons}</div>{hint}</div>'
@@ -483,7 +508,7 @@ def render_stay_page(plans: dict[str, Any], site: PlanSite) -> str:
                 shown = _show_attr(item) if item.get("show_if") else ""
                 items_html.append(f'<p class="grp"{shown}>{_e(group)}</p>')
                 current_group = group
-            tag = f"You picked {SITUATION_LABELS[item['show_if']].lower()}" if item.get("show_if") else ""
+            tag = _picked_tag(item.get("show_if"))
             items_html.append(_item_html(site, item, group_tag=tag))
         intro_src = _sources_html(site, part.get("intro_sources", []))
         link = ""
@@ -635,8 +660,8 @@ def render_leave_page(plans: dict[str, Any], site: PlanSite) -> str:
         + _field_html(
             {
                 "id": "route_backup",
-                "label": "Backup route (no highway)",
-                "placeholder": "Surface roads if the main highway jams",
+                "label": "Backup route or crossing",
+                "placeholder": "Surface roads, ferry landing, or bike/foot route if bridges jam",
             }
         )
         + "</div>"
@@ -664,6 +689,16 @@ def render_leave_page(plans: dict[str, Any], site: PlanSite) -> str:
         for sec in lv.get("household", [])
     )
 
+    stay_put_html = ""
+    if lv.get("stay_put"):
+        sp = lv["stay_put"]
+        stay_put_html = (
+            f'<div class="note" id="stay-put"><p class="t">{_e(sp["title"])}</p>'
+            f'<p class="w" style="margin:0">{_e(sp["text"])}</p>'
+            + _sources_html(site, sp.get("sources", []))
+            + "</div>"
+        )
+
     body = (
         _print_head(lv["title"])
         + f'<div class="plan-grid">{toc}<div>{jump}{_situation_bar(plans, site)}'
@@ -671,6 +706,7 @@ def render_leave_page(plans: dict[str, Any], site: PlanSite) -> str:
         + f'<p class="w" style="margin:0">{_e(lv["warn"])}</p>'
         + _sources_html(site, lv.get("warn_sources", []))
         + "</div>"
+        + stay_put_html
         + when_html
         + where_html
         + how_html

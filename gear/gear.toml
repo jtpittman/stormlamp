@@ -77,13 +77,14 @@ id = "n95_masks"
 surfaces = ["prep", "gear"]
 prep_item_id = "n95_masks"
 gear_section = "durable_prep"
-title = "N95 Masks"
+title = "N95 & Elastomeric Half-Mask Respirators"
 risk_class = "life_safety"
-summary = "Close-fitting N95 masks for airborne illness. They also filter smoke and dust."
-chain_of_custody_note = "Source NIOSH-approved N95 respirators strictly from authorized industrial or medical distributors so every box carries verifiable NIOSH TC-84A approval numbers, manufacturer lot codes, and fresh elastic straps."
+summary = "Head-strap N95 respirators for airborne illness, smoke, and dust, plus a wipe-clean elastomeric half-mask for long shortages."
+chain_of_custody_note = "Source NIOSH-approved N95 and elastomeric P100 respirators strictly from authorized industrial or medical distributors so every box carries verifiable NIOSH TC-84A approval numbers, manufacturer lot codes, and fresh straps/valves."
 specs = [
   "NIOSH-approved N95 only (TC-84A-XXXX printed on each respirator; dual head straps, never ear loops).",
   "Moldable metal nose clip with interior foam pad for a reliable nose-bridge seal.",
+  "Long-shortage backup: NIOSH-approved silicone elastomeric half-mask (e.g. 3M 6500 or 7500 series) with enclosed hard-case P100 particulate cartridges (7093) that can be wiped clean.",
   "Try one on before an emergency to check seal; store unopened boxes cool, dry, and out of UV light.",
 ]
 
@@ -91,6 +92,12 @@ specs = [
 id = "niosh_n95"
 name = "NIOSH-Approved Particulate N95 Respirators (Box of 20)"
 spec = "NIOSH TC-84A certified, dual headband straps, foam nose bridge"
+
+[[items.components]]
+id = "elastomeric_p100"
+name = "NIOSH Silicone Elastomeric Half-Mask + Hard-Case P100 Cartridges"
+spec = "NIOSH-approved silicone half-mask facepiece + enclosed P100 particulate cartridges (wipe-clean exterior)"
+buy_locally_note = "Buy a NIOSH-approved silicone half-mask facepiece (check adult size fit) and enclosed hard-case P100 particulate cartridges at a local industrial safety or welding supply distributor."
 
 # ------------------------------------------------------------------------------
 
@@ -252,9 +259,9 @@ id = "air_filter"
 surfaces = ["prep", "gear"]
 prep_item_id = "air_filter"
 gear_section = "durable_prep"
-title = "Air Purifier (HEPA or box-fan filter)"
+title = "Air Purifier (Low-Watt HEPA or Box-Fan MERV-13)"
 risk_class = "standard"
-summary = "Filters the air in one room, including the fine particles that carry viruses. It also clears smoke."
+summary = "Clears smoke and fine airborne particles in one closed room on low battery draw (~15 W), with a hardware-store MERV-13 box-fan backup when grid power is on."
 specs = [
   "True HEPA (99.97% at 0.3 micron) with CARB zero-ozone certification — avoid ionizers or disable them.",
   "OR DIY Corsi-Rosenthal box: post-2012 UL-listed 20-inch box fan + four 20x20x2 inch MERV-13 filters + duct tape.",

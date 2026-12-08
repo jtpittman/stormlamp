@@ -501,7 +501,9 @@ def plan_household_supplies(
             "sanitizer_wipes",
             "Alcohol hand sanitizer (60%+) & wet wipes",
             "2-3 large bottles + wipes" if v_days >= 30 else "1-2 bottles + wipes",
-            "Saves handwashing water and helps reduce illness spread.",
+            "Saves handwashing water. Alcohol gel does not kill stomach bugs like norovirus well; "
+            "wash hands with soap when able and wipe toilet/kitchen surfaces with diluted "
+            "unscented household bleach.",
         ),
         _item(
             "tp_bags",
@@ -583,15 +585,26 @@ def plan_household_supplies(
             )
         )
 
+    n95_item = (
+        _item(
+            "n95_masks",
+            "Head-strap N95 masks + 1 reusable elastomeric half-mask per adult",
+            f"{mask_count} N95s + {v_adults} elastomeric",
+            "Head straps seal far better than ear-loop KN95s; one wipe-clean NIOSH P100 "
+            "elastomeric half-mask per adult outlasts months of disposable shortages.",
+        )
+        if "air_bio" in cond_set
+        else _item(
+            "n95_masks",
+            "Well-fitting head-strap N95 masks",
+            f"{mask_count} masks",
+            "Useful for wildfire smoke, dust, or airborne illness. "
+            "Head straps seal better than ear loops; try one on now to check fit.",
+        )
+    )
     health_items.extend(
         [
-            _item(
-                "n95_masks",
-                "Well-fitting N95 / KN95 masks",
-                f"{mask_count} masks",
-                "Useful for wildfire smoke, dust, or airborne illness. "
-                "Try one on now to make sure it seals well.",
-            ),
+            n95_item,
             _item(
                 "otc_meds",
                 "Everyday OTC medicines",
@@ -715,9 +728,10 @@ def plan_household_supplies(
         power_items.append(
             _item(
                 "air_filter",
-                "Spare HEPA or MERV-13 filter (+ box fan / tape)",
-                "1-2 filters",
-                "A box fan taped to MERV-13 filters cleans indoor smoke quickly when power is available.",
+                "Low-watt HEPA room purifier + spare filter (or box-fan MERV-13 backup)",
+                "1 purifier + 1-2 filters",
+                "A quiet ~15 W HEPA purifier cuts indoor smoke on battery power; a box fan taped "
+                "to MERV-13 filters is a louder, higher-watt backup when grid power is on.",
             )
         )
 

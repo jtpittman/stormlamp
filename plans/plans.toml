@@ -84,7 +84,7 @@ kind = "check"
 title = "Charged power banks, a flashlight, and a battery-powered radio"
 target = "Keep headlamps or flashlights, spare batteries, charged power banks, and an AM/FM or weather radio."
 why = "By October 2023, a year after Russia began attacking Ukraine's power grid, 41% of Ukrainians surveyed had bought something to charge their devices, such as power banks or solar panels. In Sendai, during the blackout after the 2011 tsunami, 84% of residents got their news by radio. Almost everyone who owned a flashlight, a radio, or a camping stove said it helped."
-fields = [{ id = "gear_where", label = "Flashlights, shutoffs, and radio", placeholder = "For example: hall drawer; gas wrench by meter; 88.5 FM" }]
+fields = [{ id = "gear_where", label = "Flashlights, breaker panel, and radio", placeholder = "For example: hall drawer; unit breaker box; 88.5 FM" }]
 sources = [
   { label = "Suspilne / Info Sapiens survey on Ukrainian winter prep (2023)", url = "https://suspilne.media/598469-suspilne-doslidilo-ak-ukrainci-gotuutsa-do-zimi-so-vidomo/" },
   { label = "Sendai city post-quake residents survey (2011)", url = "https://www.city.sendai.jp/kekaku/kurashi/anzen/saigaitaisaku/kanren/documents/houkokusyo3.pdf" },
@@ -133,8 +133,8 @@ id = "washing-water"
 group = "Water"
 kind = "check"
 title = "Water for washing and flushing"
-target = "Keep buckets with lids, and fill the bathtub as soon as a major outage or storm starts."
-why = "It takes 10 to 100 times as much as drinking water. After Japan's 2024 Noto earthquake, drinking water was delivered early, but running water took as long as five months to come back. Keep buckets and a way to catch rain, and fill the bathtub when trouble starts."
+target = "Keep lidded buckets, fill the bathtub when trouble starts, and if you live in a house, set up a way to catch rain from a downspout."
+why = "It takes 10 to 100 times as much as drinking water. After Japan's 2024 Noto earthquake, drinking water was delivered early, but running water took as long as five months to come back. Keep lidded buckets, fill the bathtub when trouble starts, and catch roof rain if you live in a house."
 sources = [
   { label = "AJUMP report on the 2024 Noto earthquake", url = "https://contents.wota.co.jp/hubfs/report/ajump-summary-report-en.pdf" },
 ]
@@ -157,9 +157,9 @@ id = "highrise-water"
 group = "Water"
 kind = "check"
 show_if = "highrise"
-title = "Extra stored water, and a plan for the stairs"
-target = "Store extra drinking water inside your unit, and agree on who can carry jugs up stairs."
-why = "When the power was cut in Ukraine, UN monitors found that high-rise residents without their own generator lost water and sewer service. Elevators stop too. In Mariupol in 2022, 40% of the small pumping stations that lift water to upper floors were damaged. Store more water than you would in a house, and decide now who will carry water up and help people down."
+title = "Extra stored water in stair-carryable jugs, bathtub storage, and waste bags"
+target = "Store extra drinking water in 2.5 to 3 gallon jugs you can carry up stairs, fill the bathtub before building booster pumps lose power, and stock heavy trash bags for toilet waste."
+why = "When the power was cut in Ukraine, UN monitors found that high-rise residents without a building generator lost water and sewer service as soon as electric booster pumps stopped. Elevators stop too, and 5-gallon drums are too heavy for many flights of stairs. In Mariupol in 2022, 40% of the small pumping stations that lift water to upper floors were damaged. Store more water inside your unit than you would in a house, stock heavy trash bags for a bucket toilet, and agree now on who can carry jugs up stairs."
 sources = [
   { label = "UN Human Rights Monitoring Mission in Ukraine: attacks on energy (2024)", url = "https://ukraine.ohchr.org/sites/default/files/2024-09/ENG%20Attacks%20on%20Ukraine%E2%80%99s%20Energy%20Infrastructure-%20%20Harm%20to%20the%20Civilian%20Population.pdf" },
   { label = "Human Rights Watch: Mariupol report", url = "https://www.hrw.org/feature/russia-ukraine-war-mariupol/report" },
@@ -183,6 +183,7 @@ sources = [
 id = "cooking"
 group = "Cooking"
 kind = "check"
+hide_if = "apartment,highrise"
 title = "A second way to cook, and fuel for it"
 target = "Keep a camp stove and spare fuel canisters, and use fuel stoves outdoors only."
 why = "In Sri Lanka's 2022 crisis, gas, kerosene, and electric cooking all failed at once, and 78% of households had a harder time getting cooking fuel. In Gaza in 2024, 69% of people surveyed were cooking on wood or waste. An electric cooker on a battery works only while the battery stays charged. Keep another way to cook that doesn't need electricity."
@@ -190,6 +191,19 @@ sources = [
   { label = "Red Cross household survey, Sri Lanka 2022 (n=2,871)", url = "https://www.rwhite.no/articles/2022-wickremesekera-annex.pdf" },
   { label = "France 24: Sri Lankans return to firewood (2022)", url = "https://www.france24.com/en/live-news/20220706-sri-lankans-return-to-cooking-with-firewood-as-economy-burns" },
   { label = "UN Women: Gaza women survey (2024)", url = "https://www.unwomen.org/en/news-stories/news/2024/06/at-least-557000-women-in-gaza-are-facing-severe-food-insecurity" },
+]
+
+[[stay.parts.items]]
+id = "apartment-cooking"
+group = "Cooking"
+kind = "check"
+show_if = "apartment,highrise"
+title = "No-cook food, plus an electric kettle or electric pressure cooker on a battery"
+target = "Base your pantry on food that needs no stove. If you have a battery station, check that its continuous AC watt rating clears your electric kettle or Instant Pot."
+why = "Most apartment leases and fire codes ban fuel stoves on balconies, and burning fuel indoors causes carbon monoxide poisoning. Open-pot cooking on a hotplate drains a battery fast, whereas sealed or brief heating uses far less: across 220 metered cooking tests, an electric pressure cooker used 56% of a hotplate's electricity (50 to 73 watt-hours per person for rice or beans, pulling 700 to 1,000 W), and boiling two cups (0.5 liter) of water in a 1,500-W kettle takes about 55 watt-hours."
+sources = [
+  { label = "Energies 2024: electric pressure cooker efficiency across 220 cooking tests", url = "https://www.mdpi.com/1996-1073/17/13/3318" },
+  { label = "Shouldit: 120 V electric kettle power-meter tests", url = "https://shouldit.com/kettles/tests/electric/energy-consumption/" },
 ]
 
 [[stay.parts.items]]
@@ -216,6 +230,31 @@ why = "Plan for this to last months. After the February 2011 earthquake in Chris
 sources = [
   { label = "RNZ: Christchurch chemical toilets (2011)", url = "https://www.rnz.co.nz/news/emergencies_national/83524/relief-in-sight-for-eastern-suburbs-residents" },
   { label = "Sendai city post-quake residents survey (2011)", url = "https://www.city.sendai.jp/kekaku/kurashi/anzen/saigaitaisaku/kanren/documents/houkokusyo3.pdf" },
+]
+
+[[stay.parts.items]]
+id = "clean-air"
+group = "Clean air and fallout"
+kind = "check"
+title = "Tight-fitting respirators, and a low-watt HEPA purifier for smoke"
+target = "Keep head-strap N95s (plus one reusable elastomeric half-mask per adult for a long shortage) and a quiet, low-watt HEPA purifier for one room."
+why = "Disposable N95s sold out for months in 2020, while one reusable elastomeric half-mask can be wiped clean for a year and sealed with zero leaks in a hospital chest-compression trial where 28% of fit-tested disposable N95s leaked. For wildfire or urban fire smoke, portable HEPA filters cut indoor fine particles by 60% in a blinded home trial when windows stayed shut; a box fan taped to a MERV-13 furnace filter works as a loud, higher-watt backup if grid power is still on."
+sources = [
+  { label = "JAMA Network Open 2021: elastomeric vs. N95 leaks during chest compressions (n=100)", url = "https://jamanetwork.com/journals/jamanetworkopen/fullarticle/2777504" },
+  { label = "ER elastomeric half-mask fit study (PMC 2021)", url = "https://pmc.ncbi.nlm.nih.gov/articles/PMC8116120/" },
+  { label = "Am J Respir Crit Care Med 2011: portable HEPA woodsmoke crossover trial", url = "https://pubmed.ncbi.nlm.nih.gov/21257787/" },
+]
+
+[[stay.parts.items]]
+id = "fallout-shelter"
+group = "Clean air and fallout"
+kind = "info"
+title = "Where to shelter for the first 24 hours of nuclear fallout"
+target = "Move to a basement or an inner windowless middle-floor room of a concrete or brick building, close windows and doors, and stay inside 12 to 24 hours with an AM/FM radio."
+why = "Fallout takes 10 minutes or more to arrive after a detonation and gives off more than 80% of its radiation energy in the first day. Move to a basement, an underground garage, or an inner windowless room on a middle floor of a concrete or brick multi-story building, away from fallout on the roof and street. Close windows and doors (no plastic or tape needed), stay inside for at least 12 to 24 hours with an AM/FM radio, and brush off or bag outer clothes if you came in from outside."
+sources = [
+  { label = "FEMA: Planning Guidance for Response to a Nuclear Detonation, 3rd Ed. (2023)", url = "https://remm.hhs.gov/PlanningGuidanceNuclearDetonation_2023.pdf" },
+  { label = "HHS REMM: Nuclear Detonation and Fallout Shelter Guidance", url = "https://remm.hhs.gov/nuclearfallout.htm" },
 ]
 
 [[stay.parts.items]]
@@ -250,17 +289,30 @@ sources = [
 id = "pantry"
 group = "Food"
 kind = "habit"
+hide_if = "highrise"
 title = "Eat and replace stored food, and build up your supply over time"
 why = "In wartime Sarajevo, the refugees who depended most on food aid were also the least likely to have a garden, and had less to sell and less help from relatives outside the city."
 sources = [
   { label = "Sarajevo nutrition study (PubMed 8846761)", url = "https://pubmed.ncbi.nlm.nih.gov/8846761" },
 ]
 
+[[stay.parts.items]]
+id = "pantry-highrise"
+group = "Food"
+kind = "habit"
+show_if = "highrise"
+title = "Eat and replace stored food, and build up your supply over time"
+why = "During Shanghai's two-month citywide lockdown in 2022, nearly 70% of surveyed residents (n=3,230) ran short of food when grocery deliveries jammed, leaving apartment households dependent on what they already had stored at home and swaps with neighbors in the building."
+sources = [
+  { label = "Global Public Health 2023: Shanghai 2022 lockdown food insecurity (n=3,230)", url = "https://www.tandfonline.com/doi/full/10.1080/17441692.2023.2246066" },
+  { label = "Urban Studies 2023: Shanghai lockdown food sharing (PMC10225810)", url = "https://pmc.ncbi.nlm.nih.gov/articles/PMC10225810/" },
+]
+
 [[stay.parts]]
 id = "people"
 nav = "3. People"
 heading = "How we'll look out for each other"
-intro = "In Chicago's 1995 heat wave, people who didn't leave home each day were almost 7 times as likely to die. Group activities and friends nearby protected people."
+intro = "In Chicago's 1995 heat wave, people who didn't leave home each day were almost 7 times as likely to die. Group activities and friends nearby protected people. During a severe respiratory outbreak, keep daily check-ins going by phone, radio, window, or from the doorway in an N95 rather than gathering indoors."
 intro_sources = [
   { label = "NEJM 1996, Chicago heat wave", url = "https://www.nejm.org/doi/full/10.1056/NEJM199607113350203" },
 ]
@@ -559,6 +611,14 @@ warn_sources = [
   { label = "Human Rights Watch: Mariupol report", url = "https://www.hrw.org/feature/russia-ukraine-war-mariupol/report" },
 ]
 
+[leave.stay_put]
+title = "When staying put beats leaving"
+text = "Do not get in a car during the first 12 to 24 hours after a nuclear detonation: sheet metal offers almost no fallout shielding, while a basement or concrete building core cuts radiation dose 10- to 200-fold while fallout loses over 80% of its energy in the first day. During a severe respiratory pandemic, leaving on crowded trains, buses, or into public shelters raises your infection risk compared with isolating at home with stored food. If you missed the window to leave early and bridges or highways are already gridlocked in dangerous heat or cold, shelter in a solid building until roads clear."
+sources = [
+  { label = "FEMA: Planning Guidance for Response to a Nuclear Detonation, 3rd Ed. (2023)", url = "https://remm.hhs.gov/PlanningGuidanceNuclearDetonation_2023.pdf" },
+  { label = "HHS REMM: Nuclear Detonation and Fallout Shelter Guidance", url = "https://remm.hhs.gov/nuclearfallout.htm" },
+]
+
 [leave.when]
 heading = "When we'll leave"
 intro = "Decide now what will make you leave, and agree on these triggers as a household. After Hurricane Katrina in 2005, 28% of the shelter evacuees who hadn't left ahead of the storm said the main reason was that they didn't think it would be that bad."
@@ -662,12 +722,12 @@ sources = [
 [[leave.how.items]]
 id = "routes"
 kind = "check"
-title = "A paper map with your routes out marked"
-why = "During Cyclone Gabrielle in 2023, about 90% of cell towers in Gisborne, New Zealand, were down for two days. In the 2023 wildfire in Lahaina, Hawaii, debris blocked many roads, and people got out on old sugar cane roads. One mother with no cell reception drove toward the fire hoping her phone would get a signal."
+title = "A paper map with backup roads, ferry landings, and bike or foot routes marked"
+why = "During Cyclone Gabrielle in 2023, about 90% of cell towers in Gisborne, New Zealand, were down for two days. In the 2023 wildfire in Lahaina, Hawaii, debris blocked main roads and drivers escaped on old sugar cane tracks, while one mother with no cell signal drove toward the fire hunting for reception. On a peninsula or island, bridges and tunnels jam fast: on September 11, 2001, with Lower Manhattan's bridges and tunnels closed, ferries and boats moved nearly 500,000 people across the water in under nine hours. Mark water landings and a route you can cover by bike, e-bike, or on foot."
 sources = [
   { label = "NZ Telecommunications Forum: Cyclone Gabrielle report", url = "https://www.tcf.org.nz/wp-content/uploads/TEF-Incident-Report-Cyclone-Gabrielle-11-May-2023.pdf" },
   { label = "Hawaii Public Radio: AG report on Lahaina (2024)", url = "https://www.hawaiipublicradio.org/local-news/2024-09-13/attorney-general-report-lahaina-wildfire-investigation" },
-  { label = "CBS News: Lahaina survivor account", url = "https://www.cbsnews.com/news/maui-fire-hawaii-wildfires-survivor-evacuation-attempt/" },
+  { label = "US Coast Guard: 9/11 Lower Manhattan waterborne evacuation", url = "https://www.dco.uscg.mil/Bennis/" },
 ]
 
 [[leave.how.items]]
@@ -793,7 +853,7 @@ why = "Among Katrina evacuees in Houston's shelters who hadn't left before the s
 fields = [
   { id = "driver_who", label = "Who'll drive us", placeholder = "Name and phone" },
   { id = "driver_pickup", label = "Where they'll pick us up", placeholder = "Address or corner" },
-  { id = "driver_backup", label = "Backup if they can't", placeholder = "Name, or a bus or train route" },
+  { id = "driver_backup", label = "Backup if they can't", placeholder = "Name, ferry, train, or bike/e-bike route" },
 ]
 agree = { id = "driver_agreed", text = "Our driver has said yes" }
 sources = [

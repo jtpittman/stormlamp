@@ -142,3 +142,31 @@ def test_plan_site_refuses_a_link_it_has_no_page_for() -> None:
     # A copy that leaves out a page the plans link to fails loudly instead of printing a dead link.
     with pytest.raises(ValueError, match="No page for link"):
         render_stay_page(plans, PlanSite(header=header, pages={"stay/": "stay.html"}))
+
+
+def test_plan_pages_include_clean_air_fallout_apartment_and_peninsula_updates(tmp_path: Path) -> None:
+    client = _client(tmp_path)
+    plan_html = client.get("/emergency/plan").text
+    stay_html = client.get("/emergency/stay").text
+    leave_html = client.get("/emergency/leave").text
+
+    # 1. Home #situation hides the hot-weather callout until "hot" is chosen
+    assert 'class="heat-note hidden-by-sit" data-sit-show="hot"' in plan_html
+
+    # 2. Stay Plan: clean air + fallout + apartment cooking/water + highrise pantry swap
+    assert 'data-item="clean-air"' in stay_html
+    assert 'data-item="fallout-shelter"' in stay_html
+    assert 'data-item="cooking" data-hide="apartment,highrise"' in stay_html
+    assert 'data-item="apartment-cooking" data-show="apartment,highrise"' in stay_html
+    assert "Instant Pot" in stay_html
+    assert 'data-item="pantry" data-hide="highrise"' in stay_html
+    assert 'data-item="pantry-highrise" data-show="highrise"' in stay_html
+    assert "unit breaker box" in stay_html
+    # Performative/failed-RCT items omitted per QALYs-per-pixel bar
+    assert "oximeter" not in stay_html.lower()
+    assert "manual release cord" not in stay_html.lower()
+
+    # 3. Leave Plan: stay-put box + waterborne ferry & bike/foot backup route guidance
+    assert 'id="stay-put"' in leave_html
+    assert "When staying put beats leaving" in leave_html
+    assert "ferry landings, and bike or foot routes" in leave_html

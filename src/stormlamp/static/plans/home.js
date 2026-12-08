@@ -45,6 +45,10 @@
       var k = inp.getAttribute('data-cnt');
       if (document.activeElement !== inp) inp.value = String(c[k]);
     });
+    var hotOn = Array.isArray(sit.weather) && sit.weather.indexOf('hot') !== -1;
+    document.querySelectorAll('[data-sit-show="hot"]').forEach(function (el) {
+      el.classList.toggle('hidden-by-sit', !hotOn);
+    });
   }
   document.querySelectorAll('.opt').forEach(function (b) {
     b.addEventListener('click', function () {
