@@ -253,6 +253,34 @@ def extract_model_aliases(item: dict[str, Any]) -> list[str]:
     return aliases
 
 
+def extract_model_load_state(item: dict[str, Any]) -> str:
+    """Extract optional load state ('loaded', 'loading', 'unloaded', or '') from `/v1/models`.
+
+    OpenAI's base `/v1/models` schema omits runtime memory state, whereas local `/v1` routers
+    such as `llama.cpp` (`status.value`) or LM Studio (`state`) attach load state per entry.
+    """
+    raw_status = item.get("status")
+    val = ""
+    if isinstance(raw_status, dict):
+        val = str(raw_status.get("value") or "").strip().lower()
+    elif isinstance(raw_status, str):
+        val = raw_status.strip().lower()
+    if not val and isinstance(item.get("state"), str):
+        val = str(item["state"]).strip().lower()
+
+    if val in {"loaded", "running", "ready", "active"}:
+        return "loaded"
+    if val in {"loading", "starting"}:
+        return "loading"
+    if val in {"unloaded", "not-loaded", "not_loaded", "stopped", "idle"}:
+        return "unloaded"
+
+    raw_loaded = item.get("loaded")
+    if isinstance(raw_loaded, bool):
+        return "loaded" if raw_loaded else "unloaded"
+    return ""
+
+
 def check_model_entry_safety(item: dict[str, Any]) -> list[str]:
     """Audit full `/v1/models` descriptor (`id`, `name`, `description`, aliases, GGUF metadata)."""
     mid = str(item.get("id", ""))
@@ -845,6 +873,7 @@ class ClinicalLLMClient:
 
         model_ids: list[str] = []
         issues_by_id: dict[str, list[str]] = {}
+        load_state_by_id: dict[str, str] = {}
         alias_to_id: dict[str, str] = {}
         safe_ids: list[str] = []
 
@@ -853,19 +882,26 @@ class ClinicalLLMClient:
             model_ids.append(mid)
             item_issues = check_model_entry_safety(item)
             issues_by_id[mid] = item_issues
+            load_state_by_id[mid] = extract_model_load_state(item)
             alias_to_id[mid.lower()] = mid
             for alias in extract_model_aliases(item):
                 alias_to_id.setdefault(alias.lower(), mid)
             if not item_issues:
                 safe_ids.append(mid)
 
-        # Prefer validated `ablit-a05-bf16` or stock `nvfp4-bf16` when auto-selecting among safe models
+        # Prefer an already-loaded model first when `/v1/models` reports load state, then
+        # validated `ablit-a05-bf16` or stock `nvfp4-bf16` ahead of remaining safe models.
         safe_ids.sort(
             key=lambda m: (
+                0 if load_state_by_id.get(m) == "loaded" else 1,
                 0
                 if "ablit-a05" in m.lower()
-                else (1 if "nvfp4" in m.lower() else 2)
+                else (1 if "nvfp4" in m.lower() else 2),
             )
+        )
+        unpinned_all = sorted(
+            model_ids,
+            key=lambda m: 0 if load_state_by_id.get(m) == "loaded" else 1,
         )
 
         configured = self._default_model
@@ -883,8 +919,8 @@ class ClinicalLLMClient:
         elif safe_ids:
             selected = safe_ids[0]
             warnings = []
-        elif model_ids:
-            selected = model_ids[0]
+        elif unpinned_all:
+            selected = unpinned_all[0]
             warnings = list(issues_by_id[selected])
         else:
             selected = ""

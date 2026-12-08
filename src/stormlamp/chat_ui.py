@@ -224,7 +224,7 @@ _CHAT_CSS = """
     flex: 1 1 140px;
     min-width: 0;
     min-height: 36px;
-    max-width: min(340px, 100%);
+    max-width: min(440px, 100%);
     padding: 0.3rem 0.55rem;
     border: 1px solid var(--line-strong);
     border-radius: 7px;
@@ -632,6 +632,8 @@ _CHAT_JS = r"""
     models: [],
     selectedModel: "",
     defaultModel: "",
+    resolvedDefaultModel: "",
+    defaultModelSource: "",
     llmMode: "local",
     writable: true,
     streaming: false,
@@ -1098,25 +1100,59 @@ _CHAT_JS = r"""
     updateSideToggleLabel();
   }
 
+  function formatModelOptionLabel(m) {
+    let label = m.name ? (m.name + " [" + m.id + "]") : m.id;
+    if (m.load_state === "loaded") label += " \u00b7 Loaded";
+    else if (m.load_state === "loading") label += " \u00b7 Loading";
+    return label;
+  }
+
+  function formatDefaultOptionLabel(degraded) {
+    const mode = state.llmMode || "local";
+    if (degraded || mode === "none") {
+      return "Offline manual search (no LLM reachable)";
+    }
+    const resolvedId =
+      state.resolvedDefaultModel ||
+      state.defaultModel ||
+      (state.models[0] && state.models[0].id) ||
+      "";
+    if (!resolvedId) {
+      return "Offline manual search (no models listed at /v1/models)";
+    }
+    const matched = state.models.find(function (m) { return m.id === resolvedId; });
+    const loadedTag = matched && matched.load_state === "loaded" ? " \u00b7 Loaded" : "";
+    const src = state.defaultModelSource || (state.defaultModel ? "admin" : "first");
+    if (src === "admin") {
+      return "Default: " + resolvedId + loadedTag + " (set in Admin)";
+    }
+    if (src === "env") {
+      return "Default: " + resolvedId + loadedTag + " (set in .env)";
+    }
+    if (src === "loaded") {
+      return "Default: " + resolvedId + " (currently loaded)";
+    }
+    return "Default: " + resolvedId + loadedTag + " (from /v1/models)";
+  }
+
   function renderModels(modeInfo) {
+    const mode = (modeInfo && modeInfo.mode) || state.llmMode || "local";
+    const degraded = !!(modeInfo && modeInfo.offline_degraded);
+
     els.modelSelect.textContent = "";
     const autoOpt = document.createElement("option");
     autoOpt.value = "";
-    autoOpt.textContent = state.defaultModel
-      ? "Default (" + state.defaultModel + ")"
-      : "Auto (top available model)";
+    autoOpt.textContent = formatDefaultOptionLabel(degraded);
     els.modelSelect.appendChild(autoOpt);
 
     state.models.forEach(function (m) {
       const opt = document.createElement("option");
       opt.value = m.id;
-      opt.textContent = m.name ? m.name + " [" + m.id + "]" : m.id;
+      opt.textContent = formatModelOptionLabel(m);
       els.modelSelect.appendChild(opt);
     });
     els.modelSelect.value = state.selectedModel || "";
 
-    const mode = (modeInfo && modeInfo.mode) || state.llmMode || "local";
-    const degraded = !!(modeInfo && modeInfo.offline_degraded);
     if (degraded || mode === "none") {
       els.modeBadge.textContent = "Offline Search Fallback";
       els.modeBadge.className = "mode-badge warn";
@@ -1134,7 +1170,7 @@ _CHAT_JS = r"""
   }
 
   function updateModelSafetyNote() {
-    const chosenId = els.modelSelect.value || state.defaultModel;
+    const chosenId = els.modelSelect.value || state.resolvedDefaultModel || state.defaultModel;
     const found = state.models.find(function (m) { return m.id === chosenId; }) || state.models[0];
     const warnings = (found && found.stormlamp_safety && found.stormlamp_safety.warnings) || [];
     if (warnings.length) {
@@ -1241,6 +1277,8 @@ _CHAT_JS = r"""
       state.threads = Array.isArray(data.threads) ? data.threads : [];
       state.models = Array.isArray(data.models) ? data.models : [];
       state.defaultModel = data.default_model || "";
+      state.resolvedDefaultModel = data.resolved_default_model || "";
+      state.defaultModelSource = data.default_model_source || "";
       state.llmMode = data.llm_mode || "local";
       state.writable = data.writable !== false;
       els.roNote.hidden = state.writable;
@@ -2017,12 +2055,17 @@ _ADMIN_JS = r"""
     els.defaultModelSel.textContent = "";
     const autoOpt = document.createElement("option");
     autoOpt.value = "";
-    autoOpt.textContent = "Auto (top available model)";
+    autoOpt.textContent = data.env_default_model
+      ? "Use .env OPENAI_MODEL (" + data.env_default_model + ")"
+      : "No override (use loaded model, or first from /v1/models)";
     els.defaultModelSel.appendChild(autoOpt);
     (data.models || []).forEach(function (m) {
       const opt = document.createElement("option");
       opt.value = m.id;
-      opt.textContent = m.name ? m.name + " [" + m.id + "]" : m.id;
+      let lbl = m.name ? m.name + " [" + m.id + "]" : m.id;
+      if (m.load_state === "loaded") lbl += " \u00b7 Loaded";
+      else if (m.load_state === "loading") lbl += " \u00b7 Loading";
+      opt.textContent = lbl;
       els.defaultModelSel.appendChild(opt);
     });
     els.defaultModelSel.value = data.default_model || "";
@@ -2338,7 +2381,9 @@ def render_admin_page(*, show_ai_chat: bool = True, requires_passcode: bool = Fa
     <section class="admin-card">
       <h2>Default AI Model</h2>
       <p class="admin-sub">
-        Used when a household member leaves the chat model picker on Default / Auto.
+        Used when a household member leaves the chat model picker on Default. If unset here,
+        Stormlamp uses <code>OPENAI_MODEL</code> from <code>.env</code> (or an already-loaded /
+        first model from <code>/v1/models</code>).
       </p>
       <div class="inline-form">
         <select id="admin-default-model" aria-label="Default AI model"></select>

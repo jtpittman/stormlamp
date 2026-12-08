@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 from stormlamp.chat_store import ChatStoreReadOnlyError, HouseholdChatStore
 from stormlamp.config import load_settings, repo_root
 from stormlamp.ingest import ingest_corpus
-from stormlamp.llm_client import ClinicalLLMClient
+from stormlamp.llm_client import ClinicalLLMClient, extract_model_load_state
 from stormlamp.manifest import load_manifest
 from stormlamp.search import HashedClinicalEmbedder
 from stormlamp.server import create_app
@@ -33,10 +33,12 @@ def _make_mock_llm_transport(
                         {
                             "id": "qwen3-local-8b",
                             "name": "Qwen3 Local 8B",
+                            "status": {"value": "unloaded"},
                         },
                         {
                             "id": "gemma-vision-12b",
                             "name": "Gemma Vision 12B (Multimodal)",
+                            "status": {"value": "loaded"},
                         },
                     ],
                 },
@@ -389,3 +391,24 @@ def test_native_chat_sse_persistence_profiles_and_passcode_gated_admin(
         assert clr_r.status_code == 200 and clr_r.json()["deleted"] == 1
         del_prof_r = tc.delete(f"/emergency/admin/api/profiles/{mom_id}", headers=admin_hdrs)
         assert del_prof_r.status_code == 200
+
+        # UI copy never uses the ambiguous "Auto (top available model)" label
+        assert "Auto (top available model)" not in tc.get("/emergency/chat").text
+        assert "Auto (top available model)" not in tc.get("/emergency/admin").text
+        assert boot["resolved_default_model"] == "gemma-vision-12b"
+        assert boot["default_model_source"] == "loaded"
+        by_id = {m["id"]: m for m in boot["models"]}
+        assert by_id["gemma-vision-12b"]["load_state"] == "loaded"
+        assert by_id["qwen3-local-8b"]["load_state"] == "unloaded"
+
+
+def test_extract_model_load_state_handles_standard_and_router_fields() -> None:
+    assert extract_model_load_state({"id": "gpt-4.1"}) == ""
+    assert extract_model_load_state({"id": "qwen2.5:14b", "object": "model"}) == ""
+    assert extract_model_load_state({"id": "m1", "status": {"value": "loaded"}}) == "loaded"
+    assert extract_model_load_state({"id": "m2", "status": {"value": "loading"}}) == "loading"
+    assert extract_model_load_state({"id": "m3", "status": {"value": "unloaded"}}) == "unloaded"
+    assert extract_model_load_state({"id": "m4", "state": "loaded"}) == "loaded"
+    assert extract_model_load_state({"id": "m5", "state": "not-loaded"}) == "unloaded"
+    assert extract_model_load_state({"id": "m6", "loaded": True}) == "loaded"
+    assert extract_model_load_state({"id": "m7", "loaded": False}) == "unloaded"

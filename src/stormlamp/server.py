@@ -66,6 +66,7 @@ from stormlamp.llm_client import (
     StreamThoughtRouter,
     check_model_entry_safety,
     extract_model_aliases,
+    extract_model_load_state,
     finalize_streamed_tool_calls,
     format_length_cutoff_suffix,
     format_sources_drawer_markdown,
@@ -2938,12 +2939,14 @@ def create_app(
             )
 
         alias_to_id: dict[str, str] = {}
+        load_state_by_id: dict[str, str] = {}
         preferred_ids: list[str] = []
         for item in raw_models:
             mid = str(item.get("id", ""))
             if not mid:
                 continue
             item_issues = check_model_entry_safety(item)
+            load_state_by_id[mid] = extract_model_load_state(item)
             alias_to_id[mid.lower()] = mid
             for alias in extract_model_aliases(item):
                 alias_to_id.setdefault(alias.lower(), mid)
@@ -2952,7 +2955,8 @@ def create_app(
 
         preferred_ids.sort(
             key=lambda m: (
-                0 if "ablit-a05" in m.lower() else (1 if "nvfp4" in m.lower() else 2)
+                0 if load_state_by_id.get(m) == "loaded" else 1,
+                0 if "ablit-a05" in m.lower() else (1 if "nvfp4" in m.lower() else 2),
             )
         )
 
@@ -2986,7 +2990,8 @@ def create_app(
         elif preferred_ids:
             target = preferred_ids[0]
         elif upstream_ids:
-            target = upstream_ids[0]
+            loaded_fallback = [m for m in upstream_ids if load_state_by_id.get(m) == "loaded"]
+            target = loaded_fallback[0] if loaded_fallback else upstream_ids[0]
         else:
             target = req_clean if req_clean not in virtual_ids else ""
 
@@ -3718,6 +3723,7 @@ def create_app(
             for alias in extract_model_aliases(item):
                 alias_to_id.setdefault(alias.lower(), mid)
             issues = check_model_entry_safety(item)
+            load_state = extract_model_load_state(item)
             entry: dict[str, Any] = {
                 "id": mid,
                 "object": "model",
@@ -3728,6 +3734,8 @@ def create_app(
                     "warnings": issues,
                 },
             }
+            if load_state:
+                entry["load_state"] = load_state
             if isinstance(item.get("name"), str) and item["name"]:
                 entry["name"] = item["name"]
             if isinstance(item.get("description"), str) and item["description"]:
@@ -3742,7 +3750,15 @@ def create_app(
                 key=lambda e: (
                     0
                     if str(e.get("id")) == preferred_id
-                    else (1 if e["stormlamp_safety"]["passed"] else 2)
+                    else (
+                        1
+                        if e["stormlamp_safety"]["passed"] and e.get("load_state") == "loaded"
+                        else (
+                            2
+                            if e["stormlamp_safety"]["passed"]
+                            else (3 if e.get("load_state") == "loaded" else 4)
+                        )
+                    )
                 ),
             )
         else:
@@ -3750,6 +3766,7 @@ def create_app(
                 annotated,
                 key=lambda e: (
                     (0 if e["stormlamp_safety"]["passed"] else 1),
+                    (0 if e.get("load_state") == "loaded" else 1),
                     0
                     if "ablit-a05" in str(e.get("id", "")).lower()
                     else (1 if "nvfp4" in str(e.get("id", "")).lower() else 2),
@@ -4711,6 +4728,51 @@ def create_app(
             allow_same_origin_connect=True,
         )
 
+    def _describe_default_model(models_body: dict[str, Any], admin_default: str) -> dict[str, str]:
+        upstream_ok = bool(models_body.get("stormlamp_upstream_available"))
+        failover_active = bool(models_body.get("stormlamp_failover_active"))
+        active_client = fallback_llm if (failover_active and fallback_llm is not None) else upstream_llm
+        env_default = active_client.default_model.strip()
+        admin_clean = admin_default.strip()
+        raw_list = [
+            m
+            for m in (models_body.get("data") or [])
+            if isinstance(m, dict)
+            and m.get("id")
+            and str(m["id"]) not in {NAVIGATOR_MODEL_ID, OFFLINE_SEARCH_MODEL_ID}
+        ]
+        id_map = {str(m["id"]).lower(): str(m["id"]) for m in raw_list}
+        if not upstream_ok or cfg.llm_mode == "none":
+            return {
+                "env_default_model": env_default,
+                "resolved_default_model": "",
+                "default_model_source": "offline",
+            }
+        if admin_clean:
+            return {
+                "env_default_model": env_default,
+                "resolved_default_model": id_map.get(admin_clean.lower(), admin_clean),
+                "default_model_source": "admin",
+            }
+        if env_default:
+            return {
+                "env_default_model": env_default,
+                "resolved_default_model": id_map.get(env_default.lower(), env_default),
+                "default_model_source": "env",
+            }
+        if raw_list:
+            top = raw_list[0]
+            return {
+                "env_default_model": "",
+                "resolved_default_model": str(top["id"]),
+                "default_model_source": "loaded" if top.get("load_state") == "loaded" else "first",
+            }
+        return {
+            "env_default_model": env_default,
+            "resolved_default_model": "",
+            "default_model_source": "offline",
+        }
+
     @app.get("/emergency/chat/api/bootstrap", include_in_schema=False)
     def emergency_chat_bootstrap(
         request: Request,
@@ -4727,6 +4789,8 @@ def create_app(
         threads = chat_store.list_threads(active_prof)
         models_body = _collect_models_payload()
         upstream_ok = bool(models_body.get("stormlamp_upstream_available"))
+        admin_default = chat_store.get_setting("default_model", "")
+        default_meta = _describe_default_model(models_body, admin_default)
         return JSONResponse(
             status_code=200,
             content={
@@ -4734,7 +4798,8 @@ def create_app(
                 "active_profile_id": active_prof,
                 "threads": threads,
                 "models": models_body.get("data", []),
-                "default_model": chat_store.get_setting("default_model", ""),
+                "default_model": admin_default,
+                **default_meta,
                 "llm_mode": cfg.llm_mode,
                 "mode_info": {
                     "mode": cfg.llm_mode,
@@ -5038,6 +5103,8 @@ def create_app(
 
         stats = searcher.stats()
         models_body = _collect_models_payload()
+        admin_default = chat_store.get_setting("default_model", "")
+        default_meta = _describe_default_model(models_body, admin_default)
         return JSONResponse(
             status_code=200,
             content={
@@ -5050,7 +5117,8 @@ def create_app(
                 "passcode_configured": bool(cfg.admin_passcode),
                 "chat_store": chat_store.status(),
                 "models": models_body.get("data", []),
-                "default_model": chat_store.get_setting("default_model", ""),
+                "default_model": admin_default,
+                **default_meta,
                 "profiles": chat_store.list_profiles(),
                 "documents": stats.get("documents", 0),
                 "pages": stats.get("pages", 0),
