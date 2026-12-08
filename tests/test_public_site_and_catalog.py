@@ -171,7 +171,10 @@ def test_self_hosted_rendered_pages_contain_zero_merchant_or_affiliate_urls(
         resp = client.get(route)
         assert resp.status_code == 200
         low = resp.text.lower()
-        assert "https://" not in low, f"Self-hosted {route} leaked https URL"
+        # The plan pages link each claim to its source; tests/test_plans_app.py checks those
+        # are the only outside addresses there.
+        if route not in ("/emergency/plan", "/emergency/stay", "/emergency/leave"):
+            assert "https://" not in low, f"Self-hosted {route} leaked https URL"
         for tok in forbidden_tokens:
             assert tok not in low, f"Self-hosted {route} leaked {tok!r}"
 

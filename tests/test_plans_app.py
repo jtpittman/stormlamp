@@ -29,6 +29,8 @@ def _client(tmp_path: Path, **overrides: str) -> TestClient:
 def test_app_serves_plan_stay_and_leave_pages_with_app_links(tmp_path: Path) -> None:
     client = _client(tmp_path)
     plans = load_plans(repo_root() / "plans" / "plans.toml")
+    plans_text = (repo_root() / "plans" / "plans.toml").read_text("utf-8")
+    source_urls = set(re.findall(r"""https?://[^\s"']+""", plans_text))
 
     pages = {}
     for route in ("/emergency/plan", "/emergency/stay", "/emergency/leave"):
@@ -38,10 +40,17 @@ def test_app_serves_plan_stay_and_leave_pages_with_app_links(tmp_path: Path) -> 
         # Inline script is allowed by its hash only; nothing loads from another site.
         csp = resp.headers["Content-Security-Policy"]
         assert "default-src 'none'" in csp and "script-src 'sha256-" in csp
-        assert "https://" not in resp.text and "http://" not in resp.text
-        # Every link stays inside the app.
+        # The only addresses outside the box are source links from plans.toml, opened in a
+        # new tab. Nothing is loaded from another site.
+        outside = re.findall(r"""https?://[^\s"'<>]+""", html.unescape(resp.text))
+        assert outside and set(outside) <= source_urls, sorted(set(outside) - source_urls)
+        assert resp.text.count("https://") == resp.text.count(
+            '" target="_blank" rel="noopener">'
+        ), route
+        assert not re.search(r"""(?:src|action)\s*=\s*["']?https?:""", resp.text)
         hrefs = set(re.findall(r'href="([^"]*)"', resp.text))
-        assert all(h.startswith(("/emergency", "/kiwix/", "#")) for h in hrefs), sorted(hrefs)
+        inside = {h for h in hrefs if not h.startswith("https://")}
+        assert all(h.startswith(("/emergency", "/kiwix/", "#")) for h in inside), sorted(inside)
 
     plan, stay, leave = (pages[r] for r in ("/emergency/plan", "/emergency/stay", "/emergency/leave"))
 
@@ -63,8 +72,10 @@ def test_app_serves_plan_stay_and_leave_pages_with_app_links(tmp_path: Path) -> 
     # They send you to the Plan page to change your answers, and don't repeat the questions.
     assert 'href="/emergency/plan#situation">Change your situation</a>' in stay
     assert 'class="opt"' not in stay
-    # A source reads as a name and an address to look up, since the box may be offline.
-    assert '<span class="ref">' in stay and '<span class="url">' in stay
+    # A source is its name, linked, as on the hosted site; the address is not spelled out.
+    assert '<span class="url">' not in stay
+    link = r'<a href="https://[^"]+" target="_blank" rel="noopener">'
+    assert re.search(r'<p class="src">Sources: ' + link, stay)
 
 
 def test_app_navigation_lists_the_planning_pages(tmp_path: Path) -> None:

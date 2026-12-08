@@ -788,10 +788,11 @@ def app_plan_site(*, show_ai_chat: bool = True) -> PlanSite:
             show_ai_chat=show_ai_chat,
         )
 
+    # Sources are links, as on the hosted site. They are the only addresses outside the box
+    # on these pages, and nothing is fetched from them unless the reader follows one.
     return PlanSite(
         header=header,
         pages=APP_PAGES,
-        plain_sources=True,
         questions_href=APP_PLAN_HREF,
         footer_end="Self-hosted copy",
     )
