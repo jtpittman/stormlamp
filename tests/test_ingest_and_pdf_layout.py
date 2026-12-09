@@ -2,13 +2,23 @@
 
 from __future__ import annotations
 
+import subprocess
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
+import pytest
 from pdf_helpers import PdfPageSpec, PdfTextItem, write_real_pdf
 from PIL import Image
 
+from stormlamp import pdf_layout
 from stormlamp.config import repo_root
-from stormlamp.ingest import ingest_corpus, split_page_into_table_safe_chunks
+from stormlamp.ingest import (
+    IngestItemResult,
+    _warn_if_little_text,
+    ingest_corpus,
+    split_page_into_table_safe_chunks,
+)
 from stormlamp.manifest import load_manifest
 from stormlamp.pdf_layout import ParsedPage, parse_pdf_poppler_xml, render_pdf_pages_webp
 from stormlamp.search import HashedClinicalEmbedder, HybridCorpusSearcher
@@ -326,3 +336,91 @@ def test_two_column_page_with_left_table_and_right_prose_plus_wrapped_cells_and_
     )
     assert len(res) == 1 and res[0].status == "indexed"
     assert res[0].doc_id.startswith("custom-epa-water-bleach-guide")
+
+
+def test_one_unreadable_manual_does_not_stop_the_rest(
+    sample_clinical_corpus: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    manifest = load_manifest(repo_root() / "manifest.toml")
+    broken = next(sample_clinical_corpus.glob("pdfs/**/msf-essential-drugs.pdf"))
+    broken.write_bytes(b"%PDF-1.4\nnot really a pdf\n")
+
+    results = ingest_corpus(
+        manifest,
+        sample_clinical_corpus,
+        embedder=HashedClinicalEmbedder(),
+        parser_backend="poppler-xml",
+        dpi=150,
+    )
+    by_id = {r.doc_id: r for r in results}
+    assert by_id["msf-essential-drugs"].status.startswith("error: ")
+    assert {d for d, r in by_id.items() if r.status == "indexed"} == {
+        "msf-eonc",
+        "usda-home-canning-539",
+        "jts-pcc-cpg-91",
+    }
+    assert "ERROR: msf-essential-drugs was not indexed" in capsys.readouterr().err
+
+
+def test_slow_image_check_is_skipped_and_slow_text_extraction_names_the_pages(
+    sample_clinical_corpus: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    pdf_path = next(sample_clinical_corpus.glob("pdfs/**/msf-essential-drugs.pdf"))
+    baseline = parse_pdf_poppler_xml(pdf_path)
+    real_run = subprocess.run
+
+    def timeout_for(tool: str) -> Callable[..., subprocess.CompletedProcess[str]]:
+        def fake_run(cmd: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+            if Path(cmd[0]).name == tool:
+                raise subprocess.TimeoutExpired(cmd, kwargs.get("timeout", 0))
+            return real_run(cmd, **kwargs)
+
+        return fake_run
+
+    # `pdfimages -list` only feeds the has_diagram hint: a timeout is reported, not fatal.
+    monkeypatch.setattr(pdf_layout.subprocess, "run", timeout_for("pdfimages"))
+    parsed = parse_pdf_poppler_xml(pdf_path)
+    assert [p.markdown for p in parsed.pages] == [p.markdown for p in baseline.pages]
+    assert "skipped the image check: pdfimages did not finish pages 1-" in capsys.readouterr().err
+
+    # Text extraction is required: the error says which tool, pages, and file ran out of time.
+    monkeypatch.setattr(pdf_layout.subprocess, "run", timeout_for("pdftohtml"))
+    with pytest.raises(RuntimeError, match=r"pdftohtml did not finish pages 1-\d+ of msf-essential-drugs"):
+        parse_pdf_poppler_xml(pdf_path)
+
+
+def test_page_batches_match_single_run_and_report_progress(
+    sample_clinical_corpus: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pdf_path = next(sample_clinical_corpus.glob("pdfs/**/msf-essential-obstetric-and-newborn-care.pdf"))
+    total = pdf_layout.pdf_page_count(pdf_path)
+    assert total >= 2
+    whole = parse_pdf_poppler_xml(pdf_path)
+
+    monkeypatch.setattr(pdf_layout, "POPPLER_BATCH_PAGES", 1)
+    seen: list[tuple[str, int, int]] = []
+    batched = parse_pdf_poppler_xml(pdf_path, progress=lambda *step: seen.append(step))
+    assert batched == whole
+    assert [done for stage, done, _ in seen if stage == "text"] == list(range(1, total + 1))
+    assert ("images", total, total) in seen
+    assert pdf_layout._batch_timeout_seconds(1) >= 600
+    assert pdf_layout._batch_timeout_seconds(32) == 32 * pdf_layout.POPPLER_SECONDS_PER_PAGE
+
+
+def test_warns_when_a_pdf_has_almost_no_searchable_text(capsys: pytest.CaptureFixture[str]) -> None:
+    def result(pages: int, chunks: int) -> IngestItemResult:
+        return IngestItemResult(
+            doc_id="scan",
+            pack_id="p",
+            kind="pdf",
+            status="indexed",
+            pages_indexed=pages,
+            chunks_indexed=chunks,
+        )
+
+    _warn_if_little_text(result(pages=512, chunks=1))
+    assert "scan has almost no searchable text (1 text chunks from 512 pages" in capsys.readouterr().err
+    _warn_if_little_text(result(pages=279, chunks=366))
+    assert capsys.readouterr().err == ""

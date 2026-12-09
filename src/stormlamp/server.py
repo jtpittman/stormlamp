@@ -6764,6 +6764,11 @@ def create_app(
                     dpi=cfg.pdf_render_dpi,
                 )
                 indexed_cnt = sum(1 for r in ing_res if r.status == "indexed")
+                failed_items = [r for r in ing_res if r.status.startswith("error")]
+                if failed_items:
+                    raise RuntimeError(
+                        "; ".join(f"{r.doc_id}: {r.status}" for r in failed_items)
+                    )
                 if pack.kind == "zim":
                     zim_mgr.list_archives()
                 if fetched_cnt > 0:

@@ -352,9 +352,15 @@ def fetch_packs(
                         if expected_sha:
                             if actual_sha != expected_sha:
                                 if not local_src_sha:
+                                    hint = (
+                                        " manifest.toml now pins a different file; run "
+                                        "`./stormlamp fetch --update` to replace the old copy."
+                                        if art.sha256
+                                        else ""
+                                    )
                                     raise VerificationError(
                                         f"Existing file {dest} failed SHA-256 check: "
-                                        f"expected {expected_sha}, got {actual_sha}"
+                                        f"expected {expected_sha}, got {actual_sha}.{hint}"
                                     )
                             else:
                                 results.append(

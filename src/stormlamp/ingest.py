@@ -250,6 +250,45 @@ def _delete_doc_rows(conn: sqlite3.Connection, doc_id: str) -> None:
     conn.execute("DELETE FROM documents WHERE doc_id = ?", (doc_id,))
 
 
+# stage -> (message shown to the user, percent at stage start, percent at stage end)
+_PAGE_STAGES: dict[str, tuple[str, int, int]] = {
+    "images": ("Checking pages for pictures", 25, 30),
+    "text": ("Extracting text and tables", 30, 55),
+    "render": ("Rendering pages for offline reader", 55, 82),
+}
+
+
+class _StderrProgress:
+    """Print a manual's progress to stderr, at most one line every few seconds."""
+
+    def __init__(self, doc_id: str, *, min_interval_s: float = 10.0) -> None:
+        self._doc_id = doc_id
+        self._min_interval_s = min_interval_s
+        self._last = time.monotonic()
+
+    def __call__(self, message: str, _pct: int) -> None:
+        now = time.monotonic()
+        if now - self._last < self._min_interval_s:
+            return
+        self._last = now
+        sys.stderr.write(f"[stormlamp ingest]   {self._doc_id}: {message}\n")
+        sys.stderr.flush()
+
+
+def _warn_if_little_text(res: IngestItemResult) -> None:
+    """Warn when a PDF is mostly page images: a text page yields at least one chunk."""
+    if res.status != "indexed" or res.pages_indexed == 0:
+        return
+    if res.chunks_indexed * 4 >= res.pages_indexed:
+        return
+    sys.stderr.write(
+        f"[stormlamp ingest] WARN: {res.doc_id} has almost no searchable text "
+        f"({res.chunks_indexed} text chunks from {res.pages_indexed} pages; it is probably a scan). "
+        f"Search and AI answers cannot use it. Its pages stay readable at "
+        f"/emergency/reader/{res.doc_id}/1\n"
+    )
+
+
 def ingest_single_pdf(
     conn: sqlite3.Connection,
     *,
@@ -278,7 +317,8 @@ def ingest_single_pdf(
     actual_sha, _ = compute_sha256_streaming(pdf_resolved)
     if expected_sha256 and actual_sha != expected_sha256.lower():
         raise ValueError(
-            f"Refusing to ingest {doc_id}: SHA-256 mismatch (expected {expected_sha256}, got {actual_sha})"
+            f"Refusing to ingest {doc_id}: SHA-256 mismatch (expected {expected_sha256}, "
+            f"got {actual_sha}). If manifest.toml changed, run `./stormlamp fetch --update` first."
         )
 
     page_img_dir = corpus_root / "pages" / doc_id
@@ -320,9 +360,16 @@ def ingest_single_pdf(
                 parser_backend=str(existing["parser_backend"]),
             )
 
+    def page_progress(stage: str, done: int, total: int) -> None:
+        if progress_cb is None or total <= 0:
+            return
+        label, pct_from, pct_to = _PAGE_STAGES[stage]
+        pct = pct_from + (pct_to - pct_from) * done // total
+        progress_cb(f"{label} (page {done} of {total})...", pct)
+
     if progress_cb is not None:
         progress_cb("Extracting text and tables...", 25)
-    parsed = parse_pdf_document(pdf_resolved, backend=parser_backend)
+    parsed = parse_pdf_document(pdf_resolved, backend=parser_backend, progress=page_progress)
     if progress_cb is not None:
         page_word = "page" if parsed.page_count == 1 else "pages"
         progress_cb(f"Rendering {parsed.page_count} {page_word} for offline reader...", 55)
@@ -332,6 +379,7 @@ def ingest_single_pdf(
         corpus_root=corpus_root,
         dpi=dpi,
         page_count=parsed.page_count,
+        progress=page_progress,
     )
 
     tables_doc_dir = corpus_root / "tables" / doc_id
@@ -1053,6 +1101,20 @@ def _ingest_corpus_locked(
             pack_ids=pack_ids,
             include_optional=include_optional,
         )
+        pdf_total = sum(
+            1
+            for pack in packs
+            if pack.kind == "pdf"
+            for art in pack.artifacts
+            if (pack.target_subdir(corpus_root) / art.filename).is_file()
+        )
+        pdf_seen = 0
+        if pdf_total > 1:
+            sys.stderr.write(
+                f"[stormlamp ingest] Checking {pdf_total} manuals. New ones take seconds to minutes "
+                "each; you can stop and run ingest again, and finished manuals are skipped.\n"
+            )
+            sys.stderr.flush()
         for pack in packs:
             if pack.kind == "pdf":
                 for art in pack.artifacts:
@@ -1071,35 +1133,52 @@ def _ingest_corpus_locked(
                         continue
                     exp_sha = expected_sha256_for(art, locks)
                     doc_t0 = time.monotonic()
-                    sys.stderr.write(f"[stormlamp ingest] {art.doc_id} ({art.filename})...\n")
-                    sys.stderr.flush()
-                    res = ingest_single_pdf(
-                        conn,
-                        corpus_root=corpus_root,
-                        pdf_path=pdf_file,
-                        doc_id=art.doc_id,
-                        pack_id=pack.id,
-                        title=art.title or art.doc_id,
-                        tier=pack.tier,
-                        category=art.category or pack.category,
-                        trust_level=pack.trust_level,
-                        embedder=embedder,
-                        expected_sha256=exp_sha,
-                        parser_backend=parser_backend,
-                        dpi=dpi,
-                        force=force,
+                    pdf_seen += 1
+                    sys.stderr.write(
+                        f"[stormlamp ingest] ({pdf_seen} of {pdf_total}) {art.doc_id} ({art.filename})...\n"
                     )
+                    sys.stderr.flush()
+                    try:
+                        res = ingest_single_pdf(
+                            conn,
+                            corpus_root=corpus_root,
+                            pdf_path=pdf_file,
+                            doc_id=art.doc_id,
+                            pack_id=pack.id,
+                            title=art.title or art.doc_id,
+                            tier=pack.tier,
+                            category=art.category or pack.category,
+                            trust_level=pack.trust_level,
+                            embedder=embedder,
+                            expected_sha256=exp_sha,
+                            parser_backend=parser_backend,
+                            dpi=dpi,
+                            force=force,
+                            progress_cb=_StderrProgress(art.doc_id),
+                        )
+                    except Exception as exc:
+                        # Record the failure and keep going so the other manuals still index.
+                        sys.stderr.write(
+                            f"[stormlamp ingest] ERROR: {art.doc_id} was not indexed: {exc}\n"
+                        )
+                        sys.stderr.flush()
+                        results.append(
+                            IngestItemResult(
+                                doc_id=art.doc_id,
+                                pack_id=pack.id,
+                                kind="pdf",
+                                status=f"error: {exc}",
+                                pages_indexed=0,
+                                chunks_indexed=0,
+                            )
+                        )
+                        continue
                     elapsed_s = time.monotonic() - doc_t0
                     sys.stderr.write(
                         f"[stormlamp ingest] {res.doc_id}: {res.status} "
                         f"({res.pages_indexed} pages, {res.chunks_indexed} chunks, {elapsed_s:.1f}s)\n"
                     )
-                    if res.pages_indexed > 0 and res.chunks_indexed == 0:
-                        sys.stderr.write(
-                            f"[stormlamp ingest] WARN: {res.doc_id} extracted 0 text chunks "
-                            f"(scanned image-only PDF; pages remain browsable at "
-                            f"/emergency/reader/{res.doc_id}/1)\n"
-                        )
+                    _warn_if_little_text(res)
                     sys.stderr.flush()
                     results.append(res)
 
@@ -1148,6 +1227,7 @@ def _ingest_corpus_locked(
                                 parser_backend=parser_backend,
                                 dpi=dpi,
                                 force=force,
+                                progress_cb=_StderrProgress(doc_id),
                             )
                         else:
                             res = ingest_single_markdown(
@@ -1168,14 +1248,14 @@ def _ingest_corpus_locked(
                             f"[stormlamp ingest] {res.doc_id}: {res.status} "
                             f"({res.pages_indexed} pages, {res.chunks_indexed} chunks, {elapsed_s:.1f}s)\n"
                         )
-                        if doc_kind == "pdf" and res.pages_indexed > 0 and res.chunks_indexed == 0:
-                            sys.stderr.write(
-                                f"[stormlamp ingest] WARN: {res.doc_id} extracted 0 text chunks "
-                                f"(scanned image-only PDF; pages remain browsable at "
-                                f"/emergency/reader/{res.doc_id}/1)\n"
-                            )
+                        if doc_kind == "pdf":
+                            _warn_if_little_text(res)
                         sys.stderr.flush()
                     except Exception as exc:
+                        sys.stderr.write(
+                            f"[stormlamp ingest] ERROR: {doc_id} was not indexed: {exc}\n"
+                        )
+                        sys.stderr.flush()
                         res = IngestItemResult(
                             doc_id=doc_id,
                             pack_id=pack.id,

@@ -78,12 +78,15 @@ You only need **Docker** installed (macOS, Windows WSL2, Linux, or NAS—no loca
 git clone https://github.com/jtpittman/stormlamp.git && cd stormlamp
 
 # 1. Download verified manuals by disk budget:
-#    --preset starter  (~1 GB: printable binder + 20 clinical/survival PDFs)
+#    --preset starter  (~150 MB download, ~1.3 GB on disk after step 2: printable binder + 22 clinical/survival PDFs)
 #    --preset standard (~35 GB: starter + WikiMed, iFixit, survival & StackExchange ZIMs)
 #    --preset full     (~170 GB: standard + full English Wikipedia & continental maps)
 ./stormlamp fetch --preset starter --trust-first-use
 
-# 2. Build the table-preserving FTS5 + vector index & 200-DPI page scans
+# 2. Build the table-preserving FTS5 + vector index & 200-DPI page scans.
+#    The starter set took 11 to 20 minutes on a desktop PC; a small board like a Raspberry Pi
+#    will take longer. It prints progress as it goes. You can stop it and run it again:
+#    finished manuals are skipped.
 ./stormlamp ingest
 
 # 3. Auto-create .env (with random TOOL_SERVER_API_KEY) and start containers

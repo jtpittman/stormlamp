@@ -16,9 +16,11 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import unicodedata
 import xml.etree.ElementTree as ET
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -43,6 +45,9 @@ class TextSpan:
     height: float
     text: str
     is_bold: bool = False
+    # Whether the PDF text run began or ended with whitespace before `text` was normalized.
+    space_before: bool = False
+    space_after: bool = False
 
     @property
     def right(self) -> float:
@@ -104,10 +109,13 @@ def _cluster_visual_rows(spans: list[TextSpan]) -> list[list[TextSpan]]:
             gap = sp.left - prev.right
             merge_thresh = max(6.5, 0.42 * max(prev.height, sp.height, 10.0))
             if gap <= merge_thresh:
+                # A near-zero gap is one word split by kerning ("disorder" + "s."), unless the
+                # PDF put whitespace at the boundary ("to " + italic "A Book for Midwives").
+                kerning_split = gap <= 1.2 and not (prev.space_after or sp.space_before)
                 joiner = (
                     ""
                     if (
-                        gap <= 1.2
+                        kerning_split
                         or prev.text.endswith("-")
                         or sp.text.startswith((",", ".", ":", ";", ")"))
                     )
@@ -120,6 +128,8 @@ def _cluster_visual_rows(spans: list[TextSpan]) -> list[list[TextSpan]]:
                     height=max(prev.height, sp.height),
                     text=f"{prev.text}{joiner}{sp.text}",
                     is_bold=prev.is_bold or sp.is_bold,
+                    space_before=prev.space_before,
+                    space_after=sp.space_after,
                 )
             else:
                 merged.append(sp)
@@ -407,108 +417,234 @@ def reconstruct_page_markdown(
     return "\n\n".join(out_blocks), has_table, heading
 
 
-def _embedded_image_pages(pdf_path: Path) -> set[int]:
-    """Return 1-based page numbers containing embedded raster images via `pdfimages -list`."""
-    pdfimages_bin = shutil.which("pdfimages")
-    if not pdfimages_bin:
-        return set()
-    proc = subprocess.run(
-        [pdfimages_bin, "-list", str(pdf_path)],
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=120,
-    )
-    if proc.returncode != 0:
-        return set()
-    pages: set[int] = set()
-    for line in proc.stdout.splitlines()[2:]:
-        parts = line.split()
-        if parts and parts[0].isdigit():
-            pages.add(int(parts[0]))
-    return pages
+# Poppler runs one page range at a time so a slow manual shows progress and cannot hit a
+# whole-document time limit. Internet Archive scans store each page as full-page JPEG 2000
+# layers that take about 5 CPU-seconds to decode per page on a desktop core.
+POPPLER_BATCH_PAGES = 8
+POPPLER_MAX_WORKERS = 8
+POPPLER_SECONDS_PER_PAGE = 120
+
+# (stage, pages_done, pages_total); stage is "images", "text", or "render".
+PageProgress = Callable[[str, int, int], None]
 
 
-def parse_pdf_poppler_xml(pdf_path: Path) -> ParsedDocument:
-    """Coordinate-aware PDF parser using Poppler `pdftohtml -xml` (never plain `pdftotext`)."""
-    pdftohtml_bin = shutil.which("pdftohtml")
-    if not pdftohtml_bin:
-        raise RuntimeError("Poppler `pdftohtml` binary is required for coordinate PDF parsing")
+def _batch_timeout_seconds(page_span: int) -> int:
+    return max(600, POPPLER_SECONDS_PER_PAGE * page_span)
 
-    raster_pages = _embedded_image_pages(pdf_path)
 
-    with tempfile.TemporaryDirectory(prefix="stormlamp-xml-") as tmpdir:
-        xml_out = Path(tmpdir) / "layout.xml"
+def _page_ranges(page_count: int, batch_pages: int) -> list[tuple[int, int]]:
+    step = max(1, batch_pages)
+    return [(first, min(page_count, first + step - 1)) for first in range(1, page_count + 1, step)]
+
+
+def _poppler_workers(batch_count: int) -> int:
+    return max(1, min(POPPLER_MAX_WORKERS, batch_count, os.cpu_count() or 1))
+
+
+def pdf_page_count(pdf_path: Path) -> int:
+    """Return the page count reported by Poppler `pdfinfo`."""
+    pdfinfo_bin = shutil.which("pdfinfo")
+    if not pdfinfo_bin:
+        raise RuntimeError("Poppler `pdfinfo` binary is required to count PDF pages")
+    try:
         proc = subprocess.run(
-            [pdftohtml_bin, "-xml", "-i", "-nodrm", "-q", str(pdf_path), str(xml_out)],
+            [pdfinfo_bin, str(pdf_path)],
             capture_output=True,
             text=True,
             check=False,
             timeout=300,
         )
-        if proc.returncode != 0 or not xml_out.is_file():
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError(f"pdfinfo did not finish within 300 s on {pdf_path.name}") from exc
+    match = re.search(r"^Pages:\s+(\d+)", proc.stdout, re.MULTILINE)
+    if proc.returncode != 0 or match is None:
+        raise RuntimeError(
+            f"pdfinfo could not read {pdf_path.name} (rc={proc.returncode}): {proc.stderr.strip()}"
+        )
+    return int(match.group(1))
+
+
+def _run_poppler_range(cmd: list[str], pdf_name: str, first_page: int, last_page: int) -> str:
+    """Run one page-ranged Poppler command; raise an actionable error on failure or timeout."""
+    limit = _batch_timeout_seconds(last_page - first_page + 1)
+    tool = Path(cmd[0]).name
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, check=False, timeout=limit)
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError(
+            f"{tool} did not finish pages {first_page}-{last_page} of {pdf_name} within {limit} s"
+        ) from exc
+    if proc.returncode != 0:
+        raise RuntimeError(
+            f"{tool} failed on pages {first_page}-{last_page} of {pdf_name} "
+            f"(rc={proc.returncode}): {proc.stderr.strip()}"
+        )
+    return proc.stdout
+
+
+def _embedded_image_pages(
+    pdf_path: Path,
+    page_count: int | None = None,
+    progress: PageProgress | None = None,
+) -> set[int]:
+    """Return 1-based page numbers containing embedded raster images via `pdfimages -list`.
+
+    This only sets the `has_diagram` hint, so a page range that fails or runs out of time is
+    reported on stderr and skipped instead of failing the whole manual.
+    """
+    pdfimages_bin = shutil.which("pdfimages")
+    if not pdfimages_bin:
+        return set()
+    total = page_count if page_count is not None else pdf_page_count(pdf_path)
+    ranges = _page_ranges(total, POPPLER_BATCH_PAGES)
+
+    def list_range(first_page: int, last_page: int) -> set[int]:
+        try:
+            stdout = _run_poppler_range(
+                [pdfimages_bin, "-list", "-f", str(first_page), "-l", str(last_page), str(pdf_path)],
+                pdf_path.name,
+                first_page,
+                last_page,
+            )
+        except RuntimeError as exc:
+            sys.stderr.write(f"[stormlamp ingest] WARN: skipped the image check: {exc}\n")
+            sys.stderr.flush()
+            return set()
+        found: set[int] = set()
+        for line in stdout.splitlines()[2:]:
+            parts = line.split()
+            if parts and parts[0].isdigit():
+                found.add(int(parts[0]))
+        return found
+
+    pages: set[int] = set()
+    done = 0
+    with concurrent.futures.ThreadPoolExecutor(max_workers=_poppler_workers(len(ranges))) as pool:
+        futures = {pool.submit(list_range, f_p, l_p): (f_p, l_p) for f_p, l_p in ranges}
+        for fut in concurrent.futures.as_completed(futures):
+            f_p, l_p = futures[fut]
+            pages.update(fut.result())
+            done += l_p - f_p + 1
+            if progress is not None:
+                progress("images", done, total)
+    return pages
+
+
+def _pdftohtml_xml_range(
+    pdftohtml_bin: str, pdf_path: Path, first_page: int, last_page: int
+) -> ET.Element:
+    with tempfile.TemporaryDirectory(prefix="stormlamp-xml-") as tmpdir:
+        xml_out = Path(tmpdir) / "layout.xml"
+        _run_poppler_range(
+            [
+                pdftohtml_bin,
+                "-xml",
+                "-i",
+                "-nodrm",
+                "-q",
+                "-f",
+                str(first_page),
+                "-l",
+                str(last_page),
+                str(pdf_path),
+                str(xml_out),
+            ],
+            pdf_path.name,
+            first_page,
+            last_page,
+        )
+        if not xml_out.is_file():
             raise RuntimeError(
-                f"pdftohtml -xml failed on {pdf_path.name} (rc={proc.returncode}): {proc.stderr.strip()}"
+                f"pdftohtml wrote no XML for pages {first_page}-{last_page} of {pdf_path.name}"
             )
         xml_raw = xml_out.read_text(encoding="utf-8", errors="replace")
+    return ET.fromstring(INVALID_XML_CHARS_RE.sub("", xml_raw))
 
-    xml_clean = INVALID_XML_CHARS_RE.sub("", xml_raw)
-    root = ET.fromstring(xml_clean)
 
-    bold_fonts: set[str] = set()
-    for fspec in root.findall(".//fontspec"):
-        fid = fspec.attrib.get("id", "")
-        family = fspec.attrib.get("family", "").lower()
-        if "bold" in family or "black" in family:
-            bold_fonts.add(fid)
+def parse_pdf_poppler_xml(pdf_path: Path, progress: PageProgress | None = None) -> ParsedDocument:
+    """Coordinate-aware PDF parser using Poppler `pdftohtml -xml` (never plain `pdftotext`)."""
+    pdftohtml_bin = shutil.which("pdftohtml")
+    if not pdftohtml_bin:
+        raise RuntimeError("Poppler `pdftohtml` binary is required for coordinate PDF parsing")
+
+    total = pdf_page_count(pdf_path)
+    raster_pages = _embedded_image_pages(pdf_path, total, progress)
+
+    # Font ids restart in every pdftohtml run, so bold fonts are resolved per page range.
+    ranges = _page_ranges(total, POPPLER_BATCH_PAGES)
+    roots: list[ET.Element] = []
+    done = 0
+    with concurrent.futures.ThreadPoolExecutor(max_workers=_poppler_workers(len(ranges))) as pool:
+        futures = [
+            pool.submit(_pdftohtml_xml_range, pdftohtml_bin, pdf_path, f_p, l_p)
+            for f_p, l_p in ranges
+        ]
+        for (f_p, l_p), fut in zip(ranges, futures, strict=True):
+            roots.append(fut.result())
+            done += l_p - f_p + 1
+            if progress is not None:
+                progress("text", done, total)
 
     parsed_pages: list[ParsedPage] = []
     last_heading = ""
-    for page_elem in root.findall("page"):
-        pnum = int(page_elem.attrib.get("number", len(parsed_pages) + 1))
-        pwidth = float(page_elem.attrib.get("width", "612"))
-        pheight = float(page_elem.attrib.get("height", "792"))
+    for root in roots:
+        bold_fonts: set[str] = set()
+        for fspec in root.findall(".//fontspec"):
+            fid = fspec.attrib.get("id", "")
+            family = fspec.attrib.get("family", "").lower()
+            if "bold" in family or "black" in family:
+                bold_fonts.add(fid)
 
-        spans: list[TextSpan] = []
-        for txt_elem in page_elem.findall("text"):
-            full_text = _normalize_ws("".join(txt_elem.itertext()))
-            if not full_text:
-                continue
-            font_id = txt_elem.attrib.get("font", "")
-            has_bold_tag = txt_elem.find("b") is not None or font_id in bold_fonts
-            spans.append(
-                TextSpan(
-                    top=float(txt_elem.attrib.get("top", "0")),
-                    left=float(txt_elem.attrib.get("left", "0")),
-                    width=float(txt_elem.attrib.get("width", "0")),
-                    height=float(txt_elem.attrib.get("height", "10")),
-                    text=full_text,
-                    is_bold=has_bold_tag,
+        for page_elem in root.findall("page"):
+            pnum = int(page_elem.attrib.get("number", len(parsed_pages) + 1))
+            pwidth = float(page_elem.attrib.get("width", "612"))
+            pheight = float(page_elem.attrib.get("height", "792"))
+
+            spans: list[TextSpan] = []
+            for txt_elem in page_elem.findall("text"):
+                raw_text = "".join(txt_elem.itertext())
+                full_text = _normalize_ws(raw_text)
+                if not full_text:
+                    continue
+                font_id = txt_elem.attrib.get("font", "")
+                has_bold_tag = txt_elem.find("b") is not None or font_id in bold_fonts
+                spans.append(
+                    TextSpan(
+                        top=float(txt_elem.attrib.get("top", "0")),
+                        left=float(txt_elem.attrib.get("left", "0")),
+                        width=float(txt_elem.attrib.get("width", "0")),
+                        height=float(txt_elem.attrib.get("height", "10")),
+                        text=full_text,
+                        is_bold=has_bold_tag,
+                        space_before=raw_text[:1].isspace(),
+                        space_after=raw_text[-1:].isspace(),
+                    )
+                )
+
+            markdown, has_table, heading = reconstruct_page_markdown(spans, pwidth, pheight)
+            if heading:
+                last_heading = heading
+            elif last_heading:
+                heading = last_heading
+            else:
+                for line in markdown.splitlines():
+                    cand = line.lstrip("#").strip()
+                    if cand and len(cand) <= 90 and not cand[0].islower():
+                        heading = cand
+                        break
+            has_xml_image = page_elem.find("image") is not None
+            has_diagram = (
+                pnum in raster_pages or has_xml_image or bool(DIAGRAM_CAPTION_RE.search(markdown))
+            )
+            parsed_pages.append(
+                ParsedPage(
+                    page_num=pnum,
+                    markdown=markdown,
+                    has_table=has_table,
+                    has_diagram=has_diagram,
+                    section_heading=heading,
                 )
             )
-
-        markdown, has_table, heading = reconstruct_page_markdown(spans, pwidth, pheight)
-        if heading:
-            last_heading = heading
-        elif last_heading:
-            heading = last_heading
-        else:
-            for line in markdown.splitlines():
-                cand = line.lstrip("#").strip()
-                if cand and len(cand) <= 90 and not cand[0].islower():
-                    heading = cand
-                    break
-        has_xml_image = page_elem.find("image") is not None
-        has_diagram = pnum in raster_pages or has_xml_image or bool(DIAGRAM_CAPTION_RE.search(markdown))
-        parsed_pages.append(
-            ParsedPage(
-                page_num=pnum,
-                markdown=markdown,
-                has_table=has_table,
-                has_diagram=has_diagram,
-                section_heading=heading,
-            )
-        )
 
     return ParsedDocument(
         parser_backend="poppler-xml",
@@ -517,7 +653,7 @@ def parse_pdf_poppler_xml(pdf_path: Path) -> ParsedDocument:
     )
 
 
-def parse_pdf_docling(pdf_path: Path) -> ParsedDocument:
+def parse_pdf_docling(pdf_path: Path, progress: PageProgress | None = None) -> ParsedDocument:
     """Offline-strict IBM Docling table-and-layout extractor when `docling` is installed."""
     os.environ.setdefault("HF_HUB_OFFLINE", "1")
     os.environ.setdefault("TRANSFORMERS_OFFLINE", "1")
@@ -534,7 +670,7 @@ def parse_pdf_docling(pdf_path: Path) -> ParsedDocument:
     doc = conv_res.document
 
     page_numbers = sorted(doc.pages.keys()) if getattr(doc, "pages", None) else [1]
-    raster_pages = _embedded_image_pages(pdf_path)
+    raster_pages = _embedded_image_pages(pdf_path, progress=progress)
     parsed_pages: list[ParsedPage] = []
 
     for pnum in page_numbers:
@@ -564,20 +700,24 @@ def parse_pdf_docling(pdf_path: Path) -> ParsedDocument:
     )
 
 
-def parse_pdf_document(pdf_path: Path, backend: str = "auto") -> ParsedDocument:
+def parse_pdf_document(
+    pdf_path: Path,
+    backend: str = "auto",
+    progress: PageProgress | None = None,
+) -> ParsedDocument:
     """Parse PDF with requested backend ('auto', 'docling', or 'poppler-xml')."""
     if backend not in {"auto", "docling", "poppler-xml"}:
         raise ValueError(f"Unsupported PDF parser backend {backend!r}")
     if backend == "docling":
-        return parse_pdf_docling(pdf_path)
+        return parse_pdf_docling(pdf_path, progress)
     if backend == "auto":
         try:
             import docling  # noqa: F401
 
-            return parse_pdf_docling(pdf_path)
+            return parse_pdf_docling(pdf_path, progress)
         except ImportError:
-            return parse_pdf_poppler_xml(pdf_path)
-    return parse_pdf_poppler_xml(pdf_path)
+            return parse_pdf_poppler_xml(pdf_path, progress)
+    return parse_pdf_poppler_xml(pdf_path, progress)
 
 
 def _render_webp_batch(
@@ -588,27 +728,29 @@ def _render_webp_batch(
     *,
     dpi: int,
     webp_quality: int,
-    first_page: int | None = None,
-    last_page: int | None = None,
+    first_page: int,
+    last_page: int,
 ) -> dict[int, str]:
     batch_map: dict[int, str] = {}
     with tempfile.TemporaryDirectory(prefix="stormlamp-ppm-") as tmpdir:
         prefix = Path(tmpdir) / "page"
-        cmd = [pdftoppm_bin, "-png", "-r", str(dpi)]
-        if first_page is not None and last_page is not None:
-            cmd.extend(["-f", str(first_page), "-l", str(last_page)])
-        cmd.extend([str(pdf_path), str(prefix)])
-        proc = subprocess.run(
-            cmd,
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=300,
+        _run_poppler_range(
+            [
+                pdftoppm_bin,
+                "-png",
+                "-r",
+                str(dpi),
+                "-f",
+                str(first_page),
+                "-l",
+                str(last_page),
+                str(pdf_path),
+                str(prefix),
+            ],
+            pdf_path.name,
+            first_page,
+            last_page,
         )
-        if proc.returncode != 0:
-            raise RuntimeError(
-                f"pdftoppm failed on {pdf_path.name} (rc={proc.returncode}): {proc.stderr.strip()}"
-            )
 
         for png_file in sorted(Path(tmpdir).glob("page-*.png")):
             # Poppler names outputs page-1.png / page-01.png / page-001.png
@@ -631,7 +773,8 @@ def render_pdf_pages_webp(
     dpi: int = 200,
     webp_quality: int = 82,
     page_count: int | None = None,
-    batch_size: int = 32,
+    batch_size: int = POPPLER_BATCH_PAGES,
+    progress: PageProgress | None = None,
 ) -> dict[int, str]:
     """Render every PDF page at 150-200 DPI into WebP images and return {page_num: relpath}."""
     pdftoppm_bin = shutil.which("pdftoppm")
@@ -640,26 +783,13 @@ def render_pdf_pages_webp(
 
     output_dir.mkdir(parents=True, exist_ok=True)
     corpus_resolved = corpus_root.resolve()
-    eff_batch = max(1, batch_size)
+    total = page_count if page_count is not None else pdf_page_count(pdf_path)
+    ranges = _page_ranges(total, batch_size)
 
-    if page_count is None or page_count <= eff_batch:
-        return _render_webp_batch(
-            pdftoppm_bin,
-            pdf_path,
-            output_dir,
-            corpus_resolved,
-            dpi=dpi,
-            webp_quality=webp_quality,
-        )
-
-    ranges = [
-        (start, min(page_count, start + eff_batch - 1))
-        for start in range(1, page_count + 1, eff_batch)
-    ]
-    workers = min(4, len(ranges), max(1, os.cpu_count() or 1))
     rel_map: dict[int, str] = {}
-    with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
-        futures = [
+    done = 0
+    with concurrent.futures.ThreadPoolExecutor(max_workers=_poppler_workers(len(ranges))) as pool:
+        futures = {
             pool.submit(
                 _render_webp_batch,
                 pdftoppm_bin,
@@ -670,9 +800,13 @@ def render_pdf_pages_webp(
                 webp_quality=webp_quality,
                 first_page=f_p,
                 last_page=l_p,
-            )
+            ): (f_p, l_p)
             for f_p, l_p in ranges
-        ]
-        for fut in futures:
+        }
+        for fut in concurrent.futures.as_completed(futures):
+            f_p, l_p = futures[fut]
             rel_map.update(fut.result())
+            done += l_p - f_p + 1
+            if progress is not None:
+                progress("render", done, total)
     return rel_map

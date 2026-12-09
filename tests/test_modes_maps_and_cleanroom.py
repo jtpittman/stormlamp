@@ -6,6 +6,7 @@ import http.server
 import json
 import re
 import socket
+import struct
 import subprocess
 import threading
 import time
@@ -22,7 +23,11 @@ from stormlamp.config import load_settings, repo_root, split_llm_base_url
 from stormlamp.ingest import ingest_corpus
 from stormlamp.llm_client import ClinicalLLMClient
 from stormlamp.manifest import load_golden_minute_cards, load_manifest
-from stormlamp.maps import load_map_gazetteer, lookup_offline_map_landmarks
+from stormlamp.maps import (
+    discover_pmtiles_archives,
+    load_map_gazetteer,
+    lookup_offline_map_landmarks,
+)
 from stormlamp.search import HashedClinicalEmbedder, HybridCorpusSearcher
 from stormlamp.server import (
     FORCE_OFFLINE_MODEL_ID,
@@ -155,6 +160,31 @@ def test_externalized_landmarks_json_empty_default_example_and_hot_reload(tmp_pa
     )
     assert fuzzy["landmarks"]
     assert fuzzy["landmarks"][0]["id"] == "example-level1-trauma"
+
+
+def test_regional_pmtiles_archive_reports_header_bounds_for_the_opening_view(tmp_path: Path) -> None:
+    def pmtiles_header(west: float, south: float, east: float, north: float) -> bytes:
+        header = bytearray(127)
+        header[:7] = b"PMTiles"
+        header[7] = 3
+        header[102:118] = struct.pack("<4i", *(round(v * 1e7) for v in (west, south, east, north)))
+        return bytes(header)
+
+    maps_dir = tmp_path / "maps"
+    maps_dir.mkdir()
+    (maps_dir / "denver.pmtiles").write_bytes(pmtiles_header(-105.35, 39.5, -104.6, 40.05))
+    (maps_dir / "bad-bounds.pmtiles").write_bytes(pmtiles_header(10.0, 5.0, -10.0, 4.0))
+    (maps_dir / "truncated.pmtiles").write_bytes(b"PMTiles\x03")
+
+    by_id = {a["id"]: a for a in discover_pmtiles_archives(maps_dir)}
+    assert by_id["denver"]["bounds"] == {"west": -105.35, "south": 39.5, "east": -104.6, "north": 40.05}
+    assert "bounds" not in by_id["bad-bounds"]
+    assert "bounds" not in by_id["truncated"]
+
+    # The viewer opens on a regional archive's own area and "Overview" returns to it.
+    viewer = (repo_root() / "src/stormlamp/static/maps/viewer.html").read_text(encoding="utf-8")
+    assert "mapOptions.bounds = initBounds" in viewer
+    assert "j.overview && showArchiveArea(activeArchive)" in viewer
 
 
 def test_three_llm_modes_none_hybrid_failover_and_offline_search_fallback(

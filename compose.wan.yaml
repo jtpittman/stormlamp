@@ -1,6 +1,6 @@
 # Optional self-contained WAN egress overlay for live Exa / Brave / Kagi / DuckDuckGo web search.
 # Pair with `./scripts/enforce-egress-drop.sh` on Linux hosts to enforce kernel DOCKER-USER
-# RFC1918 / link-local / CGNAT denial on `br-stormlamp-wan` (public WAN IPs only).
+# RFC1918 / link-local / CGNAT denial on `br-storm-wan` (public WAN IPs only).
 # Usage: docker compose -f compose.yaml -f compose.wan.yaml up -d
 services:
   tool-server:
@@ -13,4 +13,4 @@ networks:
     name: "${STORMLAMP_WAN_NETWORK:-stormlamp-wan}"
     driver: bridge
     driver_opts:
-      com.docker.network.bridge.name: "${STORMLAMP_WAN_BRIDGE:-br-stormlamp-wan}"
+      com.docker.network.bridge.name: "${STORMLAMP_WAN_BRIDGE:-br-storm-wan}"

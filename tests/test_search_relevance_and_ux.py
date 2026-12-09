@@ -401,6 +401,15 @@ def test_walkthrough_search_maps_cards_and_ui_regressions(
         ]
     )
     assert rows and rows[0][0].text == "disorders."
+    # The same near-zero gap keeps its space when the PDF run ended with one (italic titles).
+    rows = _cluster_visual_rows(
+        [
+            TextSpan(top=80, left=108, width=318, height=15, text="contributors to", space_after=True),
+            TextSpan(top=80, left=427, width=117, height=15, text="A Book for Midwives"),
+            TextSpan(top=80, left=544, width=99, height=15, text="do not assume", space_before=True),
+        ]
+    )
+    assert rows and rows[0][0].text == "contributors to A Book for Midwives do not assume"
 
     # 2. US/UK medical spelling equivalence in strict FTS5 queries
     strict_q, broad_q = build_safe_fts5_queries("postpartum hemorrhage")

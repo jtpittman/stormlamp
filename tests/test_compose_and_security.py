@@ -119,6 +119,20 @@ def test_compose_yaml_enforces_self_contained_internal_network_ro_mounts_and_no_
     assert 'ENTRYPOINT ["stormlamp"]' in dockerfile_txt
 
 
+def test_default_bridge_names_fit_the_linux_interface_name_limit() -> None:
+    # Linux rejects interface names longer than 15 characters; Docker then fails network
+    # creation with "numerical result out of range".
+    root = repo_root()
+    pattern = re.compile(r'com\.docker\.network\.bridge\.name:\s*"\$\{\w+:-([^}]+)\}"')
+    names = [
+        name
+        for compose_file in sorted(root.glob("compose*.yaml"))
+        for name in pattern.findall(compose_file.read_text(encoding="utf-8"))
+    ]
+    assert "br-stormlamp-in" in names and "br-storm-wan" in names
+    assert [n for n in names if len(n) > 15] == []
+
+
 def test_security_audit_script_overlays_and_caddy_validate(tmp_path: Path) -> None:
     root = repo_root()
     script = root / "scripts" / "check-security.sh"

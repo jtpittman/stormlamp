@@ -61,8 +61,8 @@ sha256 = ""
 doc_id = "hesperian-wwhnd"
 title = "Hesperian — Where Women Have No Doctor"
 filename = "hesperian-where-women-have-no-doctor.pdf"
-url = "https://archive.org/download/where-women-have-no-doctor-11zon/Where%20women%20have%20no%20doctor_11zon.pdf"
-sha256 = ""
+url = "https://archive.org/download/WhereWomenHaveNoDoctor/18.HersperianFoundation-WhereWomenHaveNoDoctor.pdf"
+sha256 = "b32b6f382566dcacf88c290a044cbfe37ea2f32a22adb16c89ef113e577ccc86"
 
 [[packs.artifacts]]
 doc_id = "dod-sof-medical-obgyn"
@@ -75,8 +75,8 @@ sha256 = ""
 doc_id = "who-impac-pregnancy"
 title = "WHO Managing Complications in Pregnancy and Childbirth (IMPAC)"
 filename = "who-managing-complications-in-pregnancy-and-childbirth-2e.pdf"
-url = "https://archive.org/download/sochara.9158.managingcomplica0000unse/sochara.9158.managingcomplica0000unse.pdf"
-sha256 = ""
+url = "https://iris.who.int/server/api/core/bitstreams/3bda1306-da5d-487d-b2ad-aff995112a7a/content"
+sha256 = "f472f20b1dd63f0fe5cddb20f43819d498184b58fe1d633474ab0818229a6b09"
 
 [[packs]]
 id = "tier1_prolonged_casualty_trauma"
@@ -157,8 +157,8 @@ sha256 = ""
 doc_id = "hesperian-wtind"
 title = "Hesperian — Where There Is No Doctor"
 filename = "hesperian-where-there-is-no-doctor.pdf"
-url = "https://archive.org/download/Where_There_Is_No_Doctor_A_Village_Health_Care_Handbook_David_Werner/Where_There_Is_No_Doctor_A_Village_Health_Care_Handbook_David_Werner.pdf"
-sha256 = ""
+url = "https://archive.org/download/WhereThereIsNoDoctor-English-DavidWerner/14.DavidWerner-WhereThereIsNoDoctor.pdf"
+sha256 = "b3ec7264ad70f126b7cfbae964e7ed8411c46fbc81f9dec0c9d6af63d00285ec"
 
 [[packs.artifacts]]
 doc_id = "hesperian-dentist"
@@ -171,8 +171,8 @@ sha256 = ""
 doc_id = "usphs-ships-medicine-chest"
 title = "USPHS The Ship's Medicine Chest and Medical Aid at Sea"
 filename = "usphs-ships-medicine-chest-and-medical-aid-at-sea.pdf"
-url = "https://archive.org/download/63611290R.nlm.nih.gov/63611290R.pdf"
-sha256 = ""
+url = "https://archive.org/download/gov.law.usphs.ships.2003/usphs.ships.2003.pdf"
+sha256 = "261edcaaa2fb1ae830665b19e4b0122e1ff16a7cec704d0e1dead3f0f815290d"
 
 [[packs.artifacts]]
 doc_id = "osha-niosh-respiratory-toolkit"

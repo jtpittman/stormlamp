@@ -12,7 +12,7 @@ WorkingDirectory=/opt/stormlamp
 EnvironmentFile=-/opt/stormlamp/.env
 ExecStartPre=/usr/bin/bash /opt/stormlamp/scripts/check-security.sh
 ExecStart=/usr/bin/docker compose up -d --remove-orphans
-ExecStartPost=/usr/bin/bash /opt/stormlamp/scripts/enforce-egress-drop.sh "${STORMLAMP_INGRESS_BRIDGE:-br-stormlamp-in}" "${STORMLAMP_WAN_BRIDGE:-br-stormlamp-wan}"
+ExecStartPost=/usr/bin/bash /opt/stormlamp/scripts/enforce-egress-drop.sh "${STORMLAMP_INGRESS_BRIDGE:-br-stormlamp-in}" "${STORMLAMP_WAN_BRIDGE:-br-storm-wan}"
 ExecStop=/usr/bin/docker compose down
 TimeoutStartSec=180
 

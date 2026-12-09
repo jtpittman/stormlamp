@@ -423,19 +423,49 @@
     map.getSource("ruler-src").setData({ type: "FeatureCollection", features: feats });
   }
 
+  // A regional extract (a city, a state, a corridor) should open on its own area. Bounds
+  // wider than a continent mean a planet or continental file: keep the configured view.
+  function regionalBounds(archive) {
+    const b = archive && archive.bounds;
+    if (!b) return null;
+    const w = Number(b.west), s = Number(b.south), e = Number(b.east), n = Number(b.north);
+    if (![w, s, e, n].every(Number.isFinite)) return null;
+    if (e - w > 60 || n - s > 40) return null;
+    return [[w, s], [e, n]];
+  }
+
+  function showArchiveArea(archive) {
+    if (!map || !archive) return false;
+    if (archive.view) {
+      map.flyTo({
+        center: [Number(archive.view.lon), Number(archive.view.lat)],
+        zoom: Number(archive.view.zoom || 11.0)
+      });
+      return true;
+    }
+    const bounds = regionalBounds(archive);
+    if (bounds) {
+      map.fitBounds(bounds, { padding: 24 });
+      return true;
+    }
+    return false;
+  }
+
   function renderJumpAndCategoryControls(quickJumps) {
     const jumpRow = document.getElementById("jump-row");
     jumpRow.innerHTML = "";
     const jumps = Array.isArray(quickJumps) && quickJumps.length > 0
       ? quickJumps
-      : [{ label: "Overview", lat: 39.5, lon: -98.35, zoom: 3.8 }];
+      : [{ label: "Overview", lat: 39.5, lon: -98.35, zoom: 3.8, overview: true }];
     jumps.forEach((j) => {
       const btn = document.createElement("button");
       btn.className = "chip";
       btn.type = "button";
       btn.textContent = String(j.label || "Jump");
       btn.addEventListener("click", () => {
-        if (map) map.flyTo({ center: [Number(j.lon), Number(j.lat)], zoom: Number(j.zoom || 11) });
+        if (map && !(j.overview && showArchiveArea(activeArchive))) {
+          map.flyTo({ center: [Number(j.lon), Number(j.lat)], zoom: Number(j.zoom || 11) });
+        }
         closeSidebarOnMobile();
       });
       jumpRow.appendChild(btn);
@@ -718,19 +748,28 @@
     const dv = data.default_view || { lat: 39.5, lon: -98.35, zoom: 3.8 };
     let initCenter = [Number(dv.lon), Number(dv.lat)];
     let initZoom = Number(dv.zoom || 3.8);
+    let initBounds = null;
     if (activeArchive && activeArchive.view) {
       initCenter = [Number(activeArchive.view.lon), Number(activeArchive.view.lat)];
       initZoom = Number(activeArchive.view.zoom || initZoom);
+    } else {
+      initBounds = regionalBounds(activeArchive);
     }
 
-    map = new maplibregl.Map({
+    // A position in the URL hash still wins over `bounds`, so shared links keep working.
+    const mapOptions = {
       container: "map",
       style: buildStyle(activeArchive, currentTheme),
       center: initCenter,
       zoom: initZoom,
       hash: true,
       maxZoom: 18
-    });
+    };
+    if (initBounds) {
+      mapOptions.bounds = initBounds;
+      mapOptions.fitBoundsOptions = { padding: 24 };
+    }
+    map = new maplibregl.Map(mapOptions);
 
     map.addControl(new maplibregl.NavigationControl(), "top-right");
     map.addControl(new maplibregl.ScaleControl({ maxWidth: 140, unit: "imperial" }), "bottom-right");
@@ -766,12 +805,7 @@
       if (!Number.isNaN(idx) && archives[idx]) {
         activeArchive = archives[idx];
         map.setStyle(buildStyle(activeArchive, currentTheme));
-        if (activeArchive.view) {
-          map.flyTo({
-            center: [Number(activeArchive.view.lon), Number(activeArchive.view.lat)],
-            zoom: Number(activeArchive.view.zoom || 11.0)
-          });
-        }
+        showArchiveArea(activeArchive);
       }
     });
 

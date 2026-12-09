@@ -45,14 +45,19 @@ The agent will:
 
 ### A. Slice a Regional Offline Vector Map (`.pmtiles`)
 
-Using the [`go-pmtiles`](https://docs.protomaps.com/pmtiles/cli) CLI, extract any city, state, or evacuation corridor into `$CORPUS_ROOT/maps/` in a few hundred megabytes:
+Extract any city, state, or evacuation corridor into `$CORPUS_ROOT/maps/` with the [`go-pmtiles`](https://docs.protomaps.com/pmtiles/cli) tool. Protomaps publishes a new world map most days and removes older ones, so look up the newest build first. You need only Docker:
 
 ```bash
-# Bounding box format: --bbox=WEST_LON,SOUTH_LAT,EAST_LON,NORTH_LAT
-pmtiles extract https://build.protomaps.com/20261128.pmtiles \
-  ./stormlamp-data/corpus/maps/regional-metro.pmtiles \
+# Run from the Stormlamp folder. Bounding box format: --bbox=WEST_LON,SOUTH_LAT,EAST_LON,NORTH_LAT
+BUILD="$(curl -fsSL https://build-metadata.protomaps.dev/builds.json | grep -o '[0-9]\{8\}\.pmtiles' | sort | tail -1)"
+docker run --rm --user "$(id -u):$(id -g)" \
+  -v "$PWD/stormlamp-data/corpus/maps:/maps" \
+  protomaps/go-pmtiles extract "https://build.protomaps.com/$BUILD" \
+  /maps/regional-metro.pmtiles \
   --bbox="-105.35,39.50,-104.60,40.05"
 ```
+
+The Denver box above downloads 83 MB in about 10 seconds on a fast connection. All of Colorado is about 520 MB and all of California about 1.5 GB; add `--dry-run` to see the size before downloading. If you have the `pmtiles` binary installed ([releases](https://github.com/protomaps/go-pmtiles/releases)), replace the `docker run … protomaps/go-pmtiles` part with `pmtiles` and write to `./stormlamp-data/corpus/maps/regional-metro.pmtiles`.
 
 Drop one or more `.pmtiles` files into `$CORPUS_ROOT/maps/`; Stormlamp discovers them automatically and serves byte-range tiles at `/maps` with zero container restart.
 

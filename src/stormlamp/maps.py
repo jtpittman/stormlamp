@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import math
 import re
+import struct
 import threading
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
@@ -338,6 +339,21 @@ def load_map_gazetteer(maps_dir: Path | None) -> MapGazetteerConfig:
     return cfg
 
 
+def read_pmtiles_bounds(path: Path) -> dict[str, float] | None:
+    """Return the west/south/east/north bounds stored in a PMTiles v3 header, if valid."""
+    try:
+        with path.open("rb") as fh:
+            header = fh.read(127)
+    except OSError:
+        return None
+    if len(header) < 127 or not header.startswith(b"PMTiles") or header[7] != 3:
+        return None
+    west, south, east, north = (v / 1e7 for v in struct.unpack("<4i", header[102:118]))
+    if not (-180.0 <= west < east <= 180.0 and -90.0 <= south < north <= 90.0):
+        return None
+    return {"west": west, "south": south, "east": east, "north": north}
+
+
 def discover_pmtiles_archives(
     maps_dir: Path,
     *,
@@ -411,6 +427,9 @@ def discover_pmtiles_archives(
                 "lon": matched_view["lon"],
                 "zoom": matched_view.get("zoom", 11.0),
             }
+        bounds = read_pmtiles_bounds(p)
+        if bounds is not None:
+            entry["bounds"] = bounds
         out.append(entry)
     return out
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Enforce zero outbound WAN/LAN connections initiated from stormlamp-ingress (br-stormlamp-in)
 # while permitting stateful replies to inbound LAN HTTP library (:8081) and chat (:8084) requests,
-# AND block RFC1918 / loopback / link-local / CGNAT lateral movement on stormlamp-wan (br-stormlamp-wan)
+# AND block RFC1918 / loopback / link-local / CGNAT lateral movement on stormlamp-wan (br-storm-wan)
 # when the optional compose.wan.yaml overlay is active.
 set -euo pipefail
 
@@ -53,7 +53,7 @@ fi
 echo "Enforced zero-egress DOCKER-USER rules on $BR"
 
 default_wan_br="${STORMLAMP_WAN_BRIDGE:-$(read_dotenv_var STORMLAMP_WAN_BRIDGE)}"
-WAN_BR="${2:-${default_wan_br:-br-stormlamp-wan}}"
+WAN_BR="${2:-${default_wan_br:-br-storm-wan}}"
 
 if ip link show "$WAN_BR" >/dev/null 2>&1; then
   for cidr in 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 169.254.0.0/16 127.0.0.0/8 100.64.0.0/10; do

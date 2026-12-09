@@ -611,6 +611,15 @@ def main(argv: list[str] | None = None) -> int:
                 "results": [asdict(i) for i in items],
             }
         )
+        failed = [i for i in items if i.status.startswith("error")]
+        if failed:
+            done = sum(1 for i in items if i.status in {"indexed", "unchanged"})
+            sys.stderr.write(
+                f"[stormlamp ingest] {len(failed)} not indexed, {done} ready: "
+                f"{', '.join(i.doc_id for i in failed)}. "
+                "Fix or remove those files and run ingest again; finished manuals are skipped.\n"
+            )
+            return 1
         return 0
 
     if args.command == "search":
@@ -770,10 +779,15 @@ def main(argv: list[str] | None = None) -> int:
         )
         tools_found = {
             name: shutil.which(name) is not None
-            for name in ("pdftohtml", "pdftoppm", "pdfimages", "docker")
+            for name in ("pdfinfo", "pdftohtml", "pdftoppm", "pdfimages", "docker")
         }
         llm_info: dict[str, Any] | None = None
-        doctor_ok = bool(tools_found["pdftohtml"] and tools_found["pdftoppm"] and len(cards) > 0)
+        doctor_ok = bool(
+            tools_found["pdfinfo"]
+            and tools_found["pdftohtml"]
+            and tools_found["pdftoppm"]
+            and len(cards) > 0
+        )
         if args.check_llm and cfg.llm_mode != "none":
             try:
                 with ClinicalLLMClient(cfg) as client:

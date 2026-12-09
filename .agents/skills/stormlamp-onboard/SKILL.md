@@ -35,7 +35,7 @@ Ask the user concise, grouped questions (skipping anything they already stated):
 
 1. **Operating Mode & Storage Preset:**
    - Disk preset for `./stormlamp fetch --preset`:
-     - `starter` (`~1 GB`): Printable binder + 20 clinical/survival PDFs (+ regional `.pmtiles` & gear manuals).
+     - `starter` (`~1.3 GB` on disk, `~150 MB` download): Printable binder + 22 clinical/survival PDFs (+ regional `.pmtiles` & gear manuals).
      - `standard` (`~35 GB`): Adds core WikiMed, iFixit, survival, and StackExchange ZIMs.
      - `full` (`~170 GB`): Adds full illustrated English Wikipedia (`opt_wikipedia_en_all_maxi`) + continental `.pmtiles`.
    - Which AI mode (`LLM_MODE` in `.env`) fits their hardware and trust preference?
@@ -65,9 +65,12 @@ Copy `.env.example` to `.env` (or run `./stormlamp up` once) and set `CORPUS_ROO
 ## Step 4: Extract Regional Offline Vector Maps (`maps/*.pmtiles` & `maps/landmarks.json`)
 
 1. **Extract Regional `.pmtiles` Basemap(s):**
+   Protomaps removes older daily builds, so look up the newest one instead of hard-coding a date. Use the Docker image when the `pmtiles` binary is not installed.
    ```bash
-   pmtiles extract https://build.protomaps.com/20261128.pmtiles \
-     "$CORPUS_ROOT/maps/<region-slug>.pmtiles" \
+   BUILD="$(curl -fsSL https://build-metadata.protomaps.dev/builds.json | grep -o '[0-9]\{8\}\.pmtiles' | sort | tail -1)"
+   docker run --rm --user "$(id -u):$(id -g)" -v "$CORPUS_ROOT/maps:/maps" \
+     protomaps/go-pmtiles extract "https://build.protomaps.com/$BUILD" \
+     "/maps/<region-slug>.pmtiles" \
      --bbox="<west_lon>,<south_lat>,<east_lon>,<north_lat>"
    ```
    Verify the file starts with magic bytes `PMTiles`.
