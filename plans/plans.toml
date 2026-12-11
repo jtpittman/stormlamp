@@ -472,6 +472,16 @@ sources = [
 ]
 
 [[stay.household.items]]
+id = "baby-sleep"
+kind = "check"
+title = "Wearable blankets (sleep sacks) for a cold house"
+why = "In a CDC review of 4,861 sudden unexpected infant deaths from 2020 to 2024, 78% of the babies had soft bedding where they slept, and 59% were sleeping on the same surface as another person or a pet. When the house is cold, dress the baby in one layer more than you're wearing; a wearable blanket can be that layer. Lay the baby on their back in their own crib or bassinet with no loose blankets. With no crib or bassinet, a box, basket, or dresser drawer with thin, firm padding will do until you can get one."
+sources = [
+  { label = "CDC MMWR 2026: sudden unexpected infant deaths, 2020–2024", url = "https://www.cdc.gov/mmwr/volumes/75/wr/mm7535a1.htm" },
+  { label = "AAP (HealthyChildren.org): A parent's guide to safe sleep", url = "https://www.healthychildren.org/English/ages-stages/baby/sleep/Pages/a-parents-guide-to-safe-sleep.aspx" },
+]
+
+[[stay.household.items]]
 id = "birth-plan"
 kind = "info"
 title = "A plan for giving birth if you can't reach the hospital"
