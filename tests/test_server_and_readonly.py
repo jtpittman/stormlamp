@@ -1092,6 +1092,7 @@ def test_bfloat16_safetensors_embedder_reranker_and_preferred_model_sorting(
 
     from stormlamp.search import (
         HybridCorpusSearcher,
+        SearchModelUnavailableError,
         build_default_embedder,
         build_default_reranker,
     )
@@ -1180,13 +1181,18 @@ def test_bfloat16_safetensors_embedder_reranker_and_preferred_model_sorting(
     monkeypatch.setitem(sys.modules, "sentence_transformers", fake_st)
 
     embed_root = tmp_path / "models_embed"
-    # 1. `.bin`-only pickle directory MUST be rejected (`AGENTS.md` Rule 1)
+    # 1. `.bin`-only pickle directory MUST be rejected (`AGENTS.md` Rule 1), loudly: a named
+    # model that can't load stops the caller instead of quietly becoming the hashed model.
     pickle_dir = embed_root / "bge-m3"
     pickle_dir.mkdir(parents=True)
     (pickle_dir / "config.json").write_text("{}", encoding="utf-8")
     (pickle_dir / "pytorch_model.bin").write_bytes(b"pickle")
-    assert build_default_embedder(embed_root, "BAAI/bge-m3").model_name.startswith("hashed-")
-    assert build_default_reranker(embed_root, "BAAI/bge-reranker-v2-m3") is None
+    with pytest.raises(SearchModelUnavailableError, match="only pickle weights") as emb_err:
+        build_default_embedder(embed_root, "BAAI/bge-m3")
+    assert emb_err.value.setting == "EMBED_MODEL_NAME"
+    with pytest.raises(SearchModelUnavailableError, match="no folder") as rr_err:
+        build_default_reranker(embed_root, "BAAI/bge-reranker-v2-m3")
+    assert rr_err.value.setting == "RERANK_MODEL_NAME"
 
     # 2. Corrupt first candidate (`bge-m3`) MUST continue to valid second candidate (`BAAI--bge-m3`)!
     (pickle_dir / "model.safetensors").write_bytes(b"stub")

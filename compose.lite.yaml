@@ -1,5 +1,7 @@
 # Low-RAM / No-LLM 3-Container Static Mode (~150-250 MB RAM with hashed + FTS5 search;
-# ~1.5-2.3 GB RAM if LITE_EMBED_MODEL_NAME=BAAI/bge-m3 weights are explicitly enabled).
+# LITE_EMBED_MODEL_NAME=BAAI/bge-small-en-v1.5 adds about 350 MB of RAM).
+# The index must be built with the same model: run `./stormlamp ingest` with EMBED_MODEL_NAME
+# set to the LITE_EMBED_MODEL_NAME value, or /healthz reports a model mismatch.
 # Mounts /corpus strictly read-only and restricts :8081, :8083, and :8084 to
 # /emergency*, /maps*, /kiwix*, and /healthz (404 on /tools*, /mcp*, and /v1*).
 # Usage: docker compose -f compose.yaml -f compose.lite.yaml up -d --build

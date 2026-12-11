@@ -29,6 +29,8 @@ from stormlamp.fetcher import (
     VerificationError,
     fetch_packs,
     resolve_artifact_path,
+    search_model_fix_hint,
+    search_model_statuses,
     verify_corpus,
     verify_magic_header,
 )
@@ -46,9 +48,14 @@ from stormlamp.manifest import (
     load_manifest,
 )
 from stormlamp.search import (
+    Embedder,
+    HashedClinicalEmbedder,
     HybridCorpusSearcher,
+    Reranker,
+    SearchModelUnavailableError,
     build_default_embedder,
     build_default_reranker,
+    resolve_search_model_precision,
 )
 from stormlamp.server import OFFLINE_SEARCH_MODEL_ID, _match_golden_cards, create_app
 from stormlamp.web_agent import save_custom_zim_from_url
@@ -166,8 +173,9 @@ def _build_parser() -> argparse.ArgumentParser:
         choices=["starter", "standard", "full"],
         default=None,
         help=(
-            "Disk-budget preset: 'starter' (~1 GB core PDFs + binder), "
-            "'standard' (~35 GB default PDFs + WikiMed/ZIMs), or 'full' (~170 GB all packs)"
+            "Disk-budget preset: 'starter' (~150 MB core PDFs + binder), "
+            "'standard' (~35 GB default PDFs + WikiMed/ZIMs), or 'full' (~170 GB all packs). "
+            "Every preset also downloads the search models (~1.3 GB with the defaults)"
         ),
     )
     p_fetch.add_argument("--pack", action="append", default=None, help="Specific pack ID(s) to fetch")
@@ -183,6 +191,11 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Check upstream for newer Kiwix monthly ZIMs or updated manifest pins and upgrade in place",
     )
     p_fetch.add_argument("--allow-file-urls", action="store_true", help="Allow file:// local mirror URLs")
+    p_fetch.add_argument(
+        "--skip-search-models",
+        action="store_true",
+        help="Don't download the search models named by EMBED_MODEL_NAME and RERANK_MODEL_NAME",
+    )
 
     p_verify = sub.add_parser("verify", help="Verify SHA-256 digests and magic headers in CORPUS_ROOT")
     p_verify.add_argument("--pack", action="append", default=None, help="Specific pack ID(s) to verify")
@@ -490,7 +503,51 @@ def _resolve_settings(args: argparse.Namespace) -> OffgridSettings:
     return load_settings(dotenv_path=args.dotenv, overrides=overrides)
 
 
+class _CliError(Exception):
+    """Stop the command: print the message on stderr and exit with status 1."""
+
+
+def _search_model_message(cfg: OffgridSettings, exc: SearchModelUnavailableError) -> str:
+    try:
+        manifest: CorpusManifest | None = load_manifest(cfg.manifest_path)
+    except (OSError, ValueError):
+        manifest = None
+    return f"{exc} {search_model_fix_hint(manifest, exc.setting, exc.model_name)}"
+
+
+def _search_embedder(cfg: OffgridSettings) -> Embedder:
+    try:
+        return build_default_embedder(
+            cfg.models_embed_root, cfg.embed_model_name, precision=cfg.search_model_precision
+        )
+    except SearchModelUnavailableError as exc:
+        raise _CliError(_search_model_message(cfg, exc)) from exc
+
+
+def _search_reranker(cfg: OffgridSettings) -> Reranker | None:
+    try:
+        return build_default_reranker(
+            cfg.models_embed_root, cfg.rerank_model_name, precision=cfg.search_model_precision
+        )
+    except SearchModelUnavailableError as exc:
+        raise _CliError(_search_model_message(cfg, exc)) from exc
+
+
+def _warn_index_coverage(searcher: HybridCorpusSearcher) -> None:
+    problem = searcher.embedding_coverage().problem()
+    if problem:
+        sys.stderr.write(f"Warning: {problem}\n")
+
+
 def main(argv: list[str] | None = None) -> int:
+    try:
+        return _main(argv)
+    except _CliError as exc:
+        sys.stderr.write(f"{exc}\n")
+        return 1
+
+
+def _main(argv: list[str] | None = None) -> int:
     parser = _build_parser()
     args = parser.parse_args(argv)
 
@@ -551,6 +608,17 @@ def main(argv: list[str] | None = None) -> int:
             if any(s.path.suffix.lower() == ".zim" and s.status == "fetched" for s in statuses):
                 with contextlib.suppress(OSError):
                     write_kiwix_library_xml(cfg.corpus_root / "zims")
+            model_statuses = (
+                []
+                if args.skip_search_models
+                else search_model_statuses(
+                    manifest,
+                    embed_model_name=cfg.embed_model_name,
+                    rerank_model_name=cfg.rerank_model_name,
+                    models_embed_root=cfg.models_embed_root,
+                    verify_only=False,
+                )
+            )
         except (VerificationError, httpx.HTTPError, OSError) as exc:
             sys.stderr.write(f"Fetch failed: {exc}\n")
             return 1
@@ -559,6 +627,7 @@ def main(argv: list[str] | None = None) -> int:
                 "preset": args.preset,
                 "update": bool(args.update),
                 "results": [asdict(s) for s in statuses],
+                "search_models": [asdict(s) for s in model_statuses],
             }
         )
         return 0
@@ -571,9 +640,17 @@ def main(argv: list[str] | None = None) -> int:
             pack_ids=args.pack,
             include_optional=bool(args.include_optional),
         )
-        mismatches = [s for s in statuses if s.status == "mismatch"]
+        model_statuses = search_model_statuses(
+            manifest,
+            embed_model_name=cfg.embed_model_name,
+            rerank_model_name=cfg.rerank_model_name,
+            models_embed_root=cfg.models_embed_root,
+            verify_only=True,
+        )
+        every_status = [s.status for s in statuses] + [s.status for s in model_statuses]
+        mismatches = [st for st in every_status if st == "mismatch"]
         unpinned = [s for s in statuses if s.status == "unpinned"]
-        missing = [s for s in statuses if s.status == "missing"]
+        missing = [st for st in every_status if st == "missing"]
         ok = (not mismatches) and (not unpinned) and (not (args.require_present and missing))
         _emit_json(
             {
@@ -582,13 +659,14 @@ def main(argv: list[str] | None = None) -> int:
                 "unpinned_count": len(unpinned),
                 "missing_count": len(missing),
                 "results": [asdict(s) for s in statuses],
+                "search_models": [asdict(s) for s in model_statuses],
             }
         )
         return 0 if ok else 1
 
     if args.command == "ingest":
         manifest = load_manifest(cfg.manifest_path)
-        embedder = build_default_embedder(cfg.models_embed_root, cfg.embed_model_name)
+        embedder = _search_embedder(cfg)
         dpi = int(args.dpi) if args.dpi is not None else cfg.pdf_render_dpi
         try:
             items = ingest_corpus(
@@ -623,14 +701,15 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.command == "search":
-        embedder = build_default_embedder(cfg.models_embed_root, cfg.embed_model_name)
-        reranker = build_default_reranker(cfg.models_embed_root, cfg.rerank_model_name)
+        embedder = _search_embedder(cfg)
+        reranker = _search_reranker(cfg)
         searcher = HybridCorpusSearcher(
             cfg.index_db_path,
             public_base_url=cfg.public_base_url,
             embedder=embedder,
             reranker=reranker,
         )
+        _warn_index_coverage(searcher)
         zim_mgr = ZimCorpusManager(cfg.zims_dir, public_base_url=cfg.public_base_url)
         hits = searcher.search(args.query, top_k=args.top_k, category=args.category)
         zim_hits = zim_mgr.search_all(args.query, limit=4)
@@ -644,14 +723,15 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.command == "ask":
-        embedder = build_default_embedder(cfg.models_embed_root, cfg.embed_model_name)
-        reranker = build_default_reranker(cfg.models_embed_root, cfg.rerank_model_name)
+        embedder = _search_embedder(cfg)
+        reranker = _search_reranker(cfg)
         searcher = HybridCorpusSearcher(
             cfg.index_db_path,
             public_base_url=cfg.public_base_url,
             embedder=embedder,
             reranker=reranker,
         )
+        _warn_index_coverage(searcher)
         zim_mgr = ZimCorpusManager(cfg.zims_dir, public_base_url=cfg.public_base_url)
         _, cards = load_binder_modules_and_cards(
             cfg.binder_dir, custom_binder_dir=cfg.corpus_root / "binder"
@@ -730,14 +810,15 @@ def main(argv: list[str] | None = None) -> int:
         if args.limit is not None:
             cases = cases[: max(1, args.limit)]
 
-        embedder = build_default_embedder(cfg.models_embed_root, cfg.embed_model_name)
-        reranker = build_default_reranker(cfg.models_embed_root, cfg.rerank_model_name)
+        embedder = _search_embedder(cfg)
+        reranker = _search_reranker(cfg)
         searcher = HybridCorpusSearcher(
             cfg.index_db_path,
             public_base_url=cfg.public_base_url,
             embedder=embedder,
             reranker=reranker,
         )
+        _warn_index_coverage(searcher)
         _, cards = load_binder_modules_and_cards(
             cfg.binder_dir, custom_binder_dir=cfg.corpus_root / "binder"
         )
@@ -768,12 +849,36 @@ def main(argv: list[str] | None = None) -> int:
         return 0 if summary.gate_passed else 2
 
     if args.command == "doctor":
-        embedder = build_default_embedder(cfg.models_embed_root, cfg.embed_model_name)
+        search_problems: list[str] = []
+        embedder_loaded = True
+        try:
+            embedder = build_default_embedder(
+                cfg.models_embed_root, cfg.embed_model_name, precision=cfg.search_model_precision
+            )
+        except SearchModelUnavailableError as exc:
+            search_problems.append(_search_model_message(cfg, exc))
+            embedder = HashedClinicalEmbedder()
+            embedder_loaded = False
+        reranker_loaded = False
+        try:
+            reranker_loaded = (
+                build_default_reranker(
+                    cfg.models_embed_root,
+                    cfg.rerank_model_name,
+                    precision=cfg.search_model_precision,
+                )
+                is not None
+            )
+        except SearchModelUnavailableError as exc:
+            search_problems.append(_search_model_message(cfg, exc))
         searcher = HybridCorpusSearcher(
             cfg.index_db_path,
             public_base_url=cfg.public_base_url,
             embedder=embedder,
         )
+        coverage = searcher.embedding_coverage()
+        if embedder_loaded and coverage.problem():
+            search_problems.append(coverage.problem())
         _, cards = load_binder_modules_and_cards(
             cfg.binder_dir, custom_binder_dir=cfg.corpus_root / "binder"
         )
@@ -787,6 +892,7 @@ def main(argv: list[str] | None = None) -> int:
             and tools_found["pdftohtml"]
             and tools_found["pdftoppm"]
             and len(cards) > 0
+            and not search_problems
         )
         if args.check_llm and cfg.llm_mode != "none":
             try:
@@ -816,6 +922,17 @@ def main(argv: list[str] | None = None) -> int:
                 "host_binaries": tools_found,
                 "tier0_cards": len(cards),
                 "embedder": embedder.model_name,
+                "search": {
+                    "embed_model_name": cfg.embed_model_name,
+                    "embedder_loaded": embedder_loaded,
+                    "rerank_model_name": cfg.rerank_model_name,
+                    "reranker_loaded": reranker_loaded,
+                    "precision": resolve_search_model_precision(cfg.search_model_precision),
+                    "index_vectors": coverage.status,
+                    "indexed_sections": coverage.chunks,
+                    "sections_with_vectors": coverage.matching,
+                    "problems": search_problems,
+                },
                 "corpus_stats": searcher.stats(),
                 "llm_safety": llm_info,
             }
@@ -876,7 +993,7 @@ def main(argv: list[str] | None = None) -> int:
                         part.unlink(missing_ok=True)
 
             manifest = load_manifest(cfg.manifest_path)
-            embedder = build_default_embedder(cfg.models_embed_root, cfg.embed_model_name)
+            embedder = _search_embedder(cfg)
             items = ingest_corpus(
                 manifest,
                 cfg.corpus_root,
@@ -981,7 +1098,7 @@ def main(argv: list[str] | None = None) -> int:
                 indexed_items: list[dict[str, Any]] = []
                 if has_docs and cfg.manifest_path.is_file():
                     manifest = load_manifest(cfg.manifest_path)
-                    embedder = build_default_embedder(cfg.models_embed_root, cfg.embed_model_name)
+                    embedder = _search_embedder(cfg)
                     indexed_items = [
                         asdict(it)
                         for it in ingest_corpus(

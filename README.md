@@ -81,12 +81,13 @@ git clone https://github.com/jtpittman/stormlamp.git && cd stormlamp
 #    --preset starter  (~150 MB download, ~1.3 GB on disk after step 2: printable binder + 22 clinical/survival PDFs)
 #    --preset standard (~35 GB: starter + WikiMed, iFixit, survival & StackExchange ZIMs)
 #    --preset full     (~170 GB: standard + full English Wikipedia & continental maps)
+#    Every preset also downloads the library search models (~1.3 GB; see "Library Search Models").
 ./stormlamp fetch --preset starter --trust-first-use
 
 # 2. Build the table-preserving FTS5 + vector index & 200-DPI page scans.
-#    The starter set took 11 to 20 minutes on a desktop PC; a small board like a Raspberry Pi
-#    will take longer. It prints progress as it goes. You can stop it and run it again:
-#    finished manuals are skipped.
+#    The starter set took about 15 minutes on a 16-core desktop PC; a small board like a
+#    Raspberry Pi will take longer. It prints progress as it goes. You can stop it and run it
+#    again: finished manuals are skipped.
 ./stormlamp ingest
 
 # 3. Auto-create .env (with random TOOL_SERVER_API_KEY) and start containers
@@ -99,8 +100,21 @@ Edit `.env` to point `LLM_BASE_URL` at any OpenAI-compatible `/v1` endpoint:
 
 - **macOS / Windows (`Ollama` or `LM Studio`):** Works out of the box (`LLM_MODE=local`, `LLM_BASE_URL=http://host.docker.internal:11434/v1`, or `:1234/v1` for LM Studio).
 - **Linux with `127.0.0.1` Ollama / `llama.cpp`:** Set `LLM_BASE_URL=http://127.0.0.1:11434/v1` (`./stormlamp up` automatically enables `compose.linux-hostnet.yaml`).
-- **No LLM (`~73 MiB` RAM Lite mode):** Set `LLM_MODE=none`, `EMBED_MODEL_NAME=hashed`, `RERANK_MODEL_NAME=none` before `./stormlamp ingest`, then `./stormlamp up` (automatically enables `compose.lite.yaml`).
+- **No LLM (`~73 MiB` RAM Lite mode):** Run `./stormlamp up` once to create `.env`, set `LLM_MODE=none`, `EMBED_MODEL_NAME=hashed`, `RERANK_MODEL_NAME=none` in it before step 1 (so `fetch` skips the search models), then run the three steps (`./stormlamp up` automatically enables `compose.lite.yaml`).
 - **OpenRouter / OpenAI + Local Blackout Failover:** Set `LLM_MODE=hybrid`, `LLM_BASE_URL=https://openrouter.ai/api/v1`, `OPENAI_API_KEY=sk-or-v1-...`, `OPENAI_MODEL=anthropic/claude-sonnet-4`, and optional `FALLBACK_LLM_BASE_URL=http://host.docker.internal:11434/v1`. Browser clients never receive your cloud `OPENAI_API_KEY`.
+
+#### Library Search Models (`.env`)
+
+Library search matches keywords and meaning ("baby not breathing" finds newborn resuscitation pages), then a reranker re-sorts the top results. `./stormlamp fetch` downloads both models from Hugging Face at a pinned commit and checks every file's SHA-256. Measured on a 16-core desktop PC with the starter set plus a household's own manuals (14,761 indexed sections) and the 54-case retrieval check:
+
+| `EMBED_MODEL_NAME` + `RERANK_MODEL_NAME` | Download | Per search | RAM for search | 54-case check |
+| :--- | :--- | :--- | :--- | :--- |
+| `BAAI/bge-small-en-v1.5` + `BAAI/bge-reranker-base` (default) | 1.3 GB | 1.8 s | 2.0 GB | 52 |
+| `BAAI/bge-base-en-v1.5` + `BAAI/bge-reranker-base` | 1.6 GB | 1.8 s | 2.3 GB | 53 |
+| `BAAI/bge-small-en-v1.5` + `none` | 0.13 GB | 0.2 s | 0.6 GB | 50 |
+| `hashed` + `none` (Raspberry Pi, Lite mode) | none | 0.1 s | 0.3 GB | 49 |
+
+`fetch` also offers `BAAI/bge-large-en-v1.5` and `BAAI/bge-reranker-v2-m3`; they're slower and scored no higher. After changing `EMBED_MODEL_NAME`, run `./stormlamp ingest` again. If a model named in `.env` is missing, `ingest` and `search` stop and say what to run; the running app keeps serving the library and reports the problem at `/healthz` and in `./stormlamp doctor`.
 
 #### Open Your Appliance
 

@@ -12,9 +12,16 @@ from typing import Literal
 SAFE_ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,120}$")
 SAFE_FILENAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,180}$")
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+HF_REPO_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,95}/[A-Za-z0-9][A-Za-z0-9._-]{0,95}$")
+GIT_COMMIT_RE = re.compile(r"^[0-9a-f]{40}$")
+# Model files may sit one folder deep (sentence-transformers keeps `1_Pooling/config.json`).
+MODEL_FILE_RE = re.compile(r"^(?:[A-Za-z0-9_][A-Za-z0-9._-]{0,120}/)?[A-Za-z0-9_][A-Za-z0-9._-]{0,180}$")
+# Weights, configs, and tokenizers only: no pickle (.bin/.pt/.pkl) or ONNX graphs.
+MODEL_FILE_SUFFIXES = (".safetensors", ".json", ".txt", ".model")
 
 PackKind = Literal["binder", "pdf", "zim", "pmtiles", "custom_dir"]
 TrustLevel = Literal["curated_clinical", "official_agency", "community_zim", "user_local"]
+SearchModelRole = Literal["embedder", "reranker"]
 
 
 def validate_safe_slug(value: str, field_name: str = "id") -> str:
@@ -75,17 +82,56 @@ class ManifestPack:
 
 
 @dataclass(frozen=True, slots=True)
+class ManifestModelFile:
+    path: str
+    sha256: str
+    size_bytes: int
+
+
+@dataclass(frozen=True, slots=True)
+class ManifestSearchModel:
+    """A search model `stormlamp fetch` downloads from Hugging Face at a pinned commit."""
+
+    name: str
+    role: SearchModelRole
+    revision: str
+    license: str
+    description: str
+    files: tuple[ManifestModelFile, ...]
+
+    @property
+    def dir_name(self) -> str:
+        """Folder under `MODELS_EMBED_ROOT`; the first place the search loaders look."""
+        return self.name.split("/")[-1]
+
+    @property
+    def total_bytes(self) -> int:
+        return sum(f.size_bytes for f in self.files)
+
+    def file_url(self, model_file: ManifestModelFile) -> str:
+        return f"https://huggingface.co/{self.name}/resolve/{self.revision}/{model_file.path}"
+
+
+@dataclass(frozen=True, slots=True)
 class CorpusManifest:
     schema_version: int
     profile_name: str
     description: str
     packs: tuple[ManifestPack, ...]
+    search_models: tuple[ManifestSearchModel, ...] = ()
 
     def get_pack(self, pack_id: str) -> ManifestPack:
         for pack in self.packs:
             if pack.id == pack_id:
                 return pack
         raise KeyError(f"Unknown pack id {pack_id!r}")
+
+    def find_search_model(self, name: str) -> ManifestSearchModel | None:
+        wanted = name.strip().lower()
+        for model in self.search_models:
+            if model.name.lower() == wanted:
+                return model
+        return None
 
     def select_packs(
         self,
@@ -223,7 +269,52 @@ def load_manifest(path: Path) -> CorpusManifest:
         profile_name=str(raw.get("profile_name", "core")),
         description=str(raw.get("description", "")),
         packs=tuple(packs),
+        search_models=_parse_search_models(raw.get("search_models", [])),
     )
+
+
+def _parse_search_models(raw_models: list[dict[str, object]]) -> tuple[ManifestSearchModel, ...]:
+    models: list[ManifestSearchModel] = []
+    seen: set[str] = set()
+    for m_raw in raw_models:
+        name = str(m_raw["name"]).strip()
+        if not HF_REPO_RE.match(name) or ".." in name:
+            raise ValueError(f"Invalid search model name {name!r} (expected org/name)")
+        if name.lower() in seen:
+            raise ValueError(f"Duplicate search model in manifest: {name}")
+        seen.add(name.lower())
+        role = str(m_raw["role"]).strip()
+        if role not in ("embedder", "reranker"):
+            raise ValueError(f"Invalid role {role!r} for search model {name}")
+        revision = str(m_raw["revision"]).strip().lower()
+        if not GIT_COMMIT_RE.match(revision):
+            raise ValueError(f"Search model {name} must pin a 40-character commit, not {revision!r}")
+        files: list[ManifestModelFile] = []
+        files_raw = m_raw.get("files", [])
+        if not isinstance(files_raw, list):
+            raise ValueError(f"Search model {name}: files must be a list")
+        for f_raw in files_raw:
+            path = str(f_raw["path"]).strip()
+            if not MODEL_FILE_RE.match(path) or ".." in path or not path.endswith(MODEL_FILE_SUFFIXES):
+                raise ValueError(f"Search model {name}: unsafe or unsupported file {path!r}")
+            sha = str(f_raw["sha256"]).strip().lower()
+            if not SHA256_RE.match(sha):
+                raise ValueError(f"Search model {name}: invalid sha256 for {path}")
+            files.append(ManifestModelFile(path=path, sha256=sha, size_bytes=int(f_raw["size_bytes"])))
+        paths = {f.path for f in files}
+        if "config.json" not in paths or not any(p.endswith(".safetensors") for p in paths):
+            raise ValueError(f"Search model {name} must list config.json and .safetensors weights")
+        models.append(
+            ManifestSearchModel(
+                name=name,
+                role=role,  # type: ignore[arg-type]
+                revision=revision,
+                license=str(m_raw.get("license", "")).strip(),
+                description=str(m_raw.get("description", "")).strip(),
+                files=tuple(files),
+            )
+        )
+    return tuple(models)
 
 
 def _parse_single_card(

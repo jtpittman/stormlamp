@@ -38,6 +38,7 @@ Ask the user concise, grouped questions (skipping anything they already stated):
      - `starter` (`~1.3 GB` on disk, `~150 MB` download): Printable binder + 22 clinical/survival PDFs (+ regional `.pmtiles` & gear manuals).
      - `standard` (`~35 GB`): Adds core WikiMed, iFixit, survival, and StackExchange ZIMs.
      - `full` (`~170 GB`): Adds full illustrated English Wikipedia (`opt_wikipedia_en_all_maxi`) + continental `.pmtiles`.
+     - Every preset also downloads the library search models named in `.env` (`~1.3 GB` with the defaults; nothing with `EMBED_MODEL_NAME=hashed` and `RERANK_MODEL_NAME=none`).
    - Which AI mode (`LLM_MODE` in `.env`) fits their hardware and trust preference?
      - `none`: Read-only 3-container Lite mode (`~73 MiB` RAM with `EMBED_MODEL_NAME=hashed`, `RERANK_MODEL_NAME=none`), zero LLM.
      - `navigator`: LLM translates lay questions into search terms only; returns verbatim manual pages & scans with zero AI-generated prose.
@@ -58,6 +59,7 @@ Copy `.env.example` to `.env` (or run `./stormlamp up` once) and set `CORPUS_ROO
 - **macOS / Windows Docker Desktop:** `LLM_BASE_URL=http://host.docker.internal:11434/v1`
 - **Linux host with `127.0.0.1` Ollama / `llama.cpp`:** `LLM_BASE_URL=http://127.0.0.1:11434/v1` (`./stormlamp up` auto-selects `compose.linux-hostnet.yaml`).
 - **Lite / No-LLM mode (`LLM_MODE=none`):** Set `EMBED_MODEL_NAME=hashed` and `RERANK_MODEL_NAME=none` in `.env` BEFORE running `./stormlamp ingest`.
+- **Library search models:** Keep the defaults (`EMBED_MODEL_NAME=BAAI/bge-small-en-v1.5`, `RERANK_MODEL_NAME=BAAI/bge-reranker-base`) on a PC or mini-PC. They need about 2 GB of RAM for search; on a 16-core desktop each search took about 1.8 s. On a Raspberry Pi or a host with less RAM, set `EMBED_MODEL_NAME=hashed` and `RERANK_MODEL_NAME=none`. If searches feel slow on a small CPU, set only `RERANK_MODEL_NAME=none` (well under a second per search, with 2 more misses on the 54-case check). Decide before Step 5: `fetch` downloads the models `.env` names, and a different `EMBED_MODEL_NAME` later means running `./stormlamp ingest` again.
 - **AI modes:** Ensure `WEBUI_SECRET_KEY` is a fresh random 32-byte hex string.
 
 ---
@@ -86,6 +88,7 @@ Copy `.env.example` to `.env` (or run `./stormlamp up` once) and set `CORPUS_ROO
    ./stormlamp fetch --preset starter --trust-first-use
    ```
    *(Or `standard` / `full`, plus `--pack opt_zim_veterinary_pets` when household has pets.)*
+   This also downloads the search models named in `.env` from Hugging Face at the commit pinned in `manifest.toml` and checks every file's SHA-256. If `ingest` later stops with "Search model ... can't be loaded", run `./stormlamp fetch` again or follow the fix it prints.
 2. **Fetch Official `%PDF-` Hardware Manuals & Tailored `.md` Guides:**
    ```bash
    ./stormlamp add-doc --filename "<clean-slug>.pdf" "https://..."
@@ -98,7 +101,8 @@ Copy `.env.example` to `.env` (or run `./stormlamp up` once) and set `CORPUS_ROO
 
 1. Run `./scripts/check-security.sh` and `./stormlamp up`.
 2. Verify live endpoints:
-   - `curl -fsS http://127.0.0.1:8083/healthz`
+   - `curl -fsS http://127.0.0.1:8083/healthz` (`search_models.ok` must be `true`; otherwise `search_models.problems` says what's wrong and what to run)
+   - `./stormlamp doctor` (its `search` block reports the same checks)
    - `curl -fsS http://127.0.0.1:8083/emergency/maps/catalog.json`
    - `./stormlamp binder lint`
    - `./stormlamp eval --mode retrieval`

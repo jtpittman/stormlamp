@@ -14,10 +14,10 @@ import re
 import sqlite3
 import unicodedata
 import urllib.parse
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Protocol
+from typing import Protocol, TypeVar
 
 import numpy as np
 from numpy.typing import NDArray
@@ -647,8 +647,8 @@ class Reranker(Protocol):
 class HashedClinicalEmbedder:
     """Deterministic offline zero-weight L2-normalized embedder (384-d float32).
 
-    Used automatically when `BAAI/bge-m3` local weights are not present so hybrid vector
-    indexing, storage, and RRF fusion execute deterministically offline.
+    The basic built-in search model, chosen with `EMBED_MODEL_NAME=hashed` (for example on a
+    low-RAM Pi). It needs no download; its neighbours share word fragments, not meaning.
     """
 
     def __init__(self, dim: int = 384) -> None:
@@ -693,6 +693,79 @@ class HashedClinicalEmbedder:
         return mat
 
 
+HASHED_EMBEDDER_SETTINGS = frozenset(
+    {"", "none", "off", "hashed", "hashed-clinical-v1", "hashed-clinical-v1-384"}
+)
+NO_RERANKER_SETTINGS = frozenset({"", "none", "off", "disabled", "false"})
+SEARCH_MODEL_PRECISIONS = ("auto", "float32", "bfloat16")
+
+
+def is_hashed_embedder_setting(embed_model_name: str) -> bool:
+    """True when `EMBED_MODEL_NAME` asks for the basic built-in (hashed) search model."""
+    return embed_model_name.strip().lower() in HASHED_EMBEDDER_SETTINGS
+
+
+def is_reranker_disabled_setting(rerank_model_name: str) -> bool:
+    """True when `RERANK_MODEL_NAME` turns the reranker off."""
+    return rerank_model_name.strip().lower() in NO_RERANKER_SETTINGS
+
+
+class SearchModelUnavailableError(RuntimeError):
+    """A search model named in the settings can't be loaded.
+
+    `setting` is the `.env` key (`EMBED_MODEL_NAME` or `RERANK_MODEL_NAME`). Callers that know
+    the manifest append what to run (see `fetcher.search_model_fix_hint`).
+    `missing_dependency` means PyTorch or sentence-transformers is missing, so downloading
+    the model again won't help.
+    """
+
+    def __init__(
+        self,
+        setting: str,
+        model_name: str,
+        problems: list[str],
+        *,
+        missing_dependency: bool = False,
+    ) -> None:
+        self.setting = setting
+        self.model_name = model_name
+        self.problems = problems
+        self.missing_dependency = missing_dependency
+        super().__init__(
+            f"Search model {model_name} ({setting}) can't be loaded: {'; '.join(problems)}."
+        )
+
+
+def cpu_has_native_bf16(cpuinfo_text: str | None = None) -> bool:
+    """True when an x86 CPU has bfloat16 dot-product instructions (AVX512-BF16 or AMX-BF16).
+
+    Without them PyTorch emulates bfloat16 on the CPU, which is much slower than float32
+    (measured on an AVX-512 desktop without BF16). Arm CPUs stay on float32 until measured.
+    """
+    if cpuinfo_text is None:
+        try:
+            cpuinfo_text = Path("/proc/cpuinfo").read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return False
+    for line in cpuinfo_text.splitlines():
+        key, _, value = line.partition(":")
+        if key.strip() == "flags":
+            return bool({"avx512_bf16", "amx_bf16"} & set(value.split()))
+    return False
+
+
+def resolve_search_model_precision(setting: str, *, cpuinfo_text: str | None = None) -> str:
+    """Map `SEARCH_MODEL_PRECISION` (auto, float32, bfloat16) to the dtype the models load in."""
+    choice = setting.strip().lower() or "auto"
+    if choice == "auto":
+        return "bfloat16" if cpu_has_native_bf16(cpuinfo_text) else "float32"
+    if choice in SEARCH_MODEL_PRECISIONS:
+        return choice
+    raise ValueError(
+        f"SEARCH_MODEL_PRECISION must be one of {', '.join(SEARCH_MODEL_PRECISIONS)}, not {setting!r}"
+    )
+
+
 def _has_safetensors_weights(model_dir: Path) -> bool:
     """Return True only when `config.json` and `.safetensors` weights exist (no pickle `.bin`)."""
     if not model_dir.is_dir() or not (model_dir / "config.json").is_file():
@@ -700,10 +773,38 @@ def _has_safetensors_weights(model_dir: Path) -> bool:
     return any(model_dir.glob("*.safetensors"))
 
 
-class LocalSentenceTransformerEmbedder:
-    """Offline-strict `BAAI/bge-m3` (or compatible local `.safetensors` directory) embedder."""
+def _model_dir_problem(model_dir: Path) -> str:
+    """Say why `model_dir` can't be loaded (it failed `_has_safetensors_weights`)."""
+    if not model_dir.is_dir():
+        return f"no folder {model_dir}"
+    if not (model_dir / "config.json").is_file():
+        return f"{model_dir} has no config.json"
+    if any(model_dir.glob("*.bin")) or any(model_dir.glob("*.pt")):
+        return f"{model_dir} has only pickle weights (.bin); Stormlamp loads .safetensors only"
+    return f"{model_dir} has no .safetensors weights"
 
-    def __init__(self, model_dir: Path, model_name: str = "BAAI/bge-m3") -> None:
+
+def search_model_dirs(models_embed_root: Path, model_name: str) -> list[Path]:
+    """Folders searched for a model, in order: `<root>/<short name>`, then `<root>/<org>--<name>`."""
+    return [
+        models_embed_root / model_name.split("/")[-1],
+        models_embed_root / model_name.replace("/", "--"),
+    ]
+
+
+def _torch_dtype(torch_mod: object, precision: str) -> object:
+    return getattr(torch_mod, "bfloat16" if precision == "bfloat16" else "float32")
+
+
+class LocalSentenceTransformerEmbedder:
+    """Offline-strict sentence-transformers embedder loaded from a local `.safetensors` folder."""
+
+    def __init__(
+        self,
+        model_dir: Path,
+        model_name: str = "BAAI/bge-small-en-v1.5",
+        precision: str = "auto",
+    ) -> None:
         if not _has_safetensors_weights(model_dir):
             raise ValueError(
                 f"Model directory {model_dir} must contain config.json and .safetensors weights"
@@ -714,12 +815,14 @@ class LocalSentenceTransformerEmbedder:
         from sentence_transformers import SentenceTransformer
 
         self._model_name = model_name
+        self._precision = resolve_search_model_precision(precision)
+        dtype = _torch_dtype(torch, self._precision)
         try:
             self._model = SentenceTransformer(
                 str(model_dir),
                 device="cpu",
                 local_files_only=True,
-                model_kwargs={"torch_dtype": torch.bfloat16, "use_safetensors": True},
+                model_kwargs={"torch_dtype": dtype, "use_safetensors": True},
             )
         except TypeError:
             try:
@@ -732,8 +835,8 @@ class LocalSentenceTransformerEmbedder:
             except TypeError:
                 self._model = SentenceTransformer(str(model_dir), device="cpu", local_files_only=True)
         params = list(self._model.parameters())
-        if params and params[0].dtype == torch.float32:
-            self._model.to(dtype=torch.bfloat16)
+        if params and params[0].dtype != dtype:
+            self._model.to(dtype=dtype)
         cur_max_seq = getattr(self._model, "max_seq_length", None)
         if isinstance(cur_max_seq, int) and cur_max_seq > 1024:
             self._model.max_seq_length = 1024
@@ -752,6 +855,10 @@ class LocalSentenceTransformerEmbedder:
     @property
     def dim(self) -> int:
         return self._dim
+
+    @property
+    def precision(self) -> str:
+        return self._precision
 
     def encode(self, texts: list[str]) -> NDArray[np.float32]:
         if not texts:
@@ -788,9 +895,9 @@ class LocalSentenceTransformerEmbedder:
 
 
 class LocalCrossEncoderReranker:
-    """Offline-strict `BAAI/bge-reranker-v2-m3` `.safetensors` cross-encoder reranker."""
+    """Offline-strict cross-encoder reranker loaded from a local `.safetensors` folder."""
 
-    def __init__(self, model_dir: Path) -> None:
+    def __init__(self, model_dir: Path, precision: str = "auto") -> None:
         if not _has_safetensors_weights(model_dir):
             raise ValueError(
                 f"Reranker directory {model_dir} must contain config.json and .safetensors weights"
@@ -800,13 +907,15 @@ class LocalCrossEncoderReranker:
         import torch
         from sentence_transformers import CrossEncoder
 
+        self._precision = resolve_search_model_precision(precision)
+        dtype = _torch_dtype(torch, self._precision)
         try:
             self._ce = CrossEncoder(
                 str(model_dir),
                 max_length=384,
                 device="cpu",
                 local_files_only=True,
-                model_kwargs={"torch_dtype": torch.bfloat16, "use_safetensors": True},
+                model_kwargs={"torch_dtype": dtype, "use_safetensors": True},
             )
         except TypeError:
             try:
@@ -820,8 +929,12 @@ class LocalCrossEncoderReranker:
             except TypeError:
                 self._ce = CrossEncoder(str(model_dir), device="cpu", local_files_only=True)
         params = list(self._ce.model.parameters())
-        if params and params[0].dtype == torch.float32:
-            self._ce.model.to(dtype=torch.bfloat16)
+        if params and params[0].dtype != dtype:
+            self._ce.model.to(dtype=dtype)
+
+    @property
+    def precision(self) -> str:
+        return self._precision
 
     def score_pairs(self, query: str, passages: list[str]) -> list[float]:
         if not passages:
@@ -856,37 +969,158 @@ class LocalCrossEncoderReranker:
         return [float(s) for s in scores]
 
 
-def build_default_embedder(models_embed_root: Path, embed_model_name: str) -> Embedder:
-    """Load local `.safetensors` `bge-m3` if cached in `models_embed_root`; else hashed fallback."""
-    if embed_model_name.strip().lower() in {"", "none", "off", "hashed", "hashed-clinical-v1"}:
+def _load_problem(model_dir: Path, exc: Exception) -> str:
+    if isinstance(exc, ImportError):
+        return (
+            f"PyTorch or sentence-transformers isn't installed in this Python ({exc}); "
+            "install the `embed` extra here, or run the command in Docker with "
+            "`./stormlamp --docker <command>`"
+        )
+    detail = str(exc).strip().splitlines()[0][:200] if str(exc).strip() else ""
+    return f"{model_dir} failed to load ({type(exc).__name__}{': ' + detail if detail else ''})"
+
+
+_Loaded = TypeVar("_Loaded")
+
+
+def _load_search_model(
+    setting: str,
+    models_embed_root: Path,
+    model_name: str,
+    load: Callable[[Path], _Loaded],
+) -> _Loaded:
+    """Load `model_name` from the first usable candidate folder, or raise with every problem.
+
+    A candidate folder that doesn't exist is skipped silently unless none exists; a missing
+    PyTorch stops the search, since every folder needs it.
+    """
+    candidates = search_model_dirs(models_embed_root, model_name)
+    problems: list[str] = []
+    missing_dependency = False
+    for cand in candidates:
+        if not cand.is_dir():
+            continue
+        if not _has_safetensors_weights(cand):
+            problems.append(_model_dir_problem(cand))
+            continue
+        try:
+            return load(cand)
+        except ImportError as exc:
+            problems.append(_load_problem(cand, exc))
+            missing_dependency = True
+            break
+        except Exception as exc:
+            problems.append(_load_problem(cand, exc))
+    if not problems:
+        problems.append(f"no folder {candidates[0]} or {candidates[1]}")
+    raise SearchModelUnavailableError(
+        setting, model_name, problems, missing_dependency=missing_dependency
+    )
+
+
+def build_default_embedder(
+    models_embed_root: Path, embed_model_name: str, *, precision: str = "auto"
+) -> Embedder:
+    """Load the `EMBED_MODEL_NAME` search model from `models_embed_root`.
+
+    `hashed` (or `none`/`off`/empty) selects the basic built-in model. Any other name must
+    load from a local `.safetensors` folder, or this raises `SearchModelUnavailableError`.
+    """
+    if is_hashed_embedder_setting(embed_model_name):
         return HashedClinicalEmbedder()
-    candidates = [
-        models_embed_root / embed_model_name.split("/")[-1],
-        models_embed_root / embed_model_name.replace("/", "--"),
-    ]
-    for cand in candidates:
-        if _has_safetensors_weights(cand):
-            try:
-                return LocalSentenceTransformerEmbedder(cand, model_name=embed_model_name)
-            except Exception:
-                continue
-    return HashedClinicalEmbedder()
+    return _load_search_model(
+        "EMBED_MODEL_NAME",
+        models_embed_root,
+        embed_model_name,
+        lambda cand: LocalSentenceTransformerEmbedder(
+            cand, model_name=embed_model_name, precision=precision
+        ),
+    )
 
 
-def build_default_reranker(models_embed_root: Path, rerank_model_name: str) -> Reranker | None:
-    if rerank_model_name.strip().lower() in {"", "none", "off", "disabled", "false"}:
+def build_default_reranker(
+    models_embed_root: Path, rerank_model_name: str, *, precision: str = "auto"
+) -> Reranker | None:
+    """Load the `RERANK_MODEL_NAME` reranker; `none` (or `off`/empty) returns None.
+
+    Any other name must load from a local `.safetensors` folder, or this raises
+    `SearchModelUnavailableError`.
+    """
+    if is_reranker_disabled_setting(rerank_model_name):
         return None
-    candidates = [
-        models_embed_root / rerank_model_name.split("/")[-1],
-        models_embed_root / rerank_model_name.replace("/", "--"),
-    ]
-    for cand in candidates:
-        if _has_safetensors_weights(cand):
-            try:
-                return LocalCrossEncoderReranker(cand)
-            except Exception:
-                continue
-    return None
+    return _load_search_model(
+        "RERANK_MODEL_NAME",
+        models_embed_root,
+        rerank_model_name,
+        lambda cand: LocalCrossEncoderReranker(cand, precision=precision),
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class EmbeddingCoverage:
+    """How many indexed sections have vectors from the loaded search model."""
+
+    model_name: str
+    dim: int
+    chunks: int
+    matching: int
+    other_models: tuple[tuple[str, int, int], ...] = ()
+
+    @property
+    def status(self) -> str:
+        if self.chunks == 0:
+            return "empty"
+        if self.matching >= self.chunks:
+            return "ok"
+        return "mismatch" if self.matching == 0 else "partial"
+
+    def problem(self) -> str:
+        """Plain statement of what's wrong and what to run, or "" when nothing is."""
+        if self.status == "mismatch":
+            built = ", ".join(sorted({name for name, _, _ in self.other_models})) or "no search model"
+            return (
+                f"The library index was built with {built}, but search loaded {self.model_name}, "
+                "so meaning-based search finds nothing and only keyword search runs. "
+                "Run `./stormlamp ingest` to re-index with the loaded model."
+            )
+        if self.status == "partial":
+            missing = self.chunks - self.matching
+            return (
+                f"{missing} of {self.chunks} indexed sections have no vectors from "
+                f"{self.model_name}, so meaning-based search skips them. "
+                "Run `./stormlamp ingest` to finish indexing."
+            )
+        return ""
+
+
+def embedding_coverage(db_path: Path, model_name: str, dim: int) -> EmbeddingCoverage:
+    """Count indexed sections that have vectors from (`model_name`, `dim`)."""
+    if not db_path.is_file():
+        return EmbeddingCoverage(model_name=model_name, dim=dim, chunks=0, matching=0)
+    with open_readonly_catalog(db_path) as conn:
+        chunks = int(conn.execute("SELECT COUNT(*) FROM chunks").fetchone()[0])
+        rows = conn.execute(
+            """
+            SELECT e.model_name, e.dim, COUNT(*) FROM chunk_embeddings e
+            JOIN chunks c ON c.chunk_id = e.chunk_id
+            GROUP BY e.model_name, e.dim
+            """
+        ).fetchall()
+    matching = 0
+    others: list[tuple[str, int, int]] = []
+    for row in rows:
+        name, row_dim, count = str(row[0]), int(row[1]), int(row[2])
+        if name == model_name and row_dim == dim:
+            matching = count
+        else:
+            others.append((name, row_dim, count))
+    return EmbeddingCoverage(
+        model_name=model_name,
+        dim=dim,
+        chunks=chunks,
+        matching=matching,
+        other_models=tuple(others),
+    )
 
 
 _SPELLING_EQUIVALENTS: dict[str, tuple[str, ...]] = {
@@ -1152,6 +1386,10 @@ class HybridCorpusSearcher:
 
     def is_ready(self) -> bool:
         return self._db_path.is_file()
+
+    def embedding_coverage(self) -> EmbeddingCoverage:
+        """Whether the index has vectors from this searcher's embedder (see `EmbeddingCoverage`)."""
+        return embedding_coverage(self._db_path, self._embedder.model_name, self._embedder.dim)
 
     def stats(self) -> dict[str, int]:
         if not self._db_path.is_file():

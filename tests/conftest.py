@@ -8,6 +8,17 @@ import pytest
 from pdf_helpers import PdfPageSpec, PdfTextItem, write_real_pdf
 
 
+@pytest.fixture(autouse=True)
+def _basic_search_models(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Run on the built-in hashed search model with no reranker unless a test opts in.
+
+    A named search model that isn't on disk stops setup commands (`ingest`, `fetch`), so
+    tests say which model they mean instead of relying on the old silent fallback.
+    """
+    monkeypatch.setenv("EMBED_MODEL_NAME", "hashed")
+    monkeypatch.setenv("RERANK_MODEL_NAME", "none")
+
+
 @pytest.fixture()
 def sample_clinical_corpus(tmp_path: Path) -> Path:
     """Create a realistic miniature CORPUS_ROOT with obstetric, dosing, canning & trauma PDFs."""

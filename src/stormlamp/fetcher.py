@@ -23,6 +23,7 @@ from stormlamp.manifest import (
     LockEntry,
     ManifestArtifact,
     ManifestPack,
+    ManifestSearchModel,
     load_lockfile,
     save_lockfile,
 )
@@ -622,6 +623,188 @@ def fetch_packs(
         if owns_client:
             client.close()
 
+    return results
+
+
+@dataclass(frozen=True, slots=True)
+class SearchModelFileStatus:
+    model: str
+    path: Path
+    status: str  # "verified", "fetched", "missing", "mismatch", "present-unlisted"
+    sha256: str
+    size_bytes: int
+    detail: str = ""
+
+
+def _off_value(setting: str) -> str:
+    return "hashed" if setting == "EMBED_MODEL_NAME" else "none"
+
+
+def search_model_fix_hint(manifest: CorpusManifest | None, setting: str, model_name: str) -> str:
+    """What to run when the model named by `setting` (`EMBED_MODEL_NAME`/`RERANK_MODEL_NAME`) is missing."""
+    off = _off_value(setting)
+    off_effect = (
+        "use the basic built-in search model"
+        if setting == "EMBED_MODEL_NAME"
+        else "search without re-sorting the results"
+    )
+    listed = manifest.find_search_model(model_name) if manifest is not None else None
+    if listed is not None:
+        gb = listed.total_bytes / 1e9
+        return (
+            f"Run `./stormlamp fetch` to download it ({gb:.1f} GB), "
+            f"or set {setting}={off} in .env to {off_effect}."
+        )
+    role = "embedder" if setting == "EMBED_MODEL_NAME" else "reranker"
+    names = [m.name for m in manifest.search_models if m.role == role] if manifest is not None else []
+    choices = f" ({', '.join(names)})" if names else ""
+    return (
+        f"Stormlamp doesn't download {model_name}. Set {setting} in .env to a model it "
+        f"downloads{choices} and run `./stormlamp fetch`, set {setting}={off} to {off_effect}, "
+        "or put a .safetensors copy of the model in the models folder yourself."
+    )
+
+
+def search_model_statuses(
+    manifest: CorpusManifest,
+    *,
+    embed_model_name: str,
+    rerank_model_name: str,
+    models_embed_root: Path,
+    verify_only: bool,
+    http_client: httpx.Client | None = None,
+) -> list[SearchModelFileStatus]:
+    """Fetch (or check) the search models that `EMBED_MODEL_NAME` and `RERANK_MODEL_NAME` turn on.
+
+    Models the manifest lists are downloaded and checked against their pins. A model it
+    doesn't list is accepted when a `.safetensors` copy is already on disk; otherwise fetching
+    raises VerificationError with what to set, and checking reports it as missing.
+    """
+    from stormlamp.search import (
+        _has_safetensors_weights,
+        is_hashed_embedder_setting,
+        is_reranker_disabled_setting,
+        search_model_dirs,
+    )
+
+    wanted: list[tuple[str, str]] = []
+    if not is_hashed_embedder_setting(embed_model_name):
+        wanted.append(("EMBED_MODEL_NAME", embed_model_name.strip()))
+    if not is_reranker_disabled_setting(rerank_model_name):
+        wanted.append(("RERANK_MODEL_NAME", rerank_model_name.strip()))
+    listed: list[ManifestSearchModel] = []
+    unlisted: list[SearchModelFileStatus] = []
+    for setting, name in wanted:
+        entry = manifest.find_search_model(name)
+        if entry is not None:
+            listed.append(entry)
+            continue
+        dirs = search_model_dirs(models_embed_root, name)
+        on_disk = next((d for d in dirs if _has_safetensors_weights(d)), None)
+        if on_disk is not None:
+            unlisted.append(
+                SearchModelFileStatus(
+                    name,
+                    on_disk,
+                    "present-unlisted",
+                    "",
+                    0,
+                    detail="not in Stormlamp's download list; using the copy on disk unchecked",
+                )
+            )
+        elif verify_only:
+            hint = search_model_fix_hint(manifest, setting, name)
+            unlisted.append(SearchModelFileStatus(name, dirs[0], "missing", "", 0, detail=hint))
+        else:
+            raise VerificationError(
+                f"{setting}={name} isn't in the models folder. "
+                + search_model_fix_hint(manifest, setting, name)
+            )
+    return [
+        *fetch_search_models(
+            listed, models_embed_root, verify_only=verify_only, http_client=http_client
+        ),
+        *unlisted,
+    ]
+
+
+def fetch_search_models(
+    models: list[ManifestSearchModel],
+    models_embed_root: Path,
+    *,
+    verify_only: bool = False,
+    http_client: httpx.Client | None = None,
+) -> list[SearchModelFileStatus]:
+    """Download (or with `verify_only`, check) each model file against its pinned SHA-256.
+
+    Files land in `MODELS_EMBED_ROOT/<model short name>/`. A file that's present with the
+    right digest is left alone; a wrong one is replaced. Downloads go to a `.part` file and
+    are renamed only after the digest and size match.
+    """
+    results: list[SearchModelFileStatus] = []
+    owns_client = http_client is None and not verify_only
+    client = http_client
+    if client is None and not verify_only:
+        client = httpx.Client(
+            follow_redirects=True,
+            timeout=httpx.Timeout(120.0, connect=20.0),
+            headers={"User-Agent": DEFAULT_FETCH_USER_AGENT},
+        )
+    try:
+        for model in models:
+            target = (models_embed_root / model.dir_name).resolve()
+            for mf in model.files:
+                dest = (target / mf.path).resolve()
+                if not dest.is_relative_to(target):
+                    raise VerificationError(f"{model.name}: file {mf.path!r} escapes {target}")
+                if dest.is_file():
+                    actual, size = compute_sha256_streaming(dest)
+                    if actual == mf.sha256:
+                        results.append(
+                            SearchModelFileStatus(model.name, dest, "verified", actual, size)
+                        )
+                        continue
+                    if verify_only:
+                        results.append(
+                            SearchModelFileStatus(
+                                model.name,
+                                dest,
+                                "mismatch",
+                                actual,
+                                size,
+                                detail=f"expected {mf.sha256}",
+                            )
+                        )
+                        continue
+                elif verify_only:
+                    results.append(SearchModelFileStatus(model.name, dest, "missing", "", 0))
+                    continue
+                assert client is not None
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                part = dest.with_name(f".{dest.name}.part.{os.getpid()}")
+                try:
+                    actual, size, _ = _download_https_with_retries(
+                        client,
+                        model.file_url(mf),
+                        part,
+                        doc_id=f"{model.name}/{mf.path}",
+                        trust_first_use=False,
+                        expected_sha=mf.sha256,
+                    )
+                    if actual != mf.sha256 or size != mf.size_bytes:
+                        raise VerificationError(
+                            f"{model.name}/{mf.path}: download doesn't match its pin "
+                            f"(expected {mf.sha256}, {mf.size_bytes} bytes; "
+                            f"got {actual}, {size} bytes)"
+                        )
+                    part.chmod(0o644)
+                    part.replace(dest)
+                finally:
+                    part.unlink(missing_ok=True)
+                results.append(SearchModelFileStatus(model.name, dest, "fetched", actual, size))
+    finally:
+        if owns_client and client is not None:
+            client.close()
     return results
 
 

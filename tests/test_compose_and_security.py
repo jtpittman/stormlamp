@@ -104,8 +104,8 @@ def test_compose_yaml_enforces_self_contained_internal_network_ro_mounts_and_no_
     ts_env = services["tool-server"]["environment"]
     assert ts_env["PUBLIC_BASE_URL"] == "${PUBLIC_BASE_URL:-}"
     assert ts_env["LLM_MODE"] == "${LLM_MODE:-local}"
-    assert ts_env["EMBED_MODEL_NAME"] == "${EMBED_MODEL_NAME:-BAAI/bge-m3}"
-    assert ts_env["RERANK_MODEL_NAME"] == "${RERANK_MODEL_NAME:-BAAI/bge-reranker-v2-m3}"
+    assert ts_env["EMBED_MODEL_NAME"] == "${EMBED_MODEL_NAME:-BAAI/bge-small-en-v1.5}"
+    assert ts_env["RERANK_MODEL_NAME"] == "${RERANK_MODEL_NAME:-BAAI/bge-reranker-base}"
     assert (
         nets["stormlamp_ingress"]["driver_opts"]["com.docker.network.bridge.name"]
         == "${STORMLAMP_INGRESS_BRIDGE:-br-stormlamp-in}"

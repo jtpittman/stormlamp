@@ -126,6 +126,7 @@ class StormlampSettings:
     rerank_model_name: str
     pdf_render_dpi: int
     offline_mode: bool
+    search_model_precision: str = "auto"
 
     @property
     def index_db_path(self) -> Path:
@@ -226,6 +227,12 @@ def load_settings(
     dpi = int(get_str("PDF_RENDER_DPI", "200"))
     if dpi < 100 or dpi > 400:
         raise ValueError(f"PDF_RENDER_DPI={dpi} must be between 100 and 400")
+
+    search_precision = get_str("SEARCH_MODEL_PRECISION", "auto").strip().lower() or "auto"
+    if search_precision not in ("auto", "float32", "bfloat16"):
+        raise ValueError(
+            f"SEARCH_MODEL_PRECISION={search_precision} must be auto, float32, or bfloat16"
+        )
 
     timeout_s = float(get_str("CLINICAL_TIMEOUT_SECONDS", "300.0"))
     ttft_warn_s = float(get_str("CLINICAL_TTFT_WARN_SECONDS", "8.0"))
@@ -333,8 +340,9 @@ def load_settings(
         clinical_ttft_warn_seconds=ttft_warn_s,
         clinical_ttft_max_seconds=ttft_max_s,
         max_agent_steps=max_agent_steps,
-        embed_model_name=get_str("EMBED_MODEL_NAME", "BAAI/bge-m3"),
-        rerank_model_name=get_str("RERANK_MODEL_NAME", "BAAI/bge-reranker-v2-m3"),
+        embed_model_name=get_str("EMBED_MODEL_NAME", "BAAI/bge-small-en-v1.5"),
+        rerank_model_name=get_str("RERANK_MODEL_NAME", "BAAI/bge-reranker-base"),
         pdf_render_dpi=dpi,
         offline_mode=offline_mode,
+        search_model_precision=search_precision,
     )

@@ -2247,6 +2247,17 @@ _ADMIN_CSS = """
     color: var(--danger-ink);
   }
   .admin-banner[hidden] { display: none; }
+  .search-problems {
+    margin: 0.4rem 0 0;
+    padding-left: 1.1rem;
+    overflow-wrap: anywhere;
+  }
+  .search-problems li + li { margin-top: 0.35rem; }
+  .search-fixes p { margin: 0.5rem 0 0; }
+  .search-fixes code { white-space: nowrap; }
+  .search-details { margin-top: 0.5rem; }
+  .search-details summary { cursor: pointer; font-weight: 600; }
+  .search-details .search-problems { font-size: 0.82rem; }
   .btn.danger-armed {
     background: var(--danger-line);
     border-color: var(--danger-line);
@@ -2466,6 +2477,10 @@ _ADMIN_JS = r"""
     contentWrap: document.getElementById("admin-content"),
     statusList: document.getElementById("appliance-kv"),
     corpusList: document.getElementById("corpus-kv"),
+    searchWarn: document.getElementById("admin-search-warn"),
+    searchProblems: document.getElementById("admin-search-problems"),
+    searchFixes: document.getElementById("admin-search-fixes"),
+    searchDetails: document.getElementById("admin-search-details"),
     defaultModelSel: document.getElementById("admin-default-model"),
     saveModelBtn: document.getElementById("btn-save-model"),
     profNewInp: document.getElementById("admin-prof-name"),
@@ -2551,6 +2566,64 @@ _ADMIN_JS = r"""
     dl.appendChild(dd);
   }
 
+  // Show `text` with its `backtick` spans as <code>, building nodes instead of using innerHTML.
+  function appendWithCode(parent, text) {
+    String(text).split("`").forEach(function (part, i) {
+      if (!part) return;
+      if (i % 2 === 1) {
+        const code = document.createElement("code");
+        code.textContent = part;
+        parent.appendChild(code);
+      } else {
+        parent.appendChild(document.createTextNode(part));
+      }
+    });
+  }
+
+  function renderSearchModels(sm) {
+    if (!sm) return;
+    const vectors = sm.index_vectors || {};
+    let meaning = sm.embedder_loaded;
+    if (sm.embedder_fallback) {
+      meaning = (vectors.status === "ok" || vectors.status === "partial")
+        ? "Basic built-in model (" + sm.embed_model_name + " didn't load)"
+        : "Off: keyword search only (" + sm.embed_model_name + " didn't load)";
+    } else if (sm.embedder_basic) {
+      meaning = "Basic built-in model";
+    }
+    addKv(els.corpusList, "Search by meaning", meaning);
+    let resort = "Off";
+    if (sm.reranker_loaded) {
+      resort = sm.rerank_model_name;
+    } else if (sm.reranker_wanted) {
+      resort = "Off (" + sm.rerank_model_name + " didn't load)";
+    }
+    addKv(els.corpusList, "Re-sorting", resort);
+
+    if (!els.searchWarn || !els.searchProblems || !els.searchFixes || !els.searchDetails) return;
+    const notices = Array.isArray(sm.notices) ? sm.notices : [];
+    els.searchProblems.textContent = "";
+    els.searchFixes.textContent = "";
+    els.searchDetails.textContent = "";
+    // Two missing models usually share one fix, so show each fix once.
+    const fixesShown = new Set();
+    notices.forEach(function (n) {
+      const li = document.createElement("li");
+      appendWithCode(li, n.summary);
+      els.searchProblems.appendChild(li);
+      if (n.fix && !fixesShown.has(n.fix)) {
+        fixesShown.add(n.fix);
+        const p = document.createElement("p");
+        appendWithCode(p, n.fix);
+        els.searchFixes.appendChild(p);
+      }
+      const detail = document.createElement("li");
+      appendWithCode(detail, n.detail);
+      els.searchDetails.appendChild(detail);
+    });
+    els.searchWarn.hidden = notices.length === 0;
+  }
+
   function armTwoTap(btn, confirmLabel, actionFn) {
     let armed = false;
     const orig = btn.textContent;
@@ -2621,6 +2694,7 @@ _ADMIN_JS = r"""
       "Indexed manuals",
       (data.documents || 0) + " manuals (" + (data.pages || 0).toLocaleString() + " pages)"
     );
+    renderSearchModels(data.search_models);
     const zims = Array.isArray(data.zim_archives) ? data.zim_archives : [];
     const zimDetails = Array.isArray(data.zim_details) ? data.zim_details : [];
     if (!zims.length) {
@@ -3431,6 +3505,16 @@ def render_admin_page(*, show_ai_chat: bool = True, requires_passcode: bool = Fa
   </section>
 
   <div id="admin-content"{content_hidden}>
+    <div id="admin-search-warn" class="callout-warn" hidden role="status">
+      <strong>Library search is weaker than it should be.</strong>
+      <ul class="search-problems" id="admin-search-problems"></ul>
+      <div class="search-fixes" id="admin-search-fixes"></div>
+      <details class="search-details">
+        <summary>Details</summary>
+        <ul class="search-problems" id="admin-search-details"></ul>
+      </details>
+    </div>
+
     <div class="admin-grid">
       <section class="admin-card">
         <h2>AI &amp; Failover Status</h2>

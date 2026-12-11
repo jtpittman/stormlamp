@@ -52,7 +52,12 @@ from stormlamp.calculators import CALCULATOR_TOOL_SCHEMA, run_calculator
 from stormlamp.chat_store import ChatStoreReadOnlyError, HouseholdChatStore
 from stormlamp.chat_ui import render_admin_page, render_chat_page
 from stormlamp.config import OffgridSettings, load_settings
-from stormlamp.fetcher import VerificationError, fetch_packs, resolve_artifact_path
+from stormlamp.fetcher import (
+    VerificationError,
+    fetch_packs,
+    resolve_artifact_path,
+    search_model_fix_hint,
+)
 from stormlamp.gear import load_gear_items, render_gear_page
 from stormlamp.ingest import (
     CUSTOM_ZIMS_PACK_ID,
@@ -85,6 +90,7 @@ from stormlamp.llm_client import (
     strip_think_blocks,
 )
 from stormlamp.manifest import (
+    CorpusManifest,
     GoldenMinuteCard,
     load_binder_modules_and_cards,
     load_manifest,
@@ -106,14 +112,19 @@ from stormlamp.prep_planner import PREP_PLANNER_TOOL_SCHEMA, run_prep_planner
 from stormlamp.prep_ui import render_prep_planner_page
 from stormlamp.search import (
     Embedder,
+    EmbeddingCoverage,
+    HashedClinicalEmbedder,
     HybridCorpusSearcher,
     Reranker,
     SearchHit,
+    SearchModelUnavailableError,
     build_default_embedder,
     build_default_reranker,
     detect_patient_species,
+    embedding_coverage,
     expand_query_tokens,
     focus_search_tokens,
+    is_reranker_disabled_setting,
     is_veterinary_doc,
     wrap_retrieved_evidence,
 )
@@ -3469,18 +3480,92 @@ def create_app(
 ) -> FastAPI:
     cfg = settings or load_settings()
     _ = allow_unsafe_model
-    emb = embedder or build_default_embedder(cfg.models_embed_root, cfg.embed_model_name)
-    rerank = (
-        reranker
-        if reranker is not None
-        else build_default_reranker(cfg.models_embed_root, cfg.rerank_model_name)
-    )
+    # The emergency library must keep serving when a search model is missing, so the app
+    # falls back (basic built-in model, no reranker) and reports the problem in its logs,
+    # /healthz, and the admin page instead of refusing to start. Setup commands stop
+    # instead (cli.py). Each notice pairs a plain summary and fix (admin page) with the
+    # full message (logs, /healthz).
+    search_model_notices: list[dict[str, str]] = []
+
+    def _note_model_problem(exc: SearchModelUnavailableError, fallback: str, effect: str) -> None:
+        try:
+            manifest_for_hint: CorpusManifest | None = load_manifest(cfg.manifest_path)
+        except (OSError, ValueError):
+            manifest_for_hint = None
+        hint = search_model_fix_hint(manifest_for_hint, exc.setting, exc.model_name)
+        # `restart` would not pick up a changed .env, so recreate the containers instead.
+        restart = "`./stormlamp up --force-recreate`"
+        message = (
+            f"{exc} Until then search {fallback}. {hint} The app loads search models when it "
+            f"starts, so restart it afterward with {restart}."
+        )
+        logging.getLogger(__name__).error(message)
+        if exc.missing_dependency:
+            fix = (
+                "To fix it, install PyTorch and sentence-transformers (the `embed` extra) "
+                "where Stormlamp runs, then restart it."
+            )
+        elif manifest_for_hint is not None and manifest_for_hint.find_search_model(exc.model_name):
+            fix = (
+                f"To fix it, run `./stormlamp fetch`, then {restart}, "
+                "on the computer that runs Stormlamp."
+            )
+        else:
+            fix = (
+                f"To fix it, set {exc.setting} in .env to a model Stormlamp downloads, then run "
+                f"`./stormlamp fetch` and {restart}."
+            )
+        role = "search-by-meaning" if exc.setting == "EMBED_MODEL_NAME" else "re-sorting"
+        search_model_notices.append(
+            {
+                "summary": f"The {role} model ({exc.model_name}) didn't load, so {effect}.",
+                "fix": fix,
+                "detail": message,
+            }
+        )
+
+    embedder_failed = False
+    if embedder is not None:
+        emb: Embedder = embedder
+    else:
+        try:
+            emb = build_default_embedder(
+                cfg.models_embed_root, cfg.embed_model_name, precision=cfg.search_model_precision
+            )
+        except SearchModelUnavailableError as exc:
+            embedder_failed = True
+            emb = HashedClinicalEmbedder()
+            try:
+                fallback_status = embedding_coverage(cfg.index_db_path, emb.model_name, emb.dim).status
+            except (OSError, sqlite3.Error):
+                fallback_status = "empty"
+            if fallback_status in ("ok", "partial"):
+                _note_model_problem(
+                    exc,
+                    "uses the basic built-in model the index was built with",
+                    "search uses the basic built-in model",
+                )
+            else:
+                _note_model_problem(exc, "runs on keywords only", "search matches keywords only")
+    rerank: Reranker | None = reranker
+    if rerank is None:
+        try:
+            rerank = build_default_reranker(
+                cfg.models_embed_root, cfg.rerank_model_name, precision=cfg.search_model_precision
+            )
+        except SearchModelUnavailableError as exc:
+            _note_model_problem(exc, "skips re-sorting results", "results aren't re-sorted")
     searcher = HybridCorpusSearcher(
         cfg.index_db_path,
         public_base_url=cfg.public_base_url,
         embedder=emb,
         reranker=rerank,
     )
+    if not embedder_failed:
+        with contextlib.suppress(OSError, sqlite3.Error):
+            startup_coverage_problem = searcher.embedding_coverage().problem()
+            if startup_coverage_problem:
+                logging.getLogger(__name__).warning(startup_coverage_problem)
     zim_mgr = ZimCorpusManager(
         cfg.zims_dir,
         public_base_url=cfg.public_base_url,
@@ -5907,6 +5992,59 @@ def create_app(
             },
         )
 
+    def _coverage_summary(cov: EmbeddingCoverage) -> str:
+        if cov.status == "mismatch":
+            built = ", ".join(sorted({name for name, _, _ in cov.other_models}))
+            source = (
+                f"with a different search model ({built})"
+                if built
+                else "without a search-by-meaning model"
+            )
+            return f"The library was indexed {source}, so search matches keywords only."
+        missing = cov.chunks - cov.matching
+        return (
+            f"Part of the library ({missing:,} of {cov.chunks:,} sections) wasn't indexed with "
+            f"{cov.model_name}, so search by meaning skips it."
+        )
+
+    def _search_model_health() -> dict[str, Any]:
+        notices = list(search_model_notices)
+        try:
+            cov = searcher.embedding_coverage()
+            coverage: dict[str, Any] = {
+                "status": cov.status,
+                "indexed_sections": cov.chunks,
+                "sections_with_vectors": cov.matching,
+            }
+            # When the configured model failed to load, the fix is to restore it, not to
+            # re-index with the fallback, so the coverage advice would mislead.
+            if cov.problem() and not embedder_failed:
+                # Search reads the index on every query, so a re-index needs no restart.
+                notices.append(
+                    {
+                        "summary": _coverage_summary(cov),
+                        "fix": "To fix it, run `./stormlamp ingest` on the computer that runs "
+                        "Stormlamp.",
+                        "detail": cov.problem(),
+                    }
+                )
+        except (OSError, sqlite3.Error) as exc:
+            coverage = {"status": "unreadable", "error": str(exc)}
+        return {
+            "embed_model_name": cfg.embed_model_name,
+            "embedder_loaded": emb.model_name,
+            "embedder_basic": isinstance(emb, HashedClinicalEmbedder),
+            "embedder_fallback": embedder_failed,
+            "rerank_model_name": cfg.rerank_model_name,
+            "reranker_loaded": rerank is not None,
+            "reranker_wanted": not is_reranker_disabled_setting(cfg.rerank_model_name),
+            "precision": getattr(emb, "precision", None),
+            "index_vectors": coverage,
+            "ok": not notices,
+            "problems": [n["detail"] for n in notices],
+            "notices": notices,
+        }
+
     @app.get("/healthz")
     def healthz() -> dict[str, Any]:
         st = searcher.stats()
@@ -5927,6 +6065,7 @@ def create_app(
             "offline_search_fallback": cfg.offline_search_fallback,
             "index_ready": searcher.is_ready(),
             "embedder_model": emb.model_name,
+            "search_models": _search_model_health(),
             "tier0_cards": len(cards),
             "zim_loaded_archives": zim_mgr.archive_ids,
             "pmtiles_archives": pmtiles_list,
@@ -6957,6 +7096,7 @@ def create_app(
                 "profiles": chat_store.list_profiles(),
                 "documents": stats.get("documents", 0),
                 "pages": stats.get("pages", 0),
+                "search_models": _search_model_health(),
                 "zim_archives": list(zim_mgr.archive_ids),
                 "zim_details": zim_details,
                 "pmtiles_archives": pmtiles_archives,
