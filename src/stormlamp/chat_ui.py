@@ -1411,7 +1411,7 @@ _CHAT_JS = r"""
       const box = document.createElement("div");
       box.className = "empty-state";
       const h2 = document.createElement("h2");
-      h2.textContent = "Ask your offline manuals, plans, and calculators";
+      h2.textContent = "Ask your offline manuals and calculators";
       const p = document.createElement("p");
       p.textContent =
         "Answers cite your indexed medical and preparedness manuals with links to the original " +
@@ -2036,7 +2036,7 @@ def render_chat_page(*, show_ai_chat: bool = True, subtitle: str = "") -> str:
         <form id="chat-form" class="composer-row">
           <input type="file" id="chat-photo" accept="image/*" hidden>
           <textarea id="chat-input" rows="2"
-            placeholder="Ask a medical, water, power, or planning question..."
+            placeholder="Ask a medical, water, or power question..."
             aria-label="Chat message"></textarea>
           <div class="composer-btns">
             <button type="button" class="btn photo-btn" id="btn-photo"
