@@ -255,3 +255,68 @@ def test_infant_2025_guidelines_water_table_and_diagrams() -> None:
     assert "GAS OFF: Bar CROSSWISE (+) to pipe" in page
     assert "body.layout-half .card-diagram { display: none; }" in page
     assert 'WRITE IN BEFORE POSTING<span class="screen-only"> (OR PRE-FILL ABOVE)</span>:' in page
+
+
+_LB_PER_KG = 2.20462
+
+
+def _mg_per_kg_at_band_edges(ml: float, mg_per_ml: float, lo_lb: int, hi_lb: int) -> list[float]:
+    return [ml * mg_per_ml / (lb / _LB_PER_KG) for lb in (lo_lb, hi_lb)]
+
+
+def test_child_fever_card_doses_stay_in_mg_per_kg_range() -> None:
+    """Card F1: at both ends of every weight band, each dose stays inside the usual single
+    dose (acetaminophen 10-15 mg/kg, ibuprofen 5-10 mg/kg), and the kg column matches."""
+    _, cards = load_binder_modules_and_cards(repo_root() / "binder")
+    f1 = next(c for c in cards if c.id == "child-fever-doses")
+    assert f1.table_headers[2] == "Acetaminophen 160 mg/5 mL"
+    assert f1.table_headers[3] == "Ibuprofen 100 mg/5 mL (6 months+)"
+    limits = {"acetaminophen": (10.0, 15.0), "ibuprofen": (5.0, 10.0)}
+    strength = {"acetaminophen": 160 / 5, "ibuprofen": 100 / 5}
+    prev_hi: int | None = None
+    for weight, kg, acetaminophen, ibuprofen in f1.table_rows:
+        band = re.fullmatch(r"(\d+)\u2013(\d+) lb", weight)
+        assert band is not None, weight
+        lo_lb, hi_lb = int(band.group(1)), int(band.group(2))
+        assert prev_hi is None or lo_lb == prev_hi + 1, f"gap or overlap before {weight}"
+        prev_hi = hi_lb
+        assert kg == f"{lo_lb / _LB_PER_KG:.1f}\u2013{hi_lb / _LB_PER_KG:.1f}", weight
+        for drug, cell in (("acetaminophen", acetaminophen), ("ibuprofen", ibuprofen)):
+            dose = re.match(r"([\d.]+) mL", cell)
+            assert dose is not None, cell
+            lo, hi = limits[drug]
+            for mg_kg in _mg_per_kg_at_band_edges(float(dose.group(1)), strength[drug], lo_lb, hi_lb):
+                assert lo <= mg_kg <= hi, f"{drug} {cell} at {weight}: {mg_kg:.1f} mg/kg"
+    assert "6 months+ only" in f1.table_rows[0][3]
+
+    # Infant ibuprofen drops are twice as strong; the step gives their own doses.
+    drops = next(s for s in f1.steps if s.startswith("OTHER BOTTLES:"))
+    assert "infant ibuprofen drops (50 mg/1.25 mL)" in drops
+    drop_doses = re.findall(r"([\d.]+) mL for (\d+)\u2013(\d+) lb", drops)
+    assert len(drop_doses) == 2
+    for ml, lo_lb, hi_lb in drop_doses:
+        for mg_kg in _mg_per_kg_at_band_edges(float(ml), 50 / 1.25, int(lo_lb), int(hi_lb)):
+            assert 5.0 <= mg_kg <= 10.0, f"drops {ml} mL at {lo_lb}-{hi_lb} lb"
+
+
+def test_child_fever_card_is_found_by_brand_names_and_picked_for_children() -> None:
+    from stormlamp.server import _match_golden_cards
+
+    modules, cards = load_binder_modules_and_cards(repo_root() / "binder")
+    for query in ("infant tylenol dose", "motrin dose", "baby fever", "how much tylenol for my toddler"):
+        hits = _match_golden_cards(cards, query)
+        assert hits and hits[0].id == "child-fever-doses", query
+
+    # "All Modules" names every module, and its label counts every card.
+    all_label, all_mods = PRESET_MODULES["all"]
+    assert {m.id for m in modules} <= set(all_mods)
+    assert all_label == f"All Modules ({len(cards)} cards)"
+    assert "children" in PRESET_MODULES["family"][1] and "children" in PRESET_MODULES["expecting"][1]
+
+    # A household that lists a child or a baby gets the card switched on.
+    page = render_interactive_binder_html(modules, cards)
+    assert "if (hh.includes('children')) addMods.add('children');" in page
+    assert "if (Number(supplies.children) > 0) addMods.add('children');" in page
+    # Ranges in a narrow print column stay on one line.
+    assert '<td><span class="nowrap">5.4\u20137.7</span></td>' in page
+    assert ".ref-table .nowrap { white-space: nowrap; }" in page

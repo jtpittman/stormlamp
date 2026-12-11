@@ -363,7 +363,7 @@ def test_fetch_presets_household_bundle_roundtrip_zipslip_and_wrapper(
     # Binder lint & build via CLI
     assert main(["--corpus-root", str(sample_clinical_corpus), "binder", "lint"]) == 0
     lint_out = json.loads(capsys.readouterr().out)
-    assert lint_out["ok"] is True and lint_out["card_count"] == 24
+    assert lint_out["ok"] is True and lint_out["card_count"] == 25
 
     built_html = tmp_path / "built-binder.html"
     assert (

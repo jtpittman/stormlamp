@@ -3192,6 +3192,7 @@ def _render_emergency_portal_html(
     font-weight: 700;
     color: var(--ink);
   }}
+  .card-ref-table .nowrap {{ white-space: nowrap; }}
   .card-head {{
     display: flex;
     align-items: center;

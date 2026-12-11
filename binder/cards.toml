@@ -3,7 +3,7 @@ schema_version = 2
 # ==============================================================================
 # Stormlamp Zero-Watt Printable Prep Cards (3-Model Consensus Catalog)
 # - Default ON: `core`, `home`, `grid`, `evac` (10 cards for every household)
-# - Opt-In Modules: `infant`, `birth`, `medical`, `housing`, `power`, `climate`, `pets`
+# - Opt-In Modules: `infant`, `children`, `birth`, `medical`, `housing`, `power`, `climate`, `pets`
 # - Private household additions: `$CORPUS_ROOT/binder/custom_cards.toml` (`id = "local-..."`)
 # ==============================================================================
 
@@ -50,6 +50,11 @@ default_on = false
 [[modules]]
 id = "infant"
 label = "Infant Under 1 Year"
+default_on = false
+
+[[modules]]
+id = "children"
+label = "Children's Fever & Pain Doses"
 default_on = false
 
 [[modules]]
@@ -110,7 +115,7 @@ urgency = "immediate"
 default_selected = true
 placement = "Kitchen / Pantry"
 title = "Safe Drinking Water (Boil / Bleach) & Oral Rehydration (ORS)"
-use_when = "Tap water boil-notice/outage, or diarrhea/vomiting dehydration when pharmacies are closed."
+use_when = "Tap water is unsafe or off, or someone is dehydrated from diarrhea or vomiting."
 first_action = "FILTER CLOUDY WATER through clean cloth/coffee filter FIRST, then boil or chlorinate."
 summary = "Exact EPA boiling times, plain unscented bleach drop counts, and WHO 1-liter sugar-salt ORS recipe."
 table_headers = ["Method / Bleach % on Label", "Per 1 Liter / Quart", "Per 1 US Gallon (4 L)", "Wait Time"]
@@ -123,7 +128,7 @@ table_rows = [
 ]
 steps = [
     "BLEACH SMELL CHECK: Check bottle label for Sodium Hypochlorite % (plain unscented liquid bleach only). Stir and wait 30 min (60 min if <50°F / 10°C); water should smell faintly of chlorine.",
-    "ORS TASTE CHECK: Dissolve 6 level tsp white sugar + 1/2 level tsp salt in 1 Liter safe water. Taste before giving — must be NO saltier than tears.",
+    "ORS TASTE CHECK: Taste before giving; it must be NO saltier than tears.",
     "NO-WATER TOILET (2 BUCKETS): Keep urine and solid waste separate; cover solids with cat litter, sawdust, or ash. Apartments / frozen ground: double-bag in heavy trash bags and store in a covered outdoor bin. Yard: bury >=100 ft (30 m) downhill from water.",
 ]
 never_do = [
@@ -132,7 +137,6 @@ never_do = [
 ]
 fill_in_fields = ["Stored Water & Unscented Bleach Location"]
 sources = ["epa-emergency-water", "fema-food-water-emergency", "who-pocket-pediatrics"]
-deeper_refs = ["Full EPA/WHO water & pediatric tables: [epa-emergency-water], [who-pocket-pediatrics]"]
 
 [[cards]]
 id = "fire-gas-co"
@@ -408,6 +412,49 @@ never_do = [
 fill_in_fields = ["Local Emergency #", "Nearest Pediatric ER"]
 sources = ["who-pocket-pediatrics", "aap-who-hbb-2e"]
 deeper_refs = ["Infant resuscitation: [who-pocket-pediatrics]"]
+
+# ------------------------------------------------------------------------------
+# OPT-IN MODULE: CHILDREN'S FEVER & PAIN DOSES (1 card)
+# Doses follow the AAP weight charts for US children's liquids; the table holds only
+# the two US standard strengths, and a test checks every band stays in mg/kg range.
+# ------------------------------------------------------------------------------
+
+[[cards]]
+id = "child-fever-doses"
+code = "F1"
+module = "children"
+category = "pharmacology_peds"
+urgency = "immediate"
+default_selected = false
+placement = "Medicine Cabinet"
+title = "Child Fever or Pain: Acetaminophen & Ibuprofen Doses by Weight"
+use_when = "Child has a fever or pain. Tylenol is acetaminophen; Motrin and Advil are ibuprofen."
+first_action = "WEIGH THE CHILD. USE THE TABLE ONLY FOR BOTTLES MARKED 160 mg/5 mL OR 100 mg/5 mL; measure with an oral syringe."
+summary = "AAP weight-band doses of US children's liquid acetaminophen (160 mg/5 mL) and ibuprofen (100 mg/5 mL), how far apart to give them, and when a fever needs care now."
+steps = [
+    "3 MONTHS OR UNDER: get care now for 100.4°F (38°C) or more, even if the baby seems well.",
+    "GIVE A DOSE only while fever or pain bothers the child. Acetaminophen: at least 6 hours apart, up to 4 doses in 24 hours. Ibuprofen: at least 8 hours apart, up to 3 doses in 24 hours.",
+    "OTHER BOTTLES: infant ibuprofen drops (50 mg/1.25 mL) are 1.25 mL for 12–17 lb and 1.875 mL for 18–23 lb. Any other strength: follow its own label.",
+    "KEEP THEM DRINKING: breast milk or formula (no plain water under 6 months); older children can also have water or ORS (Card B1).",
+    "GET CARE NOW IF the child can't drink or breastfeed, vomits everything, has a seizure, is very sleepy or hard to wake, breathes fast or grunts, has blue or gray lips, a stiff neck, or a rash that doesn't fade when pressed.",
+    "GAVE TOO MUCH? Use Card C5 (Poison Control) now, even if the child seems fine.",
+]
+never_do = [
+    "DO NOT give aspirin to a child (it can cause Reye's syndrome).",
+    "DO NOT give two medicines that both contain acetaminophen (check cold and flu syrups).",
+    "DO NOT give ibuprofen to a child who is dehydrated or not drinking.",
+]
+table_headers = ["Weight (lb)", "(kg)", "Acetaminophen 160 mg/5 mL", "Ibuprofen 100 mg/5 mL (6 months+)"]
+table_rows = [
+    ["12–17 lb", "5.4–7.7", "2.5 mL", "2.5 mL (6 months+ only)"],
+    ["18–23 lb", "8.2–10.4", "3.75 mL", "4 mL"],
+    ["24–35 lb", "10.9–15.9", "5 mL", "5 mL"],
+    ["36–47 lb", "16.3–21.3", "7.5 mL", "7.5 mL"],
+    ["48–59 lb", "21.8–26.8", "10 mL", "10 mL"],
+    ["60–71 lb", "27.2–32.2", "12.5 mL", "12.5 mL"],
+    ["72–95 lb", "32.7–43.1", "15 mL", "15 mL"],
+]
+sources = ["aap-fever-dose-charts", "msf-essential-drugs", "who-pocket-pediatrics"]
 
 # ------------------------------------------------------------------------------
 # OPT-IN MODULE: PREGNANCY, BIRTH & NEWBORN (3 cards)

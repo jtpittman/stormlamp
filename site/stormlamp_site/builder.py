@@ -145,7 +145,7 @@ Open any of these files directly in your browser (no internet required):
 
   - stay.html            Our stay plan: fill it out, then print it
   - leave.html           Our leave plan: when we'll go, where, and how
-  - cards.html           24 printable emergency cards (print before an outage)
+  - cards.html           25 printable emergency cards (print before an outage)
   - supply-planner.html  Household water, food, medical, outage & evacuation checklist
   - calculators.html     EPA bleach, WHO ORS, mg/kg dosing, USDA canning, battery & units
 
@@ -381,7 +381,7 @@ def build_public_site(
         binder_raw,
         base_path=norm_base,
         description=(
-            "Stormlamp printable emergency cards: 24 pure black-and-white household cards "
+            "Stormlamp printable emergency cards: 25 pure black-and-white household cards "
             "with presets and browser pre-fill."
         ),
     )

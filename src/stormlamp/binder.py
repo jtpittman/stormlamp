@@ -25,11 +25,11 @@ PRESET_MODULES: dict[str, tuple[str, tuple[str, ...]]] = {
     "starter": ("Default set (10 cards)", ("core", "home", "grid", "evac", "local")),
     "family": (
         "Family w/ Infant & Kids",
-        ("core", "home", "grid", "evac", "infant", "medical", "local"),
+        ("core", "home", "grid", "evac", "infant", "children", "medical", "local"),
     ),
     "expecting": (
         "Expecting / Birth",
-        ("core", "home", "grid", "evac", "infant", "birth", "local"),
+        ("core", "home", "grid", "evac", "infant", "children", "birth", "local"),
     ),
     "apartment": (
         "Apartment / High-Rise",
@@ -44,12 +44,13 @@ PRESET_MODULES: dict[str, tuple[str, tuple[str, ...]]] = {
         ("core", "home", "grid", "evac", "pets", "local"),
     ),
     "all": (
-        "All Modules (24 cards)",
+        "All Modules (25 cards)",
         (
             "core",
             "home",
             "grid",
             "infant",
+            "children",
             "birth",
             "medical",
             "housing",
@@ -192,6 +193,7 @@ _LEAD_VERB_RE = re.compile(r"^([A-Z0-9][A-Z0-9 /()&'<>+.-]{1,42}:|[A-Z]{2,}(?:\s
 
 
 _SOURCE_LABELS: dict[str, str] = {
+    "aap-fever-dose-charts": "AAP dose charts",
     "aap-who-hbb-2e": "AAP / WHO Helping Babies Breathe",
     "dhs-nifog": "DHS NIFOG Radio Guide",
     "epa-emergency-water": "EPA Emergency Water Disinfection",
@@ -233,19 +235,30 @@ def _bold_lead_phrase(step_text: str) -> str:
     return f"<strong>{lead}</strong>{rest}"
 
 
+# A number range with an en dash (the kg column's 10.9 to 15.9) breaks after the dash in a
+# narrow Compact column and reads as two numbers; each range is kept on one line.
+_NUMBER_RANGE_RE = re.compile(r"\d[\d.,]*(?:%|°F|°C| ?lb| ?kg)?\u2013\d[\d.,]*")
+
+
+def _table_cell_html(text: str) -> str:
+    return _NUMBER_RANGE_RE.sub(
+        lambda m: f'<span class="nowrap">{m.group(0)}</span>', html.escape(text)
+    )
+
+
 def render_card_table_html(card: GoldenMinuteCard, *, table_class: str = "ref-table") -> str:
     """Render a card's structured reference table (e.g. Card B1 bleach/boil/ORS doses)."""
     if not (card.table_headers and card.table_rows):
         return ""
     ncol = len(card.table_headers)
-    ths = "".join(f"<th>{html.escape(h)}</th>" for h in card.table_headers)
+    ths = "".join(f"<th>{_table_cell_html(h)}</th>" for h in card.table_headers)
     tr_parts: list[str] = []
     for row in card.table_rows:
         span = ncol - len(row) + 1 if 1 < len(row) < ncol else 1
         tds = "".join(
-            f'<td colspan="{span}">{html.escape(cell)}</td>'
+            f'<td colspan="{span}">{_table_cell_html(cell)}</td>'
             if idx == 1 and span > 1
-            else f"<td>{html.escape(cell)}</td>"
+            else f"<td>{_table_cell_html(cell)}</td>"
             for idx, cell in enumerate(row)
         )
         tr_parts.append(f"<tr>{tds}</tr>")
@@ -784,6 +797,7 @@ def render_interactive_binder_html(
     text-align: left;
   }}
   .ref-table th {{ font-weight: 800; }}
+  .ref-table .nowrap {{ white-space: nowrap; }}
   .step-list {{
     margin: 0.4rem 0 0.55rem;
     padding-left: 1.45rem;
@@ -917,9 +931,10 @@ def render_interactive_binder_html(
   /* Compact mode on paper: two cards side by side on a landscape sheet, cut down the
      middle. This sheet is switched on only while Compact is selected (its media attribute
      is "print" or "not all"), because @page cannot be scoped to a body class.
-     The text scale is set by the longest built-in card: at 80% with 1.3 line spacing it
-     fills about 91% of a Letter or A4 column. Stacking two cards on a portrait sheet
-     instead would need about 65%. Re-measure before raising the scale. */
+     The text scale is set by the longest built-in cards: at 80% with 1.3 line spacing,
+     Card B1 and Card C0 with every card in its index fill about 97% of a Letter or A4
+     column. Stacking two cards on a portrait sheet instead would need about 65%.
+     Re-measure before raising the scale or adding a card. */
   @page {{ size: landscape; margin: 0.4in; }}
   html {{ font-size: 80%; }}
   body {{ line-height: 1.3; }}
@@ -931,6 +946,8 @@ def render_interactive_binder_html(
   }}
   /* Taller than half a landscape sheet, so a page never takes a second row of cards. */
   body.layout-half .prep-card {{ margin: 0; min-height: 4in; }}
+  /* Card C0's index grows with each card; without the gaps it still fits its half sheet. */
+  .packet-index li {{ margin-bottom: 0; }}
 </style>
 </head>
 <body class="layout-{clean_layout}">
@@ -1104,8 +1121,10 @@ def render_interactive_binder_html(
         if (hh.includes('baby') || hh.includes('infant')) {{
           addMods.add('birth');
           addMods.add('infant');
+          addMods.add('children');
           infantHousehold = true;
         }}
+        if (hh.includes('children')) addMods.add('children');
         if (hh.includes('pets') || hh.includes('pet')) addMods.add('pets');
         if (hh.includes('medical') || hh.includes('frail')) addMods.add('medical');
       }}
@@ -1113,8 +1132,10 @@ def render_interactive_binder_html(
         if (supplies.pregnantOrNursing) addMods.add('birth');
         if (Number(supplies.infants) > 0) {{
           addMods.add('infant');
+          addMods.add('children');
           infantHousehold = true;
         }}
+        if (Number(supplies.children) > 0) addMods.add('children');
         if (Number(supplies.dogs) > 0 || Number(supplies.cats) > 0) addMods.add('pets');
         if (Array.isArray(supplies.meds) && supplies.meds.length > 0) addMods.add('medical');
         if (
