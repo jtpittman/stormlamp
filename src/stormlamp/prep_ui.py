@@ -2109,15 +2109,6 @@ _SCRIPT = r"""
   document.getElementById("btn-prompt").addEventListener("click", function () {
     copyStr(buildChatPrompt(), "Copied. Paste it into an AI assistant.");
   });
-  const openChatBtn = document.getElementById("btn-open-chat");
-  if (openChatBtn && openChatBtn.dataset.chatUrl) {
-    openChatBtn.addEventListener("click", function () {
-      try {
-        sessionStorage.setItem("stormlamp_chat_prefill", buildChatPrompt());
-      } catch (_) {}
-      window.location.assign(openChatBtn.dataset.chatUrl);
-    });
-  }
   // "Clear checks" asks once before wiping. A stray tap used to erase every tick at once,
   // with no way back. The question sits in the button itself, so there is no browser dialog,
   // and it goes back to normal by itself after a few seconds.
@@ -2405,12 +2396,6 @@ def render_prep_planner_page(
             "chat (ChatGPT, Claude, a local model) to tailor this list for dietary preferences, "
             "allergies, budget, or specific stores. Stays on your device until pasted."
         )
-    elif show_ai_chat:
-        default_prompt_hint = (
-            "“Copy for AI Assistant” copies a ready-made request you can paste into AI "
-            "Chat (or click “Open in AI Chat” to load it directly) to tailor this list for "
-            "dietary preferences, allergies, budget, or specific stores."
-        )
     else:
         default_prompt_hint = (
             "“Copy for AI Assistant” copies a ready-made request you can save or paste into "
@@ -2423,13 +2408,6 @@ def render_prep_planner_page(
         get_prep_buying_specs_payload(gear_path=gear_path, gear_href_prefix=gear_href_prefix),
         separators=(",", ":"),
     ).replace("</", "<\\/")
-    open_chat_btn_html = (
-        '\n        <button type="button" class="btn" id="btn-open-chat" '
-        'data-chat-url="/emergency/chat?prefill=1">'
-        "Open in AI Chat &rarr;</button>"
-        if (not static_site and show_ai_chat and nav_html is None)
-        else ""
-    )
     script_body = _SCRIPT.replace("__STORMLAMP_PREP_SPECS__", specs_json)
     head_extra = f"\n{extra_head_html}" if extra_head_html else ""
     css_body = f"{_CSS}\n{extra_css}" if extra_css else _CSS
@@ -2723,7 +2701,7 @@ def render_prep_planner_page(
       <div class="export-btns">
         <button type="button" class="btn primary" id="btn-print">Print Checklist</button>
         <button type="button" class="btn" id="btn-copy">Copy Plain-Text Checklist</button>
-        <button type="button" class="btn" id="btn-prompt">Copy for AI Assistant</button>{open_chat_btn_html}
+        <button type="button" class="btn" id="btn-prompt">Copy for AI Assistant</button>
       </div>
       <p class="export-hint">
         {html.escape(resolved_export_hint)}

@@ -165,12 +165,12 @@ def test_phase1_unified_nav_quick_cards_prep_parity_and_guide_search(
     assert "[guide:" not in tool_json["wrapped_context"]
 
     # 4. /emergency/prep includes gear.toml component specs, link-free Go Bag Sources (10),
-    #    1-tap "Open in AI Chat ->", and a single <h1>
+    #    and a single <h1>. It has no button that carries the household's list into the chat.
     prep_resp = tc.get("/emergency/prep")
     assert prep_resp.status_code == 200
     prep_html = prep_resp.text
     assert prep_html.count("<h1") == 1
-    assert 'id="btn-open-chat"' in prep_html
+    assert "btn-open-chat" not in prep_html and "/emergency/chat?prefill" not in prep_html
     assert 'href="/emergency/leave">Make your Leave Plan &rarr;</a>' in prep_html
     assert "Sources (10)</summary>" in prep_html
     assert "Human Rights Watch: Mariupol report" in prep_html

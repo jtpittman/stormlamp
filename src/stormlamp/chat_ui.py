@@ -713,7 +713,6 @@ _CHAT_JS = r"""
   "use strict";
 
   const PROFILE_KEY = "stormlamp_chat_profile";
-  const PREFILL_KEY = "stormlamp_chat_prefill";
   const DEPTH_KEY = "stormlamp_chat_depth";
 
   const state = {
@@ -1932,19 +1931,11 @@ _CHAT_JS = r"""
     }
   });
 
-  // Handoff prefill (?q=... or sessionStorage)
+  // A manual page's "Ask AI" button opens the chat with ?q=...
   const params = new URLSearchParams(window.location.search);
   const qParam = (params.get("q") || "").trim();
   if (qParam) {
     els.input.value = qParam;
-  } else if (params.get("prefill") === "1") {
-    try {
-      const pre = sessionStorage.getItem(PREFILL_KEY) || "";
-      if (pre) {
-        els.input.value = pre;
-        sessionStorage.removeItem(PREFILL_KEY);
-      }
-    } catch (_) {}
   }
 
   bootstrap();
