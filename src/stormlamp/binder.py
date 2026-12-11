@@ -197,6 +197,7 @@ _SOURCE_LABELS: dict[str, str] = {
     "epa-emergency-water": "EPA Emergency Water Disinfection",
     "fema-food-water-emergency": "FEMA Food & Water in an Emergency",
     "hesperian-midwives": "Hesperian A Book for Midwives",
+    "hesperian-wtind": "Hesperian Where There Is No Doctor",
     "jts-crush-syndrome": "JTS Crush Syndrome CPG",
     "jts-pcc-cpg-91": "JTS Prolonged Casualty Care",
     "msf-clinical-guidelines": "MSF Clinical Guidelines",

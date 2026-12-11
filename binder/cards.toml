@@ -426,6 +426,7 @@ use_when = "Mother has involuntary urge to push, bulging perineum, or baby's hea
 first_action = "WASH HANDS, lay clean towels + warm dry blankets out, and DO NOT PULL ON THE BABY."
 summary = "Hands-off physiological support for imminent crowning birth, skin-to-skin warming, and sterile cord care."
 steps = [
+    "IF PHONES WORK: call 911 and put it on speaker; the dispatcher can talk you through the birth.",
     "POSITION COMFORTABLY (side-lying, hands-and-knees, or propped upright). Encourage slow panting as head crowns; support perineum gently with a clean pad without blocking head.",
     "CHECK NECK GENTLY once head emerges and turns: if cord is loose around neck, slip gently over head; if tight, tie/clamp firmly in two spots 2 in (5 cm) apart and cut between ties with boiled/sterile scissors.",
     "GUIDE SHOULDERS GENTLY with next push (if stuck/retracting -> see Card OB3 immediately), then lift baby straight onto mother's bare chest.",
@@ -482,14 +483,15 @@ summary = "External layperson maneuvers for shoulder dystocia, prolapsed cord, a
 steps = [
     "STUCK SHOULDERS ('Turtle Sign'): Lay mother flat (remove pillows) and pull BOTH knees/thighs tightly back against her chest (McRoberts). Simultaneously, helper presses firmly DOWN & SIDEWAYS with clasped hands JUST ABOVE pubic bone (suprapubic — NOT top of belly!). If still stuck after 30–60s, roll mother onto hands-and-knees.",
     "UMBILICAL CORD VISIBLE BEFORE BABY: Put mother immediately in KNEE-CHEST position (hips high in air, chest/face on bed); tell her to PANT and NOT push; cover exposed cord loosely with warm clean wet cloth.",
-    "HEAVY BLEEDING AFTER BIRTH (soaking >1 pad in 15 min / large clots / dizzy): Rub lower belly at navel vigorously until uterus feels hard like a grapefruit; help mother urinate (full bladder blocks contraction); put baby to breast; keep mother warm & flat.",
+    "HEAVY BLEEDING AFTER BIRTH (soaking >1 pad in 15 min / large clots / dizzy): Rub lower belly at navel vigorously until uterus feels hard like a grapefruit; help mother urinate (full bladder blocks contraction); put baby to breast; give her plenty to drink; keep her warm & flat, legs raised if faint.",
+    "STILL BLEEDING: Press down hard with BOTH HANDS, one on top of the other, on the belly just below the navel, using your body weight. Keep pressing long after the bleeding stops.",
 ]
 never_do = [
     "DO NOT push on the top of the uterus (fundal pressure) during stuck shoulders — causes fatal rupture.",
     "DO NOT push a visible umbilical cord back inside or pull on an unseparated placenta cord.",
 ]
 fill_in_fields = ["24/7 Labor & Delivery Hospital", "Local Emergency #"]
-sources = ["msf-eonc", "who-impac-pregnancy", "hesperian-midwives"]
+sources = ["msf-eonc", "who-impac-pregnancy", "hesperian-midwives", "hesperian-wtind"]
 deeper_refs = ["Clinician maneuvers & uterotonics: [msf-eonc], [who-impac-pregnancy]"]
 
 # ------------------------------------------------------------------------------
