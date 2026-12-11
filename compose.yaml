@@ -83,6 +83,9 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.tool-server
+      # Set by ./stormlamp so it can tell when an update left the image behind.
+      labels:
+        org.stormlamp.source: "${STORMLAMP_SOURCE_FINGERPRINT:-}"
     image: stormlamp/tool-server:0.1.0
     container_name: stormlamp-tool-server
     restart: unless-stopped
@@ -129,7 +132,6 @@ services:
       KAGI_API_KEY: "${KAGI_API_KEY:-}"
       BRAVE_API_KEY: "${BRAVE_API_KEY:-}"
       PLAYWRIGHT_WS_URL: "${PLAYWRIGHT_WS_URL:-}"
-      OPPORTUNISTIC_WEB_SEARCH: "${OPPORTUNISTIC_WEB_SEARCH:-true}"
       OFFLINE_MODE: "true"
       HF_HUB_OFFLINE: "1"
       TRANSFORMERS_OFFLINE: "1"

@@ -678,3 +678,81 @@ def test_placeholder_api_key_rejected_and_launcher_replaces_existing_env(tmp_pat
     env_text = (fake_repo / ".env").read_text(encoding="utf-8")
     assert "replace-with-local-random-32byte-hex-before-compose-up" not in env_text
     assert re.search(r"^TOOL_SERVER_API_KEY=[0-9a-f]{64}$", env_text, re.MULTILINE)
+
+
+def test_launcher_rebuilds_the_image_after_the_code_changes(tmp_path: Path) -> None:
+    """CLI commands rebuild a stale image instead of quietly running old code."""
+    fake_repo = tmp_path / "repo"
+    (fake_repo / "src").mkdir(parents=True)
+    (fake_repo / "binder").mkdir()
+    shutil.copy2(repo_root() / "stormlamp", fake_repo / "stormlamp")
+    (fake_repo / "Dockerfile.tool-server").write_text("FROM scratch\n", encoding="utf-8")
+    (fake_repo / "compose.yaml").write_text("services: {}\n", encoding="utf-8")
+    (fake_repo / "src" / "app.py").write_text("VERSION = 1\n", encoding="utf-8")
+    (fake_repo / "binder" / "cards.toml").write_text("# cards\n", encoding="utf-8")
+
+    # A stand-in `docker` that holds one image and records what the launcher asks for.
+    state = tmp_path / "docker-state"
+    state.mkdir()
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    fake_docker = bin_dir / "docker"
+    fake_docker.write_text(
+        "#!/usr/bin/env bash\n"
+        f'state="{state}"\n'
+        'echo "$*" >> "$state/calls"\n'
+        'if [[ "$1 $2" == "image inspect" ]]; then\n'
+        '  [[ -f "$state/label" ]] || exit 1\n'
+        '  [[ "$3" == "-f" ]] && cat "$state/label"\n'
+        "  exit 0\n"
+        "fi\n"
+        'if [[ "$1" == "compose" && " $* " == *" build tool-server "* ]]; then\n'
+        '  [[ -f "$state/fail-build" ]] && exit 1\n'
+        '  printf "%s" "${STORMLAMP_SOURCE_FINGERPRINT:-}" > "$state/label"\n'
+        "fi\n"
+        "exit 0\n",
+        encoding="utf-8",
+    )
+    fake_docker.chmod(0o755)
+    env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}"}
+    env.pop("STORMLAMP_TOOL_IMAGE", None)
+
+    def run_command() -> tuple[str, list[str]]:
+        (state / "calls").unlink(missing_ok=True)
+        proc = subprocess.run(
+            [str(fake_repo / "stormlamp"), "--docker", "packs"],
+            capture_output=True,
+            text=True,
+            env=env,
+            check=False,
+        )
+        assert proc.returncode == 0, proc.stderr
+        calls = (state / "calls").read_text(encoding="utf-8").splitlines()
+        assert calls[-1].startswith("run --rm"), calls
+        builds = [c for c in calls if c.startswith("compose") and c.endswith("build tool-server")]
+        return proc.stderr, builds
+
+    stderr, builds = run_command()
+    assert "one-time setup" in stderr
+    assert len(builds) == 1
+
+    stderr, builds = run_command()
+    assert builds == []
+    assert "Rebuilding" not in stderr
+
+    # Commands mount binder/ from the host, so editing cards needs no new image.
+    (fake_repo / "binder" / "cards.toml").write_text("# cards, edited\n", encoding="utf-8")
+    _, builds = run_command()
+    assert builds == []
+
+    (fake_repo / "src" / "app.py").write_text("VERSION = 2\n", encoding="utf-8")
+    stderr, builds = run_command()
+    assert "Rebuilding" in stderr
+    assert len(builds) == 1
+
+    # Offline, a failed rebuild still runs the image built earlier, and says so.
+    (fake_repo / "src" / "app.py").write_text("VERSION = 3\n", encoding="utf-8")
+    (state / "fail-build").touch()
+    stderr, builds = run_command()
+    assert len(builds) == 1
+    assert "runs the version built earlier" in stderr

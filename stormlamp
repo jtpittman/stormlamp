@@ -7,7 +7,9 @@ set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ENV_FILE="${REPO_DIR}/.env"
-IMAGE_TAG="${STORMLAMP_TOOL_IMAGE:-stormlamp/tool-server:0.1.0}"
+COMPOSE_TOOL_IMAGE="stormlamp/tool-server:0.1.0"
+IMAGE_TAG="${STORMLAMP_TOOL_IMAGE:-$COMPOSE_TOOL_IMAGE}"
+SOURCE_LABEL="org.stormlamp.source"
 
 force_docker=0
 force_native=0
@@ -152,6 +154,62 @@ compose_files_args() {
   printf '%s\n' "${args[@]}"
 }
 
+# Fingerprint of the files Dockerfile.tool-server copies into the image. binder/ is left
+# out because commands mount it from the host. The image carries the fingerprint it was
+# built from as a label, so commands can tell when an update left the image behind.
+source_fingerprint() {
+  local paths=() p
+  for p in Dockerfile.tool-server LICENSE THIRD_PARTY_NOTICES.md pyproject.toml README.md \
+    manifest.toml plans gear evals src; do
+    [[ -e "${REPO_DIR}/${p}" ]] && paths+=("$p")
+  done
+  (
+    cd "$REPO_DIR" &&
+      find "${paths[@]}" \( -name __pycache__ -o -name '*.egg-info' \) -prune -o \
+        -type f ! -name '*.py[cod]' ! -name .DS_Store -exec cksum {} + |
+      LC_ALL=C sort -k 3 | cksum | awk '{print $1 "-" $2}'
+  )
+}
+
+image_source_label() {
+  local label
+  label="$(docker image inspect -f "{{ index .Config.Labels \"${SOURCE_LABEL}\" }}" "$1" 2>/dev/null || true)"
+  [[ "$label" == "<no value>" ]] && label=""
+  printf '%s' "$label"
+}
+
+# Build the image on first use, and rebuild it when the code has changed since, so
+# commands never run old code after an update.
+ensure_current_image() {
+  if [[ "$IMAGE_TAG" != "$COMPOSE_TOOL_IMAGE" ]]; then
+    if ! docker image inspect "$IMAGE_TAG" >/dev/null 2>&1; then
+      printf 'ERROR: STORMLAMP_TOOL_IMAGE=%s does not exist. Build it, or unset STORMLAMP_TOOL_IMAGE.\n' "$IMAGE_TAG" >&2
+      exit 1
+    fi
+    return 0
+  fi
+  STORMLAMP_SOURCE_FINGERPRINT="$(source_fingerprint)"
+  export STORMLAMP_SOURCE_FINGERPRINT
+  local exists=0
+  docker image inspect "$IMAGE_TAG" >/dev/null 2>&1 && exists=1
+  if [[ "$exists" -eq 1 && "$(image_source_label "$IMAGE_TAG")" == "$STORMLAMP_SOURCE_FINGERPRINT" ]]; then
+    return 0
+  fi
+  if [[ "$exists" -eq 0 ]]; then
+    printf 'Building %s (one-time setup)...\n' "$IMAGE_TAG" >&2
+  else
+    printf 'Rebuilding %s because the Stormlamp code changed since it was built...\n' "$IMAGE_TAG" >&2
+  fi
+  if ! docker compose --project-directory "$REPO_DIR" -f "${REPO_DIR}/compose.yaml" build tool-server >&2; then
+    if [[ "$exists" -eq 0 ]]; then
+      printf 'ERROR: Could not build %s.\n' "$IMAGE_TAG" >&2
+      exit 1
+    fi
+    # Offline, an older image beats no image: say so and carry on.
+    printf 'WARNING: Could not rebuild %s, so this command runs the version built earlier. Run ./stormlamp up to rebuild when you can.\n' "$IMAGE_TAG" >&2
+  fi
+}
+
 export_compose_uid_gid() {
   if [[ "$(uname -s)" == "Linux" ]]; then
     local host_uid host_gid
@@ -198,6 +256,9 @@ case "$subcmd" in
         break
       fi
     done
+    # Label the image with its source, so later commands can tell it is current.
+    STORMLAMP_SOURCE_FINGERPRINT="$(source_fingerprint)"
+    export STORMLAMP_SOURCE_FINGERPRINT
     exec docker compose --project-directory "$REPO_DIR" "${cfiles[@]}" up -d "${build_flag[@]}" "$@"
     ;;
   down|ps|logs|stop|restart)
@@ -220,10 +281,7 @@ if ! command -v docker >/dev/null 2>&1; then
   exit 1
 fi
 
-if ! docker image inspect "$IMAGE_TAG" >/dev/null 2>&1; then
-  printf 'Building %s (one-time setup)...\n' "$IMAGE_TAG" >&2
-  docker compose --project-directory "$REPO_DIR" -f "${REPO_DIR}/compose.yaml" build tool-server >&2
-fi
+ensure_current_image
 
 corpus_raw="$(read_env_var CORPUS_ROOT "./stormlamp-data/corpus")"
 models_raw="$(read_env_var MODELS_EMBED_ROOT "./stormlamp-data/models/embeddings")"

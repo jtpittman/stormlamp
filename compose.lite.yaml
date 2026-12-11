@@ -15,7 +15,6 @@ services:
       LLM_MODE: "none"
       EMBED_MODEL_NAME: "${LITE_EMBED_MODEL_NAME:-hashed}"
       RERANK_MODEL_NAME: "${LITE_RERANK_MODEL_NAME:-none}"
-      OPPORTUNISTIC_WEB_SEARCH: "false"
     volumes: !override
       - "${CORPUS_ROOT:-/data/stormlamp-corpus}:/corpus:ro"
       - "${MODELS_EMBED_ROOT:-/data/models/embeddings}:/models/embeddings:ro"

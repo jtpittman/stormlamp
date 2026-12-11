@@ -1,7 +1,8 @@
-# Optional self-contained WAN egress overlay for live Exa / Brave / Kagi / DuckDuckGo web search.
+# WAN egress for tool-server: live Exa / Brave / Kagi / DuckDuckGo web search and Settings &
+# Admin downloads. `./stormlamp up` adds this file in every AI mode unless AIRGAP_ONLY or
+# STRICT_LOCAL_NO_CLOUD_KEYS is true. Plain Compose: docker compose -f compose.yaml -f compose.wan.yaml up -d
 # Pair with `./scripts/enforce-egress-drop.sh` on Linux hosts to enforce kernel DOCKER-USER
 # RFC1918 / link-local / CGNAT denial on `br-storm-wan` (public WAN IPs only).
-# Usage: docker compose -f compose.yaml -f compose.wan.yaml up -d
 services:
   tool-server:
     networks:
