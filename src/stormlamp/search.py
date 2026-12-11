@@ -531,6 +531,16 @@ LAY_TO_CLINICAL_SYNONYMS: tuple[tuple[re.Pattern[str], tuple[str, ...]], ...] = 
             "channel",
         ),
     ),
+    # US brand names: manuals and cards use the drug's own name.
+    (
+        re.compile(r"\b(tylenol|panadol|feverall)\b", re.IGNORECASE),
+        ("acetaminophen", "paracetamol"),
+    ),
+    (re.compile(r"\b(motrin|advil|nurofen)\b", re.IGNORECASE), ("ibuprofen",)),
+    (re.compile(r"\b(aleve)\b", re.IGNORECASE), ("naproxen",)),
+    (re.compile(r"\b(benadryl)\b", re.IGNORECASE), ("diphenhydramine",)),
+    (re.compile(r"\b(imodium)\b", re.IGNORECASE), ("loperamide",)),
+    (re.compile(r"\b(pedialyte)\b", re.IGNORECASE), ("oral", "rehydration", "ors")),
 )
 
 _VETERINARY_DOC_RE = re.compile(

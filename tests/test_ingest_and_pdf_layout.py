@@ -424,3 +424,12 @@ def test_warns_when_a_pdf_has_almost_no_searchable_text(capsys: pytest.CaptureFi
     assert "scan has almost no searchable text (1 text chunks from 512 pages" in capsys.readouterr().err
     _warn_if_little_text(result(pages=279, chunks=366))
     assert capsys.readouterr().err == ""
+
+
+def test_us_brand_names_search_for_the_drug_name() -> None:
+    from stormlamp.search import expand_query_tokens
+
+    _, extra = expand_query_tokens("infant tylenol dose")
+    assert {"acetaminophen", "paracetamol"} <= set(extra)
+    _, extra = expand_query_tokens("How much Motrin for a toddler?")
+    assert "ibuprofen" in extra
