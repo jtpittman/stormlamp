@@ -61,12 +61,13 @@ Queried natively via Xapian full-text/title search in `python-libzim` and served
 * **`tier2_zim_repair_and_stackexchange`**: `ifixit_en_all` (CC BY-NC-SA 3.0), `wikibooks_en_all_maxi`, and StackExchange dumps (`medicalsciences`, `ham`, `electronics`, `diy`, `outdoors`, `gardening`, `cooking`) (~24.5 GB)
 * **Optional additive packs (`default_enabled = false`)**:
   * `opt_wikipedia_en_all_maxi` (~109 GB, CC BY-SA 4.0)
-  * `opt_pmtiles_north_america` (~18.5 GB, ODbL 1.0 — served via zero-CDN `/maps` / `/emergency/maps` MapLibre + PMTiles viewer)
   * `opt_zim_veterinary_pets` (~140 MB — `wikivet.net_en_all_maxi`, `pets.stackexchange`)
   * `opt_zim_clinical_civil_defense` (~3.9 GB — `medlineplus.gov_en_all`, `ready.gov_en_all`, `irp.fas.org_en_military-medicine`)
   * `opt_zim_appropedia_field_engineering` (~2.4 GB — `appropedia_en_all_maxi`, plus `bicycles`, `engineering`, `biology`, `chemistry`, `woodworking`, `sustainability`, `earthscience`, and `lifehacks` StackExchange)
   * `opt_zim_linux_sysadmin_dev` (~5.5 GB — `archlinux_en_all_maxi`, `unix.stackexchange`, `askubuntu.com`, `serverfault.com`, `devdocs_en_python`, `devdocs_en_bash`)
   * `local_custom_pdfs` (operator-supplied hardware/radio/solar/firearms/foraging manuals in `pdfs/local_custom_pdfs/`)
+
+**Maps:** No pack downloads a map. Each household cuts out its own region from the Protomaps world map (OpenStreetMap data, ODbL 1.0) with the steps in [`CUSTOMIZE_WITH_AI.md`](CUSTOMIZE_WITH_AI.md), section 3A; `/maps` serves any `.pmtiles` file in `$CORPUS_ROOT/maps/`.
 
 ---
 

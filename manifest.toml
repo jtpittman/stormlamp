@@ -407,26 +407,6 @@ url = "https://download.kiwix.org/zim/wikipedia/wikipedia_en_all_maxi_2026-08.zi
 sha256 = ""
 
 [[packs]]
-id = "opt_pmtiles_north_america"
-title = "ProtoMaps Regional Offline Vector Basemap (PMTiles)"
-tier = 3
-kind = "pmtiles"
-category = "maps"
-trust_level = "community_zim"
-default_enabled = false
-estimated_size_mb = 18500
-publisher = "Protomaps / OpenStreetMap Contributors"
-license = "ODbL 1.0 / BSD-3-Clause"
-description = "Optional regional offline OpenStreetMap vector basemap for road, terrain, water, and hospital/airstrip routing."
-
-[[packs.artifacts]]
-doc_id = "pmtiles-north-america"
-title = "North America Protomaps Basemap"
-filename = "north-america.pmtiles"
-url = "https://build.protomaps.com/20261128.pmtiles"
-sha256 = ""
-
-[[packs]]
 id = "opt_zim_veterinary_pets"
 title = "Veterinary Medicine & Companion Animal Care ZIMs (WikiVet + Pets SE)"
 tier = 2

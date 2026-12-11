@@ -852,7 +852,7 @@ def render_gear_page(
             "storage",
             "3. Storage for the library",
             (
-                "About 1 GB for the starter set, 35 GB for the standard set, and 170 GB or "
+                "About 1 GB for the starter set, 35 GB for the standard set, and 150 GB or "
                 "more with full Wikipedia and maps."
             ),
         ),

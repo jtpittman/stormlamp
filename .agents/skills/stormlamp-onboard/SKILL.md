@@ -37,7 +37,7 @@ Ask the user concise, grouped questions (skipping anything they already stated):
    - Disk preset for `./stormlamp fetch --preset`:
      - `starter` (`~1.3 GB` on disk, `~150 MB` download): Printable binder + 22 clinical/survival PDFs (+ regional `.pmtiles` & gear manuals).
      - `standard` (`~35 GB`): Adds core WikiMed, iFixit, survival, and StackExchange ZIMs.
-     - `full` (`~170 GB`): Adds full illustrated English Wikipedia (`opt_wikipedia_en_all_maxi`) + continental `.pmtiles`.
+     - `full` (`~150 GB`): Adds full illustrated English Wikipedia (`opt_wikipedia_en_all_maxi`) and the other optional ZIMs. No preset includes maps; Step 4 cuts out the household's region.
      - Every preset also downloads the library search models named in `.env` (`~1.3 GB` with the defaults; nothing with `EMBED_MODEL_NAME=hashed` and `RERANK_MODEL_NAME=none`).
    - Which AI mode (`LLM_MODE` in `.env`) fits their hardware and trust preference?
      - `none`: Read-only 3-container Lite mode (`~73 MiB` RAM with `EMBED_MODEL_NAME=hashed`, `RERANK_MODEL_NAME=none`), zero LLM.

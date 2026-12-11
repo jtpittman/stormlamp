@@ -80,7 +80,8 @@ git clone https://github.com/jtpittman/stormlamp.git && cd stormlamp
 # 1. Download verified manuals by disk budget:
 #    --preset starter  (~150 MB download, ~1.3 GB on disk after step 2: printable binder + 22 clinical/survival PDFs)
 #    --preset standard (~35 GB: starter + WikiMed, iFixit, survival & StackExchange ZIMs)
-#    --preset full     (~170 GB: standard + full English Wikipedia & continental maps)
+#    --preset full     (~150 GB: standard + full English Wikipedia & the optional ZIMs)
+#    Maps aren't in any preset: cut out your own region (CUSTOMIZE_WITH_AI.md, section 3A).
 #    Every preset also downloads the library search models (~1.3 GB; see "Library Search Models").
 ./stormlamp fetch --preset starter --trust-first-use
 

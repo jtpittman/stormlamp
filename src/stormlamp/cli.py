@@ -174,7 +174,7 @@ def _build_parser() -> argparse.ArgumentParser:
         default=None,
         help=(
             "Disk-budget preset: 'starter' (~150 MB core PDFs + binder), "
-            "'standard' (~35 GB default PDFs + WikiMed/ZIMs), or 'full' (~170 GB all packs). "
+            "'standard' (~35 GB default PDFs + WikiMed/ZIMs), or 'full' (~150 GB all packs). "
             "Every preset also downloads the search models (~1.3 GB with the defaults)"
         ),
     )

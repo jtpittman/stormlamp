@@ -320,7 +320,7 @@ merchant_label = "Amazon"
 url = "https://www.amazon.com/dp/B09VLK9W3S"
 evidence = "spec-only"
 last_verified = "2026-12-03"
-rationale = "IP65 dust/water resistant enclosure with low USB bus draw; holds the full ~170 GB corpus plus household manuals and regional PMTiles."
+rationale = "IP65 dust/water resistant enclosure with low USB bus draw; holds the full ~150 GB corpus plus household manuals and regional PMTiles."
 
 [[picks]]
 item = "hw_corpus_storage"
