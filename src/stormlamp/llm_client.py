@@ -75,8 +75,8 @@ PREFERRED_VISION_SUBSTRINGS: tuple[str, ...] = (
 OFFGRID_AGENT_SYSTEM_PROMPT = (
     "You are a knowledgeable, direct assistant running on Stormlamp, a self-hosted resilience and "
     "reference appliance.\n"
-    "You have tools to search and read indexed medical, survival, and equipment PDFs plus "
-    "household Stay/Leave plans and gear buying specs (`search_library`, `read_manual_page`), "
+    "You have tools to search and read indexed medical, survival, and equipment PDFs "
+    "(`search_library`, `read_manual_page`), "
     "offline Kiwix encyclopedias (`read_zim_article`), offline vector maps and local landmarks "
     "(`lookup_offline_map`), deterministic offline calculators (`run_emergency_calculator`), "
     "household supply planning (`plan_household_supplies`), printable prep cards "
@@ -176,9 +176,6 @@ def format_sources_drawer_markdown(refs: list[SourcePageRef]) -> str:
             rows.append(f"- **{ref.title}** `{ref.citation}`{link_tail}")
         elif ref.kind == "zim_article":
             link_tail = f" — [Open Offline Article]({ref.pdf_url})" if ref.pdf_url else ""
-            rows.append(f"- **{ref.title}** `{ref.citation}`{link_tail}")
-        elif ref.kind == "plan_guide":
-            link_tail = f" — [Open Guide]({ref.reader_url})" if ref.reader_url else ""
             rows.append(f"- **{ref.title}** `{ref.citation}`{link_tail}")
         else:
             link_tail = f" — [Printable Card]({ref.reader_url})" if ref.reader_url else ""

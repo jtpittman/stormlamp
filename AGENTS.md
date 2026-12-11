@@ -82,6 +82,8 @@ Write page copy the way FEMA's family plan forms, the Red Cross, New Zealand's G
    - Keep the system prompt concise (~8 lines) and `<think>` / `reasoning_effort="medium"` enabled on user turns (using `reasoning_effort="none"` only for Open WebUI background JSON housekeeping).
    - Never hard-block user-selected models with HTTP `403` refusals: surface advisory `stormlamp_safety` metadata on `/v1/models`, deterministically append a collapsible `Sources & Original Manual Pages` drawer linking to `/emergency/reader/<doc_id>/<page_num>` whenever corpus tools are called, and offer `LLM_MODE=navigator` for verbatim-only output.
    - Auto-route multimodal `image_url` turns to a vision-capable model when the primary text checkpoint is text-only.
+4. **AI chat answers from the library only:**
+   - The plan pages are for a household to print and work through ahead of time. The chat page sends nothing from them, and the AI's tools (`search_library`, `/tools/*`, the system prompt) never read the Stay/Leave plans or the Gear pages. Keep the two sides separate enough to deploy apart; the human `/emergency/search` page may still link plan and Gear pages.
 
 ## 3. Verification
 

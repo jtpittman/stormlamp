@@ -31,6 +31,8 @@ from typing import Any
 
 import httpx
 from fastapi import FastAPI, HTTPException, Query, Request, Response
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import (
     FileResponse,
     HTMLResponse,
@@ -343,7 +345,6 @@ class NativeChatTurnRequest(BaseModel):
     model: str = Field(default="", max_length=256)
     message: str = Field(default="", max_length=32000)
     image_data_url: str = Field(default="", max_length=4_500_000)
-    household_context: str = Field(default="", max_length=2000)
     history: list[dict[str, Any]] = Field(default_factory=list)
     depth: str = Field(default="deep", max_length=16)
 
@@ -3634,6 +3635,20 @@ def create_app(
         lifespan=_lifespan,
     )
 
+    @app.exception_handler(RequestValidationError)
+    async def _explain_stale_page(request: Request, exc: RequestValidationError) -> Response:
+        # A page left open across an update can send a field this version no longer takes.
+        errs = exc.errors()
+        if errs and all(e.get("type") == "extra_forbidden" for e in errs):
+            return JSONResponse(
+                status_code=422,
+                content={
+                    "detail": "Stormlamp was updated after this page opened. "
+                    "Reload the page and try again."
+                },
+            )
+        return await request_validation_exception_handler(request, exc)
+
     @app.middleware("http")
     async def _block_browser_cross_site_and_enforce_bearer(
         request: Request, call_next: Any
@@ -3677,14 +3692,9 @@ def create_app(
             tier1_hits = raw_tier1
         matched_cards = _match_golden_cards(cards, req.query)
         zim_hits = zim_mgr.search_all(req.query, limit=4) if req.include_zim else []
-        guide_hits = (
-            _match_plan_and_gear_guides(
-                req.query, plans_path=cfg.plans_path, gear_path=cfg.gear_path, limit=3
-            )
-            if not req.category
-            else []
-        )
 
+        # The AI answers from the library only. Plan and Gear pages are for the household to
+        # print and work through ahead of time, so they stay out of everything the AI reads.
         wrapped_blocks: list[str] = []
         for card in matched_cards:
             table_lines: list[str] = []
@@ -3712,17 +3722,6 @@ def create_app(
                     title=card.title,
                     citation=f"[tier0:{card.id}]",
                     content=card_body,
-                )
-            )
-        for gh in guide_hits:
-            wrapped_blocks.append(
-                wrap_retrieved_evidence(
-                    tier=0,
-                    trust_level="curated_clinical",
-                    title=f"{gh.badge}: {gh.title}",
-                    citation=f"[guide:{gh.guide_id}]",
-                    content=gh.summary,
-                    pdf_url=gh.href,
                 )
             )
         for h in tier1_hits:
@@ -3759,7 +3758,6 @@ def create_app(
         return {
             "query": req.query,
             "golden_minute_cards": [asdict(c) for c in matched_cards],
-            "plan_and_gear_guides": [asdict(g) for g in guide_hits],
             "tier1_hits": [asdict(h) for h in tier1_hits],
             "tier2_zim_hits": [asdict(z) for z in zim_hits],
             "private_hits_redacted": redacted_count,
@@ -4335,19 +4333,6 @@ def create_app(
                                     f"{base_prefix}/emergency/binder#card-"
                                     f"{urllib.parse.quote(str(c['id']))}"
                                 ),
-                            )
-                        )
-                for gh in out.get("plan_and_gear_guides", []):
-                    gcid = f"[guide:{gh['guide_id']}]"
-                    if gcid not in citations:
-                        citations.append(gcid)
-                    if source_refs is not None:
-                        source_refs.append(
-                            SourcePageRef(
-                                kind="plan_guide",
-                                title=f"{gh['badge']}: {gh['title']}",
-                                citation=gcid,
-                                reader_url=f"{base_prefix}{gh['href']}",
                             )
                         )
                 summary = (
@@ -5433,18 +5418,6 @@ def create_app(
                         ),
                     )
                 )
-            for gh in out.get("plan_and_gear_guides", []):
-                gcid = f"[guide:{gh['guide_id']}]"
-                if gcid not in f_cites:
-                    f_cites.append(gcid)
-                f_refs.append(
-                    SourcePageRef(
-                        kind="plan_guide",
-                        title=f"{gh['badge']}: {gh['title']}",
-                        citation=gcid,
-                        reader_url=f"{base_prefix}{gh['href']}",
-                    )
-                )
 
             evidence_parts: list[str] = []
             if _is_ors_reconciliation_query(fast_query):
@@ -6525,13 +6498,9 @@ def create_app(
         thread_id = ""
         openai_msgs: list[dict[str, Any]] = []
 
-        def _format_user_turn(text_val: str, img_val: str, *, include_ctx: bool) -> dict[str, Any]:
-            body_txt = text_val
-            if include_ctx and req.household_context.strip():
-                ctx_prefix = f"[Household context: {req.household_context.strip()}]"
-                body_txt = f"{ctx_prefix}\n\n{body_txt}".strip() if body_txt else ctx_prefix
+        def _format_user_turn(text_val: str, img_val: str) -> dict[str, Any]:
             if img_val:
-                prompt_txt = body_txt or "Inspect the attached photo and help with my question."
+                prompt_txt = text_val or "Inspect the attached photo and help with my question."
                 return {
                     "role": "user",
                     "content": [
@@ -6539,7 +6508,7 @@ def create_app(
                         {"type": "image_url", "image_url": {"url": img_val}},
                     ],
                 }
-            return {"role": "user", "content": body_txt}
+            return {"role": "user", "content": text_val}
 
         if can_write:
             try:
@@ -6573,10 +6542,9 @@ def create_app(
                             _format_user_turn(
                                 str(pm.get("content") or ""),
                                 str(pm.get("image_data_url") or ""),
-                                include_ctx=False,
                             )
                         )
-                openai_msgs.append(_format_user_turn(msg_text, img_url, include_ctx=True))
+                openai_msgs.append(_format_user_turn(msg_text, img_url))
             except ChatStoreReadOnlyError:
                 can_write = False
                 thread_id = ""
@@ -6589,7 +6557,7 @@ def create_app(
                 h_role = str(hm.get("role", ""))
                 if h_role in {"user", "assistant"}:
                     openai_msgs.append({"role": h_role, "content": str(hm.get("content") or "")})
-            openai_msgs.append(_format_user_turn(msg_text, img_url, include_ctx=True))
+            openai_msgs.append(_format_user_turn(msg_text, img_url))
 
         inner_resp = openai_chat_completions(
             ChatCompletionsRequest(

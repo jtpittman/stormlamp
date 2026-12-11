@@ -282,21 +282,6 @@ _CHAT_CSS = """
     background: var(--accent);
     color: #ffffff;
   }
-  .ctx-toggle {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.4rem;
-    font-size: 0.81rem;
-    font-weight: 600;
-    color: var(--ink);
-    cursor: pointer;
-    min-height: 36px;
-  }
-  .ctx-toggle input {
-    width: 16px;
-    height: 16px;
-    accent-color: var(--accent);
-  }
   .safety-banner {
     padding: 0.5rem 0.95rem;
     background: var(--warn-bg);
@@ -766,7 +751,6 @@ _CHAT_JS = r"""
     modeBadge: document.getElementById("mode-badge"),
     depthFastBtn: document.getElementById("depth-fast"),
     depthDeepBtn: document.getElementById("depth-deep"),
-    ctxCheck: document.getElementById("include-household-ctx"),
     safetyBanner: document.getElementById("safety-banner"),
     stream: document.getElementById("chat-messages"),
     errBox: document.getElementById("chat-err"),
@@ -793,41 +777,6 @@ _CHAT_JS = r"""
 
   function apiHeaders(extra) {
     return Object.assign({ "X-Stormlamp-Chat": "1" }, extra || {});
-  }
-
-  function readHouseholdContextSummary() {
-    const parts = [];
-    try {
-      const sit = JSON.parse(localStorage.getItem("stormlamp-situation") || "null");
-      if (sit && typeof sit === "object") {
-        if (sit.home) parts.push("home=" + sit.home);
-        if (Array.isArray(sit.weather) && sit.weather.length) {
-          parts.push("weather=" + sit.weather.join("/"));
-        }
-        if (sit.travel) parts.push("travel=" + sit.travel);
-        if (Array.isArray(sit.household) && sit.household.length) {
-          parts.push("household=" + sit.household.join(","));
-        }
-        if (sit.counts && typeof sit.counts === "object") {
-          const c = sit.counts;
-          const cnts = [];
-          if (c.adults) cnts.push(c.adults + " adults");
-          if (c.children) cnts.push(c.children + " children");
-          if (c.dogs) cnts.push(c.dogs + " dogs");
-          if (cnts.length) parts.push("counts=" + cnts.join(", "));
-        }
-      }
-    } catch (_) {}
-    try {
-      const prep = JSON.parse(localStorage.getItem("stormlamp_prep_v2") || "null");
-      if (prep && typeof prep === "object") {
-        if (prep.days) parts.push("supply_plan_days=" + prep.days);
-        if (Array.isArray(prep.gear) && prep.gear.length) {
-          parts.push("offgrid_gear=" + prep.gear.join(","));
-        }
-      }
-    } catch (_) {}
-    return parts.join("; ");
   }
 
   function safeHref(raw) {
@@ -1473,7 +1422,7 @@ _CHAT_JS = r"""
 
       const starters = [
         "How much unscented bleach disinfects 5 gallons of cloudy water?",
-        "Check our Stay & Leave plans for a two-week winter power outage.",
+        "What are the warning signs of carbon monoxide poisoning?",
         "Oral rehydration salt recipe using plain table salt and sugar, with danger signs.",
         "How long will a 1,000 Wh LiFePO4 battery run a 15 W router and laptop?"
       ];
@@ -1797,7 +1746,6 @@ _CHAT_JS = r"""
       }
     }, 3000);
 
-    const ctxSummary = els.ctxCheck && els.ctxCheck.checked ? readHouseholdContextSummary() : "";
     const payload = {
       profile_id: state.activeProfileId,
       thread_id: state.activeThreadId || "",
@@ -1805,7 +1753,6 @@ _CHAT_JS = r"""
       depth: state.chatDepth || "fast",
       message: text,
       image_data_url: imgUrl || "",
-      household_context: ctxSummary,
       history: state.writable
         ? []
         : state.messages.slice(0, -2).map(function (m) {
@@ -1985,10 +1932,7 @@ _CHAT_JS = r"""
     }
   });
 
-  // Check household context availability & handoff prefill (?q=... or sessionStorage)
-  if (els.ctxCheck && readHouseholdContextSummary()) {
-    els.ctxCheck.checked = true;
-  }
+  // Handoff prefill (?q=... or sessionStorage)
   const params = new URLSearchParams(window.location.search);
   const qParam = (params.get("q") || "").trim();
   if (qParam) {
@@ -2012,7 +1956,7 @@ def render_chat_page(*, show_ai_chat: bool = True, subtitle: str = "") -> str:
     """Render the zero-CDN native household AI Chat page (`/emergency/chat`)."""
     resolved_sub = (
         subtitle
-        or "Grounded answers from your offline medical manuals, Stay & Leave plans, and calculators."
+        or "Grounded answers from your offline medical manuals and calculators."
     )
     site_hdr = render_site_header(
         title="AI Chat",
@@ -2077,10 +2021,6 @@ def render_chat_page(*, show_ai_chat: bool = True, subtitle: str = "") -> str:
               title="Deep: multi-step reasoning across manuals, calculators, maps, and encyclopedias"
               >Deep</button>
           </div>
-          <label class="ctx-toggle">
-            <input type="checkbox" id="include-household-ctx">
-            <span>Include our household situation</span>
-          </label>
         </div>
       </div>
       <div id="safety-banner" class="safety-banner" hidden role="status"></div>

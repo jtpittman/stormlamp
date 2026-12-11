@@ -156,11 +156,13 @@ def test_phase1_unified_nav_quick_cards_prep_parity_and_guide_search(
     assert '>C4</span>' not in s_html
     assert 'id="matching-guides"' in s_html
 
-    # 3. /tools/search_library also surfaces plan_and_gear_guides
+    # 3. The AI's library search leaves out the plan and Gear pages: the chat answers from
+    #    the library only.
     tool_resp = tc.post("/tools/search_library", json={"query": "go bag evacuation cash"})
     assert tool_resp.status_code == 200
     tool_json = tool_resp.json()
-    assert len(tool_json["plan_and_gear_guides"]) >= 1
+    assert "plan_and_gear_guides" not in tool_json
+    assert "[guide:" not in tool_json["wrapped_context"]
 
     # 4. /emergency/prep includes gear.toml component specs, link-free Go Bag Sources (10),
     #    1-tap "Open in AI Chat ->", and a single <h1>
@@ -294,7 +296,7 @@ def test_native_chat_sse_persistence_profiles_and_passcode_gated_admin(
             == 403
         )
 
-        # 3. Create "Mom" profile and stream a grounded completion (with household context & photo)
+        # 3. Create "Mom" profile and stream a grounded completion (with a photo)
         chat_hdrs = {"X-Stormlamp-Chat": "1"}
         prof_r = tc.post("/emergency/chat/api/profiles", json={"name": "Mom"}, headers=chat_hdrs)
         assert prof_r.status_code == 201
@@ -310,7 +312,6 @@ def test_native_chat_sse_persistence_profiles_and_passcode_gated_admin(
             json={
                 "profile_id": mom_id,
                 "message": "How much bleach disinfects 1 gallon of clear water?",
-                "household_context": "2 adults, 1 dog; 14-day supply target",
                 "image_data_url": tiny_png,
             },
         )
@@ -320,13 +321,21 @@ def test_native_chat_sse_persistence_profiles_and_passcode_gated_admin(
         assert "8 drops (0.4 mL)" in comp_r.text
         assert "Sources &amp; Original Manual Pages" in comp_r.text
 
-        # Verify household context & multimodal image_url reached the upstream /v1 call
+        # Verify the multimodal image_url reached the upstream /v1 call
         assert len(seen_payloads) >= 1
         first_user_msgs = [
             m for m in seen_payloads[0]["messages"] if isinstance(m, dict) and m.get("role") == "user"
         ]
-        assert "2 adults, 1 dog" in json.dumps(first_user_msgs)
         assert "image_url" in json.dumps(first_user_msgs)
+        # The chat no longer takes the household's situation from the plan pages, and a chat
+        # page left open from before the update is told to reload.
+        stale_r = tc.post(
+            "/emergency/chat/api/completions",
+            headers=chat_hdrs,
+            json={"profile_id": mom_id, "message": "hi", "household_context": "2 adults"},
+        )
+        assert stale_r.status_code == 422
+        assert "Reload the page" in stale_r.json()["detail"]
 
         # 4. Simulate a second device opening Mom's profile via bootstrap + thread fetch
         boot_r = tc.get(
