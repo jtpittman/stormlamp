@@ -338,7 +338,7 @@ idle_watts = "3-8 W idle"
 load_watts = "10-25 W peak"
 summary = "Use an old laptop or a used office mini-PC first. If you buy something for the job, a small Intel N100 mini-PC or a Raspberry Pi 5 serves the manuals, maps, encyclopedia and calculators for days on a small battery."
 specs = [
-  "x86_64 or arm64 Linux host with Docker; >=4 GB RAM (16 GB comfortable for full BGE-M3 CPU embeddings).",
+  "x86_64 or arm64 Linux host with Docker; >=4 GB RAM. With its default search models, Stormlamp used at most 2.2 GB while indexing the starter manuals and 1.6 GB while answering searches (tested December 2026).",
   "Idle draw under 10 W; 12V/19V DC barrel or USB-C PD input lets you run off battery DC ports without AC inverter tare.",
   "Gigabit Ethernet (plus local Wi-Fi AP on DC UPS) so household phones reach :8081/emergency over plain HTTP.",
 ]

@@ -296,7 +296,7 @@ merchant_label = "Amazon"
 url = "https://www.amazon.com/dp/B0BVFS94J5"
 evidence = "spec-only"
 last_verified = "2026-12-03"
-rationale = "Low ~6-8 W wall idle, 12V DC input, full x86_64 Docker compatibility, and enough CPU headroom for BGE-M3 embeddings and Kiwix ZIM serving."
+rationale = "Low ~6-8 W wall idle, 12V DC input, full x86_64 Docker compatibility, and 16 GB of memory for the library's search models and Kiwix encyclopedias."
 
 [[picks]]
 item = "hw_library_host"
