@@ -240,6 +240,8 @@ def test_infant_2025_guidelines_water_table_and_diagrams() -> None:
     assert "HEEL OF 1 HAND" in " ".join(by_id["infant-choking"].steps)
     assert "2 THUMBS" in " ".join(by_id["infant-cpr"].steps)
     assert "HEEL OF 1 HAND" in " ".join(by_id["infant-cpr"].steps)
+    # A just-born baby gets breaths before compressions, even where the birth cards aren't printed.
+    assert "breaths before any compressions (Card OB2)" in by_id["infant-cpr"].use_when
     assert any("INFANT UNDER 1 YEAR:" in s for s in by_id["cpr-aed"].steps)
     assert any("INFANT UNDER 1 YEAR:" in s for s in by_id["choking"].steps)
 
