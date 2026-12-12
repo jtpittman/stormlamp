@@ -3,16 +3,18 @@
 [![CI](https://github.com/jtpittman/stormlamp/actions/workflows/ci.yml/badge.svg)](https://github.com/jtpittman/stormlamp/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-**Self-hosted emergency medical manuals, zero-CDN offline vector maps, Kiwix encyclopedias, printable prep cards that need no power, and resilient AI — built to keep working when power, cell towers, and the internet go dark.**
+**Plan how your household will manage if the power, water, or stores are out for days or weeks.** Decide what you’ll need at home, when you’ll leave, and where you’ll go. Print your plans while you have power.
 
-> **Try Stormlamp right now in your browser (zero install, 100% client-side):** Open the [live offline web suite](https://jtpittman.github.io/stormlamp/) — [**Print Cards**](https://jtpittman.github.io/stormlamp/binder/) (also standalone at [`binder/golden-minute-binder.html`](binder/golden-minute-binder.html)), [**Household Supply Planner**](https://jtpittman.github.io/stormlamp/prep/), [**Emergency Calculators**](https://jtpittman.github.io/stormlamp/calc/), and [**Hardware & Gear Guide**](https://jtpittman.github.io/stormlamp/gear/). Nothing leaves your device.
+[Start with your household](https://jtpittman.github.io/stormlamp/) · [Stay plan](https://jtpittman.github.io/stormlamp/stay/) · [Leave plan](https://jtpittman.github.io/stormlamp/leave/) · [Supply planner](https://jtpittman.github.io/stormlamp/prep/)
 
-Stormlamp scales gracefully across whatever hardware and connectivity you have left:
+The planning tools run in your browser. Your answers stay in that browser on that device. Use the download link on the site to save an offline copy. Open it and check your printed plans before you need them.
 
-> **Cloud AI** *(when internet works)* $\rightarrow$ **Local LLM** *(Ollama / LM Studio / llama.cpp / vLLM)* $\rightarrow$ **Offline Library + Exact Page Scans + Maps + Kiwix** *(any Pi 5 / mini-PC / laptop, `~73 MiB` RAM, no LLM)* $\rightarrow$ **0-Watt Printable Prep Cards** *(no power at all)*
+You can also [print emergency cards](https://jtpittman.github.io/stormlamp/binder/), use the [calculators](https://jtpittman.github.io/stormlamp/calc/), and browse the [gear guide](https://jtpittman.github.io/stormlamp/gear/).
+
+**Self-host Stormlamp** to share a searchable library of manuals, maps, and Kiwix encyclopedias over your home network. The library runs without internet or an AI model after setup. Chat is available in the AI modes. It doesn’t read your plans or Gear pages.
 
 > [!WARNING]
-> **Life-Safety & AI Hallucination Notice:** *Every* AI model—from a 4B laptop model to a frontier cloud model—can misread tables or hallucinate dangerous medical, electrical, or food-safety instructions. Never treat AI prose as a standalone source of truth. Whenever Stormlamp searches your library, it attaches a deterministic **`Sources & Original Manual Pages`** drawer linking to the exact 200-DPI manual page scan (`/emergency/reader/<doc>/<page>`). Always verify dosages, units, pressures, and wiring directly on the original manual page—or set `LLM_MODE=navigator` / `LLM_MODE=none` to return verbatim manual pages with zero AI-generated prose.
+> AI can misread a table or invent an answer. Check the original manual page before you act. When chat uses a manual, open **Sources & Original Manual Pages** to see the scan. Use `LLM_MODE=navigator` for verbatim excerpts or `LLM_MODE=none` for the library without AI.
 
 ---
 
@@ -28,72 +30,73 @@ Stormlamp scales gracefully across whatever hardware and connectivity you have l
 
 ---
 
-## Why Stormlamp Exists
+## What you can use offline
 
-During multi-day storms, earthquakes, wildfires, or telecom blackouts, cloud apps and CDNs fail right when households need exact answers—severe bleeding, infant choking, unexpected childbirth, pediatric `mg/kg` dosing tables, safe water chlorination, pressure-canning PSI/altitude tables, solar/battery `Voc` wiring limits, radio repeaters, and offline hospital routing.
-
-1. **Zero-Watt Prep Cards $\rightarrow$ Unified Plain-HTTP `:8081` Library & Native Grounded AI Chat:**
-   - **Modular Printable Prep Cards ([`binder/`](binder/golden-minute-binder.html) & `/emergency/binder`)**: 25 print-beforehand, zero-watt cards across 12 household modules (`Core Trauma`, `Home Shutoffs`, `Water/CO`, `Infant/Child`, `Child Fever & Pain Doses`, `Unexpected Birth`, `Chronic Meds`, `Apartment/High-Rise`, `Off-Grid Power/Radio`, `Climate/Fallout`, `Pets`, `5-Minute Evacuation`) with 1-click household presets, Full-Page vs. Half-Sheet print layouts, pure B&W / red-headlamp-safe borders, `FIRST:` action above `DO NOT:`, and Sharpie/browser pre-fill boxes.
-   - **Plain-HTTP `:8081` (`/emergency`, `/emergency/plan`, `/emergency/prep`, `/emergency/calc`, `/maps`, `/kiwix/`)**: Zero-CDN portal that opens instantly on **any** household phone or tablet with no certificate warnings—even when no LLM is running—including Stay & Leave household plans, the Supply Planner, and 6 offline emergency calculators (EPA water chlorination, WHO ORS, weight-based dosing math, USDA pressure canning, LiFePO4 battery autonomy, and instant unit conversion).
-   - **Page-Exact Mobile Reader (`/emergency/reader/<doc_id>/<page_num>`)**: Mobile browsers like iOS Safari often ignore `#page=N` on 400-page PDFs. Stormlamp's page reader opens directly to the exact 200-DPI `.webp` page scan + verbatim Markdown table with `← Prev` / `Next →` and `Ask AI` controls.
-   - **Native Grounded AI Chat (`/emergency/chat`) & 1-Tap Household Profiles (`/emergency/admin`)**: Zero-CDN chat UI built directly into `tool-server` on `:8081` (with `:8084` redirecting to `:8081/emergency/chat`), server-synced SQLite chat history across devices, 1-tap household profiles (`Shared`, `Mom`, `Dad`, `Kids`) with no registration wall, phone photo upload with automatic VLM routing, deterministic `Sources & Original Manual Pages` drawers, and an optional passcode-gated `Settings & Admin` page (`/emergency/admin`).
-2. **Table-Preserving PDFs + Browser Drag-and-Drop Upload (`/emergency/upload`):**
-   - `stormlamp ingest` verifies SHA-256 digests, extracts verbatim Markdown pipe tables (`Docling` or coordinate-clustered `pdftohtml -xml`), and renders every page to a 200-DPI `.webp` scan.
-   - Add your own generator, solar inverter, radio, or household PDFs/notes anytime via drag-and-drop at `/emergency/upload` — files automatically index in the background with live progress and can be removed anytime from `/emergency/upload` or `/emergency/manuals` (while curated reference manuals stay protected).
-3. **Zero-CDN Offline Vector Maps (`/maps`):**
-   - Vendored MapLibre GL JS + PMTiles + Protomaps v4 dark/light styles + local Unicode PBF fonts/sprites with HTTP `206` byte-range streaming, GPS locator, custom `$CORPUS_ROOT/maps/landmarks.json` pins, and a two-click distance / HF-VHF antenna azimuth / walking & cargo-bike ETA ruler.
+- **Plans and supplies.** Open `/emergency/plan`. Choose your weather and household, fill out your Stay and Leave plans, and use `/emergency/prep` to estimate supplies. The Stay plan’s water example covers 14 days. Changing the example inputs leaves your written answers intact.
+- **Manuals.** Search `/emergency` and open the original page scan to check a diagram or table. `./stormlamp ingest` keeps the PDFs and creates searchable text, tables, and page images. In a writable installation, add and manage your own files in [Add Manuals](http://127.0.0.1:8081/emergency/upload) and manage packs under Settings & Admin.
+- **Maps and encyclopedias.** Open `/maps` for local PMTiles and pins or `/kiwix/` for downloaded ZIM archives. [Set up your region](CUSTOMIZE_WITH_AI.md) separately. The download presets don’t include maps.
+- **Emergency cards.** Pick the cards that fit your household at `/emergency/binder`. Print full pages or half sheets. You can also open the [standalone binder](binder/golden-minute-binder.html) in a browser.
+- **Chat.** The server includes its own chat page at `/emergency/chat`. Household profiles and chat history are stored on the server. In cloud modes, messages go to the configured provider.
 
 ---
 
 ## Operating Modes
 
-Stormlamp has **no NVIDIA/CUDA container dependency** (`linux/amd64` + `linux/arm64` CPU containers) and never blocks your chosen model checkpoint with `403` refusals. Pick the mode that matches your hardware and trust preference in `.env`:
+Stormlamp runs CPU containers on `linux/amd64` and `linux/arm64`. Set `LLM_MODE` in `.env`. If you want AI, point `LLM_BASE_URL` at a separate OpenAI-compatible `/v1` server.
 
-| Mode (`LLM_MODE`) | Hardware Needed | How It Works |
-| :--- | :--- | :--- |
-| **`none`** *(Offline Library Only)* | Any Raspberry Pi 5, `$150` N100 mini-PC, NAS, Mac, or old laptop (`~73 MiB` measured RSS across 3 containers with `compose.lite.yaml`) | Read-only 3-container stack serving `:8081`/`:8084` manuals, SQLite FTS5 BM25 + clinical-synonym + vector search, 200-DPI page scans, `/maps`, and `/kiwix/` with zero LLM. |
-| **`navigator`** *(LLM Search Rewriter Only)* | Any 3B–8B local model or cloud API | Uses the LLM strictly to translate lay phrasing into manual index terms, then returns **only** verbatim manual excerpts, exact page scans, and checklists—zero AI-generated prose. |
-| **`local`** *(100% Self-Hosted AI)* | Any Mac (`Ollama` / `LM Studio`) or Linux/Windows box (`Ollama`, `llama.cpp`, `vLLM`) | Unhandicapped multi-step `/v1` agent with live `<think>` reasoning, VLM image routing, and deterministic `Sources & Original Manual Pages` drawers. Stopping the LLM to save battery automatically falls back to offline search. |
-| **`hybrid` / `cloud`** *(Online AI $\rightarrow$ Blackout Failover)* | Any tiny PC/Pi/Mac + OpenRouter or OpenAI API key (+ optional local `Ollama` fallback) | Uses cloud models grounded in curated public manuals & ZIMs while internet works (`ALLOW_PRIVATE_CORPUS_CLOUD_EGRESS=false` keeps private household notes & landmarks off cloud servers by default). Fails over in `<=2.5s` to your local LLM (`hybrid`) or offline search (`cloud`) when internet drops. |
+| Mode | What runs |
+| --- | --- |
+| `none` | Lite starts three services and mounts the library read-only. Search, plans, original page scans, maps, and Kiwix work without AI. Add files with the host CLI. |
+| `navigator` | A model rewrites search terms. The answer contains library excerpts, scans, and checklists. |
+| `local` | A local model answers questions. If it stops, chat falls back to library search by default. |
+| `cloud` or `hybrid` | A cloud model answers while online. Set `FALLBACK_LLM_BASE_URL` for a local fallback. Otherwise Stormlamp can fall back to library search. Private manuals and map pins are excluded from cloud requests by default. |
 
----
-
-## Quickstart (Docker Is All You Need)
-
-### Option A: One-Prompt Setup with an AI Coding Agent
-
-Clone the repository, open **Claude Code, Codex, OpenCode, Cursor, or Antigravity** inside the directory, and paste:
-
-> **`Read CUSTOMIZE_WITH_AI.md and onboard Stormlamp for my household.`**
-
-The onboarding skill ([`CUSTOMIZE_WITH_AI.md`](CUSTOMIZE_WITH_AI.md)) interviews you on your region, household priorities, local hazards, and gear models, configures `.env`, slices your regional `.pmtiles` basemap, builds `$CORPUS_ROOT/maps/landmarks.json`, fetches official `%PDF-` device manuals, indexes everything, and starts the stack.
+In AI modes the launcher also enables internet access for web search and downloads. Set `AIRGAP_ONLY=true` to omit that connection. Use a local model endpoint if you want to keep inference offline too.
 
 ---
 
-### Option B: 3-Command Docker Quickstart (`./stormlamp`)
+## Set up the library
 
-You only need **Docker** installed (macOS, Windows WSL2, Linux, or NAS—no local Python, `uv`, or Poppler installation required; `./stormlamp` runs inside `stormlamp/tool-server:0.1.0` automatically when `.venv` is absent):
+### With a coding agent
+
+Clone the repository and ask your agent to read [CUSTOMIZE_WITH_AI.md](CUSTOMIZE_WITH_AI.md) and onboard Stormlamp for your household. The guide covers the local corpus, map files, and equipment manuals.
+
+### With Docker
+
+Install Docker with Compose. On Windows, run these commands in WSL2. The launcher uses Docker when there’s no local Python environment.
 
 ```bash
-git clone https://github.com/jtpittman/stormlamp.git && cd stormlamp
+git clone https://github.com/jtpittman/stormlamp.git
+cd stormlamp
+./stormlamp init
+```
 
-# 1. Download verified manuals by disk budget:
-#    --preset starter  (~150 MB download, ~1.3 GB on disk after step 2: printable binder + 22 clinical/survival PDFs)
-#    --preset standard (~35 GB: starter + WikiMed, iFixit, survival & StackExchange ZIMs)
-#    --preset full     (~150 GB: standard + full English Wikipedia & the optional ZIMs)
-#    Maps aren't in any preset: cut out your own region (CUSTOMIZE_WITH_AI.md, section 3A).
-#    Every preset also downloads the library search models (~1.3 GB; see "Library Search Models").
+`init` creates `.env` with a local API key and prepares the data directories. It starts no services. Choose your mode **before you download**. The default is local AI with two search models. For Lite, change these three lines in `.env` to skip both model downloads.
+
+```dotenv
+LLM_MODE=none
+EMBED_MODEL_NAME=hashed
+RERANK_MODEL_NAME=none
+```
+
+Run these commands while you have internet access.
+
+```bash
 ./stormlamp fetch --preset starter --trust-first-use
-
-# 2. Build the table-preserving FTS5 + vector index & 200-DPI page scans.
-#    The starter set took about 15 minutes on a 16-core desktop PC; a small board like a
-#    Raspberry Pi will take longer. It prints progress as it goes. You can stop it and run it
-#    again: finished manuals are skipped.
 ./stormlamp ingest
-
-# 3. Auto-create .env (with random TOOL_SERVER_API_KEY) and start containers
+./stormlamp doctor
 ./stormlamp up
 ```
+
+The starter manuals take about 150 MB to download and about 1.3 GB on disk after indexing. The default search models add about 1.3 GB. `standard` adds ZIM archives and takes about 35 GB. `full` includes English Wikipedia and takes about 150 GB. If indexing stops, run `./stormlamp ingest` again. It skips finished manuals.
+
+Open [your household plans](http://127.0.0.1:8081/emergency/plan) and [the library](http://127.0.0.1:8081/emergency) on the host. To use a phone on your home network, set `BIND_IP` to the host’s LAN address in `.env`, run `./stormlamp up` again, and use that address in place of `127.0.0.1`.
+
+`./stormlamp doctor` fails if no manual sections are searchable. For an intentional cards-only installation, use `./stormlamp doctor --allow-empty`. This leaves checks for the configured models and host tools in place. `/healthz` reports `index_ready` separately from server availability.
+
+#### Start at boot on Linux
+
+Run `./stormlamp up` once to build and cache the images before enabling [the systemd unit](systemd/stormlamp.service). Adjust its `/opt/stormlamp` paths for your checkout. For a writable library, set `STORMLAMP_UID` and `STORMLAMP_GID` in `.env` to the non-root user and group that own the data. The service uses the same mode selection as the launcher and starts with `--no-build --pull never`. Run `./stormlamp up` again after updating the code while you have internet access.
 
 #### Single-URL LLM Configuration (`.env`)
 
@@ -101,12 +104,11 @@ Edit `.env` to point `LLM_BASE_URL` at any OpenAI-compatible `/v1` endpoint:
 
 - **macOS / Windows (`Ollama` or `LM Studio`):** Works out of the box (`LLM_MODE=local`, `LLM_BASE_URL=http://host.docker.internal:11434/v1`, or `:1234/v1` for LM Studio).
 - **Linux with `127.0.0.1` Ollama / `llama.cpp`:** Set `LLM_BASE_URL=http://127.0.0.1:11434/v1` (`./stormlamp up` automatically enables `compose.linux-hostnet.yaml`).
-- **No LLM (`~73 MiB` RAM Lite mode):** Run `./stormlamp up` once to create `.env`, set `LLM_MODE=none`, `EMBED_MODEL_NAME=hashed`, `RERANK_MODEL_NAME=none` in it before step 1 (so `fetch` skips the search models), then run the three steps (`./stormlamp up` automatically enables `compose.lite.yaml`).
 - **OpenRouter / OpenAI + Local Blackout Failover:** Set `LLM_MODE=hybrid`, `LLM_BASE_URL=https://openrouter.ai/api/v1`, `OPENAI_API_KEY=sk-or-v1-...`, `OPENAI_MODEL=anthropic/claude-sonnet-4`, and optional `FALLBACK_LLM_BASE_URL=http://host.docker.internal:11434/v1`. Browser clients never receive your cloud `OPENAI_API_KEY`.
 
 #### Library Search Models (`.env`)
 
-Library search matches keywords and meaning ("baby not breathing" finds newborn resuscitation pages), then a reranker re-sorts the top results. `./stormlamp fetch` downloads both models from Hugging Face at a pinned commit and checks every file's SHA-256. Measured on a 16-core desktop PC with the starter set plus a household's own manuals (14,761 indexed sections) and the 54-case retrieval check:
+The default search combines keywords with semantic matches and reorders the results with a second model. `./stormlamp fetch` checks each model file against the SHA-256 digest in the manifest. These earlier measurements used the starter set and private manuals on a 16-core desktop with 14,761 indexed sections. Scores refer to the 54-case suite at the time of measurement.
 
 | `EMBED_MODEL_NAME` + `RERANK_MODEL_NAME` | Download | Per search | RAM for search | 54-case check |
 | :--- | :--- | :--- | :--- | :--- |
@@ -143,7 +145,9 @@ Library search matches keywords and meaning ("baby not breathing" finds newborn 
 ./stormlamp bundle import ./my-household-pack.tar.gz
 ```
 
-#### Run the 54-Case Retrieval & Safety Evaluation Suite
+#### Check retrieval and answers
+
+Both modes honor `--min-pass-rate` (default `0.85`). A failed hard gate fails the suite at any threshold. Retrieval also checks the first card when a case specifies one.
 
 ```bash
 # Offline retrieval, table & diagram check (no LLM required):
@@ -181,7 +185,7 @@ When home routers and cell towers are down, any Linux host with a Wi-Fi adapter 
 | Project | Best At | How Stormlamp Differs |
 | :--- | :--- | :--- |
 | **[Kiwix](https://kiwix.org/)** | Lightweight offline ZIM reader (Wikipedia, WikiMed, iFixit, StackExchange) | Stormlamp **includes Kiwix** and adds table-preserving PDF manuals with 200-DPI exact page scans, zero-CDN vector maps, 0-watt printable cards, supply planner/calculators, and optional grounded AI. |
-| **[Internet-in-a-Box (IIAB)](https://internet-in-a-box.org/)** | Broad community & school offline servers (Kolibri, Moodle, Nextcloud, Kiwix, OSM) | Focused narrowly on **household acute-emergency triage**: printable 0-watt cards, instant plain-HTTP `:8081` clinical manuals + exact page scans, drag-and-drop personal gear manuals, and a `~73 MiB` Lite footprint. |
+| **[Internet-in-a-Box (IIAB)](https://internet-in-a-box.org/)** | Broad community & school offline servers (Kolibri, Moodle, Nextcloud, Kiwix, OSM) | Households can print Stay and Leave plans, estimate supplies, and search their own manuals alongside reference books. |
 | **Local-LLM survival stacks** *(e.g. Project NOMAD)* | All-in-one bundled local AI + offline knowledge appliances | Completely decouples inference (**zero LLM required** in `none` mode, verbatim-only `navigator` mode, or any local/cloud `/v1` server with `<=2.5s` blackout failover) and anchors answers to verbatim 200-DPI manual page scans so you never have to trust AI prose alone. |
 
 ---

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
@@ -263,7 +264,8 @@ def test_security_audit_script_overlays_and_caddy_validate(tmp_path: Path) -> No
                 "-f",
                 str(root / "compose.lite.yaml"),
                 "config",
-                "--quiet",
+                "--format",
+                "json",
             ],
             capture_output=True,
             text=True,
@@ -271,6 +273,10 @@ def test_security_audit_script_overlays_and_caddy_validate(tmp_path: Path) -> No
             check=False,
         )
         assert lite_proc.returncode == 0, lite_proc.stderr
+        lite = json.loads(lite_proc.stdout)["services"]
+        assert set(lite) == {"edge-proxy", "tool-server", "kiwix-serve"}
+        mounts = {v["target"]: v for v in lite["tool-server"]["volumes"]}
+        assert mounts["/corpus"]["read_only"] and mounts["/models/embeddings"]["read_only"]
 
         env = {
             **os.environ,
@@ -392,9 +398,9 @@ def test_edge_proxy_serves_plain_http_only_with_unified_8081_and_8084_redirect()
 
 @pytest.mark.skipif(
     os.environ.get("STORMLAMP_E2E_COMPOSE") != "1",
-    reason="Set STORMLAMP_E2E_COMPOSE=1 to run full 5-service Docker Compose boot verification",
+    reason="Set STORMLAMP_E2E_COMPOSE=1 to run full Docker Compose boot verification",
 )
-def test_live_five_service_compose_boot_and_grounded_sse(sample_clinical_corpus: Path) -> None:
+def test_live_compose_boot_and_grounded_sse(sample_clinical_corpus: Path) -> None:
     import http.server
     import json
     import threading
@@ -666,18 +672,27 @@ def test_placeholder_api_key_rejected_and_launcher_replaces_existing_env(tmp_pat
     root = repo_root()
     shutil.copy2(root / "stormlamp", fake_repo / "stormlamp")
     shutil.copy2(root / ".env.example", fake_repo / ".env")
-    # Run the helper function from the copied launcher in isolation
-    script = (
-        f'source <(sed "/^subcmd=/,\\$d" "{fake_repo / "stormlamp"}" | '
-        'sed "s|^REPO_DIR=.*|REPO_DIR=\'' + str(fake_repo) + '\'|"); '
-        'ENV_FILE="${REPO_DIR}/.env"; '
-        "ensure_dotenv_and_dirs"
-    )
-    proc = subprocess.run(["bash", "-c", script], capture_output=True, text=True, check=False)
+    proc = subprocess.run([str(fake_repo / "stormlamp"), "init"], capture_output=True, text=True)
     assert proc.returncode == 0, proc.stderr
     env_text = (fake_repo / ".env").read_text(encoding="utf-8")
     assert "replace-with-local-random-32byte-hex-before-compose-up" not in env_text
     assert re.search(r"^TOOL_SERVER_API_KEY=[0-9a-f]{64}$", env_text, re.MULTILINE)
+
+
+def test_launcher_init_makes_a_private_env_without_starting_services(tmp_path: Path) -> None:
+    launcher = tmp_path / "stormlamp"
+    shutil.copy2(repo_root() / "stormlamp", launcher)
+    shutil.copy2(repo_root() / ".env.example", tmp_path / ".env.example")
+    env = {"PATH": os.environ["PATH"], "TOOL_SERVER_API_KEY": "shell-only-test-value"}
+    subprocess.run([str(launcher), "init"], env=env, check=True)
+    dotenv = tmp_path / ".env"
+    assert dotenv.stat().st_mode & 0o077 == 0
+    assert re.search(r"^TOOL_SERVER_API_KEY=[0-9a-f]{64}$", dotenv.read_text("utf-8"), re.MULTILINE)
+    assert (tmp_path / "stormlamp-data/corpus/pdfs/local_custom_pdfs").is_dir()
+    before = dotenv.read_text(encoding="utf-8").replace("LLM_MODE=local", "LLM_MODE=none")
+    dotenv.write_text(before, encoding="utf-8")
+    subprocess.run([str(launcher), "init"], env=env, check=True)
+    assert dotenv.read_text(encoding="utf-8") == before
 
 
 def test_launcher_rebuilds_the_image_after_the_code_changes(tmp_path: Path) -> None:
@@ -756,3 +771,40 @@ def test_launcher_rebuilds_the_image_after_the_code_changes(tmp_path: Path) -> N
     stderr, builds = run_command()
     assert len(builds) == 1
     assert "runs the version built earlier" in stderr
+
+
+@pytest.mark.parametrize(
+    ("mode", "airgap", "overlays"),
+    [("none", "false", ["lite"]), ("local", "true", []), ("local", "false", ["wan"])],
+)
+def test_systemd_runs_launcher_with_same_overlays_and_cached_images(
+    tmp_path: Path, mode: str, airgap: str, overlays: list[str]
+) -> None:
+    unit = (repo_root() / "systemd/stormlamp.service").read_text(encoding="utf-8")
+    shutil.copy2(repo_root() / "stormlamp", tmp_path / "stormlamp")
+    (tmp_path / ".env").write_text(
+        f"LLM_MODE={mode}\nAIRGAP_ONLY={airgap}\nTOOL_SERVER_API_KEY=test\n", encoding="utf-8"
+    )
+    docker = tmp_path / "docker"
+    docker.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n', encoding="utf-8")
+    docker.chmod(0o755)
+    for command, action in [("ExecStart", "up"), ("ExecStop", "down")]:
+        line = next(line for line in unit.splitlines() if line.startswith(command + "="))
+        executable, *args = line.split("=", 1)[1].split()
+        assert executable == "/opt/stormlamp/stormlamp"
+        proc = subprocess.run(
+            [str(tmp_path / "stormlamp"), *args],
+            env={"PATH": f"{tmp_path}:{os.environ['PATH']}"},
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        call = proc.stdout.splitlines()
+        assert call[0] == "compose"
+        assert [Path(call[i + 1]).name for i, arg in enumerate(call) if arg == "-f"] == [
+            "compose.yaml", *(f"compose.{name}.yaml" for name in overlays)
+        ]
+        assert action in call
+        if action == "up":
+            assert "--no-build" in call and "--build" not in call
+            assert call[call.index("--pull") + 1] == "never"

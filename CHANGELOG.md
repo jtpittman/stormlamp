@@ -1,0 +1,22 @@
+# Stormlamp release notes
+
+## Unreleased changes since v0.1.0
+
+### Household planning
+
+- Fill out a Stay plan and Leave plan, estimate supplies, and print the answers. Download the planning tools for offline use.
+- Changes to weather and household counts carry between Home, Stay, Leave, and the Supply Planner in the same browser. The 14-day water example uses the planner’s calculation. Existing answers still print after a household changes its travel plans.
+- The printable binder remembers card choices, page size, and filled-in details. The calculators include a way to estimate battery use across several devices.
+
+### Library and chat
+
+- Search manuals and encyclopedias, jump to a scanned page on a phone, and manage personal manuals and content packs from the browser on a writable installation.
+- Stormlamp serves its own chat page at `/emergency/chat`. Profiles, conversation history, Fast and Deep modes, and instant card previews replace the separate Open WebUI service. Household plans and Gear pages stay out of chat retrieval.
+- Library search and instant chat previews now give the same first card for the tested newborn and infant queries. Both show the card’s existing “Use when” text. Offline answers and the text supplied to the model include it too.
+
+### Upgrading a self-hosted installation
+
+1. Keep your existing `.env` and data directories. Review [the setup instructions](README.md#set-up-the-library) before downloading models. New installations can run `./stormlamp init` to prepare the directories and a private `.env` without starting containers.
+2. Fetch the configured search models and run `./stormlamp ingest` if the model changed. For Lite, set `LLM_MODE=none`, `EMBED_MODEL_NAME=hashed`, and `RERANK_MODEL_NAME=none`. Regional maps are a [separate download](CUSTOMIZE_WITH_AI.md).
+3. Run `./stormlamp doctor`. It now returns a failure when there are no searchable manual sections. Use `--allow-empty` for a cards-only setup. Both evaluation modes honor `--min-pass-rate`.
+4. Run `./stormlamp up` while online. If you use systemd, update [the unit](systemd/stormlamp.service) and its paths. It uses the launcher’s Compose settings and requires the images to be cached at boot.

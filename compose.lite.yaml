@@ -1,10 +1,10 @@
-# Low-RAM / No-LLM 3-Container Static Mode (~150-250 MB RAM with hashed + FTS5 search;
-# LITE_EMBED_MODEL_NAME=BAAI/bge-small-en-v1.5 adds about 350 MB of RAM).
+# Lite uses three containers, hashed embeddings, and FTS5 by default.
+# Set LLM_MODE=none, EMBED_MODEL_NAME=hashed, and RERANK_MODEL_NAME=none before fetch.
 # The index must be built with the same model: run `./stormlamp ingest` with EMBED_MODEL_NAME
 # set to the LITE_EMBED_MODEL_NAME value, or /healthz reports a model mismatch.
 # Mounts /corpus strictly read-only and restricts :8081, :8083, and :8084 to
 # /emergency*, /maps*, /kiwix*, and /healthz (404 on /tools*, /mcp*, and /v1*).
-# Usage: docker compose -f compose.yaml -f compose.lite.yaml up -d --build
+# Start with ./stormlamp up to select this overlay automatically.
 services:
   llm-gateway:
     profiles:

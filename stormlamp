@@ -28,6 +28,11 @@ read_env_var() {
     printf '%s' "${!key}"
     return
   fi
+  read_dotenv_var "$key" "$default_val"
+}
+
+read_dotenv_var() {
+  local key="$1" default_val="$2"
   if [[ -f "$ENV_FILE" ]]; then
     local val
     val="$(awk -F= -v k="$key" '
@@ -74,7 +79,8 @@ generate_secret_hex() {
   fi
 }
 
-ensure_dotenv_and_dirs() {
+ensure_dotenv() (
+  umask 077
   local created_env=0
   if [[ ! -f "$ENV_FILE" && -f "${REPO_DIR}/.env.example" ]]; then
     cp "${REPO_DIR}/.env.example" "$ENV_FILE"
@@ -85,7 +91,8 @@ ensure_dotenv_and_dirs() {
     local replaced_any=0
     local secret_var cur_key rand_hex tmp_env
     for secret_var in TOOL_SERVER_API_KEY WEBUI_SECRET_KEY; do
-      cur_key="$(read_env_var "$secret_var" "")"
+      # Check the file itself. An exported key must not mask a placeholder on disk.
+      cur_key="$(read_dotenv_var "$secret_var" "")"
       if [[ "$secret_var" == "WEBUI_SECRET_KEY" ]] && ! grep -Eq '^[[:space:]]*(export[[:space:]]+)?WEBUI_SECRET_KEY=' "$ENV_FILE"; then
         continue
       fi
@@ -110,7 +117,10 @@ ensure_dotenv_and_dirs() {
       printf 'Replaced placeholder secret in %s with a fresh random secret.\n' "$ENV_FILE" >&2
     fi
   fi
+)
 
+ensure_dotenv_and_dirs() {
+  ensure_dotenv
   local c_root m_root
   c_root="$(resolve_host_path "$(read_env_var CORPUS_ROOT "./stormlamp-data/corpus")")"
   m_root="$(resolve_host_path "$(read_env_var MODELS_EMBED_ROOT "./stormlamp-data/models/embeddings")")"
@@ -226,6 +236,14 @@ export_compose_uid_gid() {
 
 subcmd="${1:-}"
 case "$subcmd" in
+  init)
+    if [[ "$#" -ne 1 ]]; then
+      printf 'Usage: ./stormlamp init\n' >&2
+      exit 2
+    fi
+    ensure_dotenv_and_dirs
+    exit 0
+    ;;
   hotspot)
     if [[ "$force_docker" -eq 1 ]]; then
       printf 'ERROR: hotspot manages host NetworkManager Wi-Fi and runs directly on the host (omit --docker).\n' >&2
