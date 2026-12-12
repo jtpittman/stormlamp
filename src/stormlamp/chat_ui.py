@@ -1063,6 +1063,11 @@ _CHAT_JS = r"""
       sum.appendChild(tag);
       det.appendChild(sum);
 
+      if (card.use_when) {
+        const scope = document.createElement("p");
+        scope.textContent = "Use when: " + card.use_when;
+        det.appendChild(scope);
+      }
       if (card.first_action) {
         const firstDiv = document.createElement("div");
         firstDiv.className = "qc-first";

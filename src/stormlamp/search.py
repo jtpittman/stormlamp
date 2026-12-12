@@ -549,11 +549,12 @@ _VETERINARY_DOC_RE = re.compile(
     re.IGNORECASE,
 )
 _VETERINARY_QUERY_RE = re.compile(
-    r"\b(dog|dogs|cat|cats|pet|pets|vet|veterinary|puppy|puppies|kitten|kittens|"
+    r"\b(dog|dogs|cat|cats|pet|pets|vet|veterinary|pups?|puppy|puppies|kitten|kittens|"
     r"canine|feline|livestock|goat|goats|cow|cattle|horse|horses|"
     r"chicken|chickens|sheep|pig|pigs|animal|animals)\b",
     re.IGNORECASE,
 )
+_YOUNG_ANIMAL_RE = re.compile(r"\b(?:new[- ]?born|baby|infant)\s+" + _VETERINARY_QUERY_RE.pattern, re.I)
 _HUMAN_ANIMAL_BITE_RE = re.compile(
     r"\b(?:"
     r"(?:bit|bitten|bite|bites|scratch\w*|maul\w*|attack\w*|claw\w*|kick\w*)"
@@ -605,7 +606,9 @@ def detect_patient_species(query: str) -> str:
         return "human"
     pet_patient = bool(_PET_AS_PATIENT_RE.search(query))
     human_bite = bool(_HUMAN_ANIMAL_BITE_RE.search(query))
-    human_patient = bool(_HUMAN_PATIENT_RE.search(query))
+    # "Newborn puppy" names an animal. Retain any separate human subject, e.g. "bit my son".
+    subjects = _YOUNG_ANIMAL_RE.sub("", query)
+    human_patient = bool(_HUMAN_PATIENT_RE.search(subjects))
     if (human_bite or human_patient) and not pet_patient:
         return "human"
     if pet_patient and (human_bite or human_patient):
@@ -1394,8 +1397,11 @@ class HybridCorpusSearcher:
         self._embedder = embedder
         self._reranker = reranker
 
-    def is_ready(self) -> bool:
-        return self._db_path.is_file()
+    def is_ready(self, stats: dict[str, int] | None = None) -> bool:
+        """An initialized catalog alone has no manual sections to search."""
+        if stats is None:
+            stats = self.stats()
+        return stats["documents"] > 0 and stats["chunks"] > 0
 
     def embedding_coverage(self) -> EmbeddingCoverage:
         """Whether the index has vectors from this searcher's embedder (see `EmbeddingCoverage`)."""

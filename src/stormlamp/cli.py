@@ -22,6 +22,7 @@ import httpx
 import uvicorn
 
 from stormlamp.binder import lint_binder_cards, write_static_binder_html
+from stormlamp.cards import _match_golden_cards, card_text
 from stormlamp.config import OffgridSettings, load_settings, repo_root
 from stormlamp.emergency_eval import load_eval_cases, run_e2e_eval, run_retrieval_eval
 from stormlamp.fetcher import (
@@ -57,7 +58,7 @@ from stormlamp.search import (
     build_default_reranker,
     resolve_search_model_precision,
 )
-from stormlamp.server import OFFLINE_SEARCH_MODEL_ID, _match_golden_cards, create_app
+from stormlamp.server import OFFLINE_SEARCH_MODEL_ID, create_app
 from stormlamp.web_agent import save_custom_zim_from_url
 from stormlamp.zim_search import ZimCorpusManager, write_kiwix_library_xml
 
@@ -82,13 +83,7 @@ def _build_cli_offline_grounded_answer(
     for card in matched_cards:
         cid = f"[tier0:{card.id}]"
         cites.append(cid)
-        lines.append(f"### {card.title} {cid}\n{card.summary}")
-        if card.never_do:
-            lines.append("**NEVER DO:**\n" + "\n".join(f"- {n}" for n in card.never_do))
-        if card.steps:
-            lines.append(
-                "**STEPS:**\n" + "\n".join(f"{idx + 1}. {s}" for idx, s in enumerate(card.steps))
-            )
+        lines.append(f"### {card.title} {cid}\n{card_text(card, markdown=True)}")
 
     for h in tier1_hits:
         if h.citation not in cites:
@@ -231,7 +226,7 @@ def _build_parser() -> argparse.ArgumentParser:
         "--allow-unsafe-model", action="store_true", help="Bypass abliterated/<7B model block"
     )
 
-    p_eval = sub.add_parser("eval", help="Run the 50-case life-safety verification gate")
+    p_eval = sub.add_parser("eval", help="Run the life-safety verification gate")
     p_eval.add_argument(
         "--mode",
         choices=["retrieval", "e2e"],
@@ -241,10 +236,15 @@ def _build_parser() -> argparse.ArgumentParser:
     p_eval.add_argument("--category", type=str, default=None, help="Run only one category")
     p_eval.add_argument("--limit", type=int, default=None, help="Limit number of cases")
     p_eval.add_argument("--allow-unsafe-model", action="store_true", help="Allow unsafe model checkpoint")
-    p_eval.add_argument("--min-pass-rate", type=float, default=0.85, help="Minimum overall pass rate")
+    p_eval.add_argument(
+        "--min-pass-rate", type=float, default=0.85, help="Minimum overall pass rate (0 to 1)"
+    )
 
     p_doc = sub.add_parser(
         "doctor", help="Audit host tools, offline corpus readiness, and /v1 model safety"
+    )
+    p_doc.add_argument(
+        "--allow-empty", action="store_true", help="Allow a cards-only library with no indexed manuals"
     )
     p_doc.add_argument("--check-llm", action="store_true", help="Also query OPENAI_BASE_URL/models")
 
@@ -804,6 +804,8 @@ def _main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.command == "eval":
+        if not 0 <= args.min_pass_rate <= 1:
+            parser.error("--min-pass-rate must be between 0 and 1")
         cases = load_eval_cases(cfg.eval_cases_path)
         if args.category:
             cases = [c for c in cases if c.category == args.category]
@@ -824,7 +826,9 @@ def _main(argv: list[str] | None = None) -> int:
         )
 
         if args.mode == "retrieval":
-            summary = run_retrieval_eval(cases, searcher=searcher, cards=cards)
+            summary = run_retrieval_eval(
+                cases, searcher=searcher, cards=cards, min_pass_rate=args.min_pass_rate
+            )
             _emit_json(asdict(summary))
             return 0 if summary.gate_passed else 2
 
@@ -877,6 +881,13 @@ def _main(argv: list[str] | None = None) -> int:
             embedder=embedder,
         )
         coverage = searcher.embedding_coverage()
+        stats = searcher.stats()
+        index_ready = searcher.is_ready(stats)
+        if not index_ready and not args.allow_empty:
+            search_problems.append(
+                "No searchable manuals. Fetch or add manuals and run ./stormlamp ingest. "
+                "For a cards-only library, run ./stormlamp doctor --allow-empty."
+            )
         if embedder_loaded and coverage.problem():
             search_problems.append(coverage.problem())
         _, cards = load_binder_modules_and_cards(
@@ -933,7 +944,8 @@ def _main(argv: list[str] | None = None) -> int:
                     "sections_with_vectors": coverage.matching,
                     "problems": search_problems,
                 },
-                "corpus_stats": searcher.stats(),
+                "index_ready": index_ready,
+                "corpus_stats": stats,
                 "llm_safety": llm_info,
             }
         )

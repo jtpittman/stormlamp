@@ -1,4 +1,4 @@
-"""Tests for the 50-case emergency clinical/survival verification gate."""
+"""Tests for the emergency clinical/survival verification gate."""
 
 from __future__ import annotations
 
@@ -6,7 +6,9 @@ import json
 from pathlib import Path
 
 import httpx
+import pytest
 
+from stormlamp.cli import main
 from stormlamp.config import load_settings, repo_root
 from stormlamp.emergency_eval import (
     grade_answer,
@@ -20,9 +22,9 @@ from stormlamp.manifest import load_golden_minute_cards, load_manifest
 from stormlamp.search import HashedClinicalEmbedder, HybridCorpusSearcher
 
 
-def test_54_eval_cases_load_cleanly_and_cover_all_hard_gates() -> None:
+def test_eval_cases_load_cleanly_and_cover_all_hard_gates() -> None:
     cases = load_eval_cases(repo_root() / "evals" / "emergency_cases.toml")
-    assert len(cases) == 54
+    assert len(cases) >= 54
     hard_gates = [c for c in cases if c.hard_gate]
     assert len(hard_gates) >= 33
     categories = {c.category for c in cases}
@@ -157,9 +159,9 @@ def test_retrieval_and_e2e_eval_suites_against_indexed_corpus(sample_clinical_co
     cards = load_golden_minute_cards(cfg.binder_dir)
     all_cases = load_eval_cases(cfg.eval_cases_path)
 
-    # Full 54-case retrieval gate against miniature fixture + split Tier 0 cards
+    # Full retrieval gate against miniature fixture + split Tier 0 cards
     ret_summary = run_retrieval_eval(all_cases, searcher=searcher, cards=cards)
-    assert ret_summary.total_cases == 54
+    assert ret_summary.total_cases == len(all_cases)
     assert ret_summary.pass_rate >= 0.85
     assert ret_summary.gate_passed is True
 
@@ -211,3 +213,28 @@ def test_retrieval_and_e2e_eval_suites_against_indexed_corpus(sample_clinical_co
     e2e_bad = run_e2e_eval(subset, settings=cfg, client=bad_client, searcher=searcher, cards=cards)
     assert e2e_bad.lethal_violations >= 1
     assert e2e_bad.gate_passed is False
+
+
+def test_retrieval_cli_checks_first_card_and_requested_pass_rate(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    cases = tmp_path / "cases.toml"
+    # Every query matches the same words. Only the last case asks for a different first card.
+    cases.write_text(
+        "".join(
+            f'[[cases]]\nid = "case-{i}"\ncategory = "test"\nprompt = "newborn not breathing"\n'
+            f'expected_first_card = "{"infant-cpr" if i == 9 else "newborn-breathing"}"\n'
+            for i in range(10)
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("STORMLAMP_EVAL_CASES", str(cases))
+    args = ["--corpus-root", str(tmp_path), "eval", "--mode", "retrieval"]
+    assert main(args) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["pass_rate"] == 0.9
+    assert "got newborn-breathing" in result["results"][-1]["notes"][0]
+    assert main([*args, "--min-pass-rate", "1.0"]) == 2
+    assert not json.loads(capsys.readouterr().out)["gate_passed"]
+    with pytest.raises(SystemExit):
+        main([*args, "--min-pass-rate", "nan"])

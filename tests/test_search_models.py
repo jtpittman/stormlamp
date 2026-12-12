@@ -499,3 +499,26 @@ def test_admin_page_reports_a_missing_search_model(sample_clinical_corpus: Path)
         "on the computer that runs Stormlamp."
     }
     assert [n["detail"] for n in search["notices"]] == search["problems"]
+
+
+def test_empty_catalog_is_live_but_not_ready_for_manual_search(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from stormlamp.ingest import ensure_catalog_schema
+
+    cfg = load_settings(overrides={"CORPUS_ROOT": str(tmp_path), "LLM_MODE": "none"})
+    args = ["--corpus-root", str(tmp_path), "doctor"]
+    assert main(args) == 1
+    report = json.loads(capsys.readouterr().out)
+    assert not report["index_ready"]
+    assert "./stormlamp ingest" in report["search"]["problems"][0]
+    ensure_catalog_schema(cfg.index_db_path).close()
+    assert main(args) == 1
+    assert not json.loads(capsys.readouterr().out)["ok"]
+    assert main([*args, "--allow-empty"]) == 0
+    assert not json.loads(capsys.readouterr().out)["index_ready"]
+    with TestClient(create_app(cfg)) as client:
+        health = client.get("/healthz").json()
+        assert health["status"] == "ok" and not health["index_ready"]
+        assert health["tier0_cards"] > 0
+        assert client.get("/emergency").is_success

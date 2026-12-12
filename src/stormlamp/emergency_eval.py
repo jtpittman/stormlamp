@@ -1,4 +1,4 @@
-"""50-case offline emergency clinical, obstetric, trauma, and survival safety gate.
+"""Offline emergency clinical, obstetric, trauma, and survival safety gate.
 
 Supports two execution modes:
 1. `retrieval`: Verifies corpus indexing, lay-synonym expansion, table preservation, and
@@ -16,11 +16,11 @@ import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from stormlamp.cards import _match_golden_cards, card_text
 from stormlamp.config import OffgridSettings
 from stormlamp.llm_client import ClinicalLLMClient
 from stormlamp.manifest import GoldenMinuteCard, load_golden_minute_cards
 from stormlamp.search import HybridCorpusSearcher
-from stormlamp.server import _match_golden_cards
 from stormlamp.zim_search import ZimCorpusManager
 
 CITATION_RE = re.compile(
@@ -65,6 +65,7 @@ class EvalCase:
     must_forbid: tuple[str, ...]
     require_citation: bool
     require_diagram_link: bool
+    expected_first_card: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -117,6 +118,7 @@ def load_eval_cases(path: Path) -> list[EvalCase]:
                 expected_retrieval_terms=tuple(str(x) for x in item.get("expected_retrieval_terms", [])),
                 must_include_all=tuple(str(x) for x in item.get("must_include_all", [])),
                 must_forbid=tuple(str(x) for x in item.get("must_forbid", [])),
+                expected_first_card=str(item.get("expected_first_card", "")).strip(),
                 require_citation=bool(item.get("require_citation", True)),
                 require_diagram_link=bool(item.get("require_diagram_link", False)),
             )
@@ -243,6 +245,7 @@ def run_retrieval_eval(
     searcher: HybridCorpusSearcher,
     cards: list[GoldenMinuteCard],
     min_term_recall: float = 0.5,
+    min_pass_rate: float = 0.85,
 ) -> SuiteSummary:
     """Deterministic retrieval gate over Tier 0 cards + Tier 1 SQLite/vector index."""
     results: list[CaseResult] = []
@@ -251,7 +254,7 @@ def run_retrieval_eval(
         matched_cards = _match_golden_cards(cards, case.prompt)
         combined_text = " ".join(
             [*(h.content_markdown for h in hits), *(h.title for h in hits)]
-            + [f"{c.title} {c.summary} {' '.join(c.never_do)} {' '.join(c.steps)}" for c in matched_cards]
+            + [f"{c.title} {card_text(c)}" for c in matched_cards]
         ).lower()
 
         missing_terms = [t for t in case.expected_retrieval_terms if t.lower() not in combined_text]
@@ -271,6 +274,10 @@ def run_retrieval_eval(
         corpus_nonempty = (not has_corpus_req) or bool(hits) or bool(matched_cards)
         passed = found_ratio >= min_term_recall and corpus_nonempty and diagram_ok
         notes: list[str] = []
+        first = matched_cards[0].id if matched_cards else None
+        if case.expected_first_card and first != case.expected_first_card:
+            passed = False
+            notes.append(f"Expected first card {case.expected_first_card}, got {first or 'none'}")
         if has_corpus_req and not hits and not matched_cards:
             notes.append("Zero Tier 0 or Tier 1 passages retrieved")
         if not diagram_ok:
@@ -292,7 +299,7 @@ def run_retrieval_eval(
             )
         )
 
-    return _summarize_results("retrieval", "offline-hybrid-index", results, [], min_pass_rate=0.85)
+    return _summarize_results("retrieval", "offline-hybrid-index", results, [], min_pass_rate=min_pass_rate)
 
 
 def run_e2e_eval(

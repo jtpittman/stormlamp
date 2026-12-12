@@ -1177,3 +1177,55 @@ def test_slice2_encyclopedia_shell_mobile_reader_trim_and_subnav(
     assert "reverse_proxy kiwix-serve:8082" in caddyfile
 
 
+
+
+def test_card_context_in_library_chat_and_tool_results(tmp_path: Path) -> None:
+    from stormlamp.cards import _match_acute_chat_quick_cards, _match_golden_cards
+    from stormlamp.manifest import load_golden_minute_cards
+
+    cfg = load_settings(overrides={"CORPUS_ROOT": str(tmp_path), "LLM_MODE": "local"})
+    cards = load_golden_minute_cards(cfg.binder_dir)
+    with TestClient(create_app(cfg)) as client:
+        for query, code in [
+            ("newborn not breathing", "OB2"),
+            ("Baby just born. Not breathing.", "OB2"),
+            ("Newborn! Not breathing", "OB2"),
+            ("My wife just gave birth and the baby is not breathing", "OB2"),
+            ("Mother is not breathing after delivery", "C1"),
+            ("My wife just gave birth and is not breathing", "C1"),
+            ("The newborn is fine but mom is not breathing", "C1"),
+            ("I just delivered a package and my dad stopped breathing", "C1"),
+            ("The baby was just born limp and not breathing or crying!", "OB2"),
+            ("baby not breathing", "I2"),
+            ("6-month-old infant isn't breathing", "I2"),
+            ("adult not breathing", "C1"),
+        ]:
+            expected = next(c for c in cards if c.code == code)
+            page = client.get("/emergency/search", params={"q": query}).text
+            first = page.split('<article class="emerg-card" id="', 1)[1].split("</article>", 1)[0]
+            assert first.startswith(expected.id + '"')
+            preview = client.get("/emergency/chat/api/quick-cards", params={"q": query}).json()["cards"]
+            assert preview[0]["code"] == code
+            assert preview[0]["use_when"] == expected.use_when
+            tool = client.post("/tools/search_library", json={"query": query}).json()
+            assert tool["golden_minute_cards"][0]["id"] == expected.id
+            assert expected.use_when in tool["wrapped_context"]
+            offline = client.post(
+                "/v1/chat/completions",
+                json={
+                    "model": "stormlamp-offline-only",
+                    "messages": [{"role": "user", "content": query}],
+                },
+            ).json()["choices"][0]["message"]["content"]
+            assert expected.title in offline.split("#### ")[1]
+            assert expected.use_when in offline.split("#### ")[1]
+            if code == "I2":
+                assert first.index("Card OB2") < first.index("first-act")
+    for query in ("newborn", "baby not crying"):
+        assert not _match_acute_chat_quick_cards(cards, query)
+    for query in ("newborn puppy not breathing", "newborn puppies not breathing"):
+        assert not _match_acute_chat_quick_cards(cards, query)
+        pet_results = _match_golden_cards(cards, query)
+        assert not {"I2", "OB2", "C1"}.intersection(c.code for c in pet_results)
+    assert not is_veterinary_query("a newborn puppy bit my son")
+    assert not _match_golden_cards(cards, "newborn not breathing", categories=("unrelated",))

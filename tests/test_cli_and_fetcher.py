@@ -245,6 +245,7 @@ def test_safe_extract_archive_blocks_zip_slip_symlinks_and_zip_bombs(tmp_path: P
 
 def test_cli_subcommands_end_to_end(
     sample_clinical_corpus: Path,
+    monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     manifest = load_manifest(repo_root() / "manifest.toml")
@@ -326,6 +327,13 @@ def test_cli_subcommands_end_to_end(
     )
     bad_env = sample_clinical_corpus / ".env.badhttp"
     bad_env.write_text(f"STORMLAMP_MANIFEST={bad_manifest_toml}\n", encoding="utf-8")
+
+    def offline(_transport: httpx.HTTPTransport, request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("offline", request=request)
+
+    # Keep the error-path test independent of host proxies and network timeouts.
+    monkeypatch.setattr("stormlamp.fetcher.time.sleep", lambda _: None)
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", offline)
     rc_err = main(
         [
             "--dotenv",

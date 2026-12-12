@@ -22,6 +22,7 @@ from typing import Any
 import httpx
 
 from stormlamp.calculators import CALCULATOR_TOOL_SCHEMA, run_calculator
+from stormlamp.cards import _match_golden_cards, card_text
 from stormlamp.config import OffgridSettings
 from stormlamp.manifest import GoldenMinuteCard
 from stormlamp.prep_planner import PREP_PLANNER_TOOL_SCHEMA, run_prep_planner
@@ -1441,8 +1442,6 @@ class ClinicalLLMClient:
         source_refs: list[SourcePageRef] | None = None,
         public_base_url: str = "",
     ) -> str:
-        from stormlamp.server import _match_golden_cards
-
         prefix = public_base_url.rstrip("/")
 
         if fname == "search_library":
@@ -1462,19 +1461,13 @@ class ClinicalLLMClient:
                             reader_url=f"{prefix}/emergency/binder#card-{card.id}",
                         )
                     )
-                card_txt = (
-                    f"SUMMARY: {card.summary}\nNEVER DO:\n"
-                    + "\n".join(f"- {n}" for n in card.never_do)
-                    + "\nSTEPS:\n"
-                    + "\n".join(f"{i + 1}. {s}" for i, s in enumerate(card.steps))
-                )
                 blocks.append(
                     wrap_retrieved_evidence(
                         tier=0,
                         trust_level="curated_clinical",
                         title=card.title,
                         citation=cid_cite,
-                        content=card_txt,
+                        content=card_text(card),
                     )
                 )
             hits = searcher.search(q, top_k=min(max(k, 1), 10))
