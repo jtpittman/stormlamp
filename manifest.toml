@@ -48,14 +48,14 @@ doc_id = "msf-eonc"
 title = "MSF Essential Obstetric and Newborn Care (EONC)"
 filename = "msf-essential-obstetric-and-newborn-care.pdf"
 url = "https://medicalguidelines.msf.org/sites/default/files/pdf/guideline-449-en.pdf"
-sha256 = ""
+sha256 = "097158ddb90ed675f07019dd8af08493b589f7e5aa32fc92f2f6d5042f32b929"
 
 [[packs.artifacts]]
 doc_id = "hesperian-midwives"
 title = "Hesperian — A Book for Midwives"
 filename = "hesperian-a-book-for-midwives.pdf"
 url = "https://archive.org/download/ABookForMidwives/26.SusanKlien-ABookForMidwives.pdf"
-sha256 = ""
+sha256 = "bde3204b7343f0fa41763ea614f0916b9b562570d4965d4ed9e9b49f50ce98e2"
 
 [[packs.artifacts]]
 doc_id = "hesperian-wwhnd"
@@ -69,7 +69,7 @@ doc_id = "dod-sof-medical-obgyn"
 title = "US DoD Special Operations Forces Medical Handbook (Isolated OB/GYN & Austere Care)"
 filename = "us-dod-sof-medical-handbook-isolated-obgyn.pdf"
 url = "https://archive.org/download/SOFMH2001/SOFMH2001.pdf"
-sha256 = ""
+sha256 = "8af797930c9884a0824fa481a4a4721eb6cb056ae48b051130dab9169a6fd1f7"
 
 [[packs.artifacts]]
 doc_id = "who-impac-pregnancy"
@@ -96,28 +96,28 @@ doc_id = "jts-pcc-cpg-91"
 title = "JTS Prolonged Casualty Care (PCC) Guidelines (CPG ID: 91)"
 filename = "jts-prolonged-casualty-care-cpg-91.pdf"
 url = "https://jts.health.mil/assets/docs/cpgs/Prolonged_Casualty_Care_Guidelines_21_Dec_2021_ID91v1.1.pdf"
-sha256 = ""
+sha256 = "f6f0c30b18e5697f8d1d3fc4ec7682272e2774e0393a6f7a7ff899f014f371a7"
 
 [[packs.artifacts]]
 doc_id = "jts-burn-care"
 title = "JTS Burn Care Clinical Practice Guideline"
 filename = "jts-burn-care-cpg.pdf"
 url = "https://jts.health.mil/assets/docs/cpgs/Burn_Care_CPG_10_June_2025_ID12_v1.3.pdf"
-sha256 = ""
+sha256 = "6fbf1609ffad2318fb0e578d9c83c29105199ad195d822b4e346adc44229ff3a"
 
 [[packs.artifacts]]
 doc_id = "jts-crush-syndrome"
 title = "JTS Crush Syndrome — Prolonged Field Care CPG"
 filename = "jts-crush-syndrome-pfc-cpg.pdf"
 url = "https://jts.health.mil/assets/docs/cpgs/Crush_Syndrome_PFC_28_Dec_2016_ID58.pdf"
-sha256 = ""
+sha256 = "3b937201510e4a61d3acf30a5eaf77b752595c34136cd384c114d194342ebec4"
 
 [[packs.artifacts]]
 doc_id = "jts-austere-resuscitative"
 title = "JTS Austere Resuscitative and Surgical Care (ARSC) CPG"
 filename = "jts-austere-resuscitative-surgical-care-cpg.pdf"
 url = "https://jts.health.mil/assets/docs/cpgs/Austere_Resuscitative_Surgical_Care_30_Oct_2019_ID76.pdf"
-sha256 = ""
+sha256 = "8bb27634f5824b49d154462694caac0288f2b98fc258cfd9c7ae2d4d1eb71e62"
 
 [[packs]]
 id = "tier1_clinical_pharmacology_peds_dental"
@@ -137,21 +137,21 @@ doc_id = "msf-clinical-guidelines"
 title = "MSF Clinical Guidelines — Diagnosis and Treatment Manual"
 filename = "msf-clinical-guidelines-diagnosis-and-treatment.pdf"
 url = "https://medicalguidelines.msf.org/sites/default/files/2026-05/guideline-170-en.pdf"
-sha256 = ""
+sha256 = "2064d79c7491079091caf6018fa957eabc5ef087e382081a65cde23aebf8a988"
 
 [[packs.artifacts]]
 doc_id = "msf-essential-drugs"
 title = "MSF Essential Drugs — Practical Guidelines"
 filename = "msf-essential-drugs.pdf"
 url = "https://medicalguidelines.msf.org/sites/default/files/pdf/guideline-339-en.pdf"
-sha256 = ""
+sha256 = "9eae44e77fa3d69e2691052bdc4ed2d08c615845981361e50f94ff35598e484a"
 
 [[packs.artifacts]]
 doc_id = "who-pocket-pediatrics"
 title = "WHO Pocket Book of Hospital Care for Children (2nd Ed.)"
 filename = "who-pocket-book-hospital-care-for-children-2e.pdf"
 url = "https://www.kenyapaediatric.org/wp-content/uploads/2020/08/WHO-pocket-book-of-hospital-care-for-children-2nd-edition_2013.pdf"
-sha256 = ""
+sha256 = "e33a87efb135415d841b3b90038316f595852ed0fda4301044f3bf8af96d8123"
 
 [[packs.artifacts]]
 doc_id = "hesperian-wtind"
@@ -165,7 +165,7 @@ doc_id = "hesperian-dentist"
 title = "Hesperian — Where There Is No Dentist"
 filename = "hesperian-where-there-is-no-dentist.pdf"
 url = "https://archive.org/download/where-there-is-no-dentist-13th-printing-2010/Where%20There%20is%20No%20Dentist%20-%20%2013th%20printing%202010.pdf"
-sha256 = ""
+sha256 = "9b4e2e10f76ccce0be67b1636e1a974c7124f15e44460b22eafeb9d4183aafad"
 
 [[packs.artifacts]]
 doc_id = "usphs-ships-medicine-chest"
@@ -183,7 +183,7 @@ sha256 = "b8a39e306204754614b0fc09177d5740f959fb60e53260b3b87423185ae9441c"
 
 [[packs.artifacts]]
 doc_id = "who-home-care-respiratory"
-title = "WHO Home Care for Respiratory Outbreak Patients & Contacts"
+title = "WHO Home Care for Patients with Suspected or Confirmed COVID-19 and Management of Their Contacts (2020)"
 filename = "who-home-care-respiratory-patients-and-contacts.pdf"
 url = "https://iris.who.int/server/api/core/bitstreams/1eec8f07-9f39-4dcb-a417-06df6fdf2a75/content"
 sha256 = "5913d73f824bd05999342fb69961cd61c30908b84f87df8b953965bbd58296e5"
@@ -206,21 +206,21 @@ doc_id = "usda-home-canning-539"
 title = "USDA Complete Guide to Home Canning (Agriculture Information Bulletin 539)"
 filename = "usda-complete-guide-to-home-canning-539.pdf"
 url = "https://www.healthycanning.com/wp-content/uploads/USDA-Complete-Guide-to-Home-Canning-2015-revision.pdf"
-sha256 = ""
+sha256 = "82014af73d1d5283ed1a711f7d0940e72a7ea9a10d0c0c4551bc79a1f4092028"
 
 [[packs.artifacts]]
 doc_id = "fema-food-water-emergency"
 title = "FEMA / Red Cross Food and Water in an Emergency"
 filename = "fema-food-and-water-in-an-emergency.pdf"
 url = "https://archive.org/download/food-and-water-in-an-emergency-1994/Food_and_Water_in_an_emergency_1994.pdf"
-sha256 = ""
+sha256 = "af0fcc9c19582585cab9f744299be0637e7524f1e90fc425397a1b3278f75b35"
 
 [[packs.artifacts]]
 doc_id = "epa-emergency-water"
 title = "EPA Emergency Disinfection of Drinking Water"
 filename = "epa-emergency-disinfection-of-drinking-water.pdf"
 url = "https://www.epa.gov/sites/default/files/2017-09/documents/emergency_disinfection_of_drinking_water_sept2017.pdf"
-sha256 = ""
+sha256 = "f404083d00decedc267bf4265eda776bb250ccfe18c1f7b19152aa006ff727c5"
 
 [[packs.artifacts]]
 doc_id = "dhs-nifog"
@@ -228,7 +228,7 @@ title = "DHS CISA National Interoperability Field Operations Guide (NIFOG v2.01)
 filename = "dhs-cisa-nifog-v2.01.pdf"
 category = "comms_power"
 url = "https://archive.org/download/national-interoperability-field-operations-guide-nifog-march-2022/National%20Interoperability%20Field%20Operations%20Guide%20%28NIFOG%29%20%28March%202022%29.pdf"
-sha256 = ""
+sha256 = "038a860b5ffbfbb543a6ab6c6ee88231525aba05b2aab586296dcbbc9e4382a5"
 
 [[packs.artifacts]]
 doc_id = "fema-nuclear-detonation-3e"

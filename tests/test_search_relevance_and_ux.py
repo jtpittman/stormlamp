@@ -12,11 +12,38 @@ from stormlamp.manifest import load_manifest
 from stormlamp.search import (
     HashedClinicalEmbedder,
     HybridCorpusSearcher,
+    build_clinical_expansion_fts5_query,
+    expand_query_tokens,
     is_veterinary_doc,
     is_veterinary_query,
 )
 from stormlamp.server import create_app
 from stormlamp.zim_search import ZimCorpusManager, classify_zim_domain, detect_query_domains
+
+
+def test_manual_vocabulary_for_lay_questions() -> None:
+    for query, terms in [
+        ("Baby coming bottom first", {"breech", "manoeuvre"}),
+        ("Bubbling wound on the chest", {"pneumothorax", "occlusive"}),
+        ("A fall and a broken neck", {"cervical", "spine"}),
+        ("Is my child dehydrated?", {"assessment", "skin", "pinch"}),
+        ("How do I mix ORS?", {"sugar", "salt"}),
+    ]:
+        _, extra = expand_query_tokens(query)
+        assert terms.issubset(extra), query
+    assert "pneumothorax" not in expand_query_tokens("My chest hurts")[1]
+    assert "cervical" not in expand_query_tokens("femoral neck fracture")[1]
+
+
+def test_unknown_tablet_keeps_typed_symptoms_without_adding_a_drug() -> None:
+    for pill in ("unlabelled tablet", "unmarked white pill", "capsule with no label"):
+        query = f"Could this {pill} help with chest pain?"
+        core, extra = expand_query_tokens(query)
+        assert {"chest", "pain"}.issubset(core)
+        assert "identification" in extra and "aspirin" not in extra
+        fts = build_clinical_expansion_fts5_query(query)
+        assert '"identification"' in fts and '"aspirin"' not in fts
+    assert "identification" not in expand_query_tokens("Unknown cause. What is this medicine?")[1]
 
 
 class _CountingFakeZim:
@@ -123,7 +150,7 @@ def test_manual_search_vet_guard_diversity_and_scoping(sample_clinical_corpus: P
         encoding="utf-8",
     )
 
-    manifest = load_manifest(Path("manifest.toml"))
+    manifest = load_manifest(sample_clinical_corpus / "manifest.toml")
     embedder = HashedClinicalEmbedder()
     ingest_corpus(manifest, sample_clinical_corpus, embedder=embedder, parser_backend="poppler-xml")
 
@@ -166,7 +193,7 @@ def test_search_scopes_reader_jump_manuals_filter_and_favicon(sample_clinical_co
         "# Portable Power Station 2000 Field Guide\n\nSolar charging max 800W.\n",
         encoding="utf-8",
     )
-    manifest = load_manifest(Path("manifest.toml"))
+    manifest = load_manifest(sample_clinical_corpus / "manifest.toml")
     embedder = HashedClinicalEmbedder()
     ingest_corpus(manifest, sample_clinical_corpus, embedder=embedder, parser_backend="poppler-xml")
 
@@ -339,7 +366,7 @@ def test_astra_review_regressions(sample_clinical_corpus: Path, tmp_path: Path) 
         "# Where There Is No Vet\n\n## Bleeding\nStop bleeding in animals with pressure.\n",
         encoding="utf-8",
     )
-    manifest = load_manifest(Path("manifest.toml"))
+    manifest = load_manifest(sample_clinical_corpus / "manifest.toml")
     embedder = HashedClinicalEmbedder()
     ingest_corpus(manifest, sample_clinical_corpus, embedder=embedder, parser_backend="poppler-xml")
 
@@ -433,7 +460,7 @@ def test_walkthrough_search_maps_cards_and_ui_regressions(
         "- Breaker #14 feeds the submersible well pump (240V).\n",
         encoding="utf-8",
     )
-    manifest = load_manifest(Path("manifest.toml"))
+    manifest = load_manifest(sample_clinical_corpus / "manifest.toml")
     embedder = HashedClinicalEmbedder()
     ingest_corpus(manifest, sample_clinical_corpus, embedder=embedder, parser_backend="poppler-xml")
 
@@ -519,7 +546,7 @@ def _hit_count(page: str) -> int:
 
 
 def test_search_says_so_when_no_page_contains_the_words(sample_clinical_corpus: Path) -> None:
-    manifest = load_manifest(Path("manifest.toml"))
+    manifest = load_manifest(sample_clinical_corpus / "manifest.toml")
     embedder = HashedClinicalEmbedder()
     ingest_corpus(manifest, sample_clinical_corpus, embedder=embedder, parser_backend="poppler-xml")
     cfg = load_settings(overrides={"CORPUS_ROOT": str(sample_clinical_corpus)})
@@ -563,7 +590,7 @@ def test_semantic_neighbours_are_listed_apart_and_never_counted(
 ) -> None:
     from stormlamp.server import _render_emergency_portal_html
 
-    manifest = load_manifest(Path("manifest.toml"))
+    manifest = load_manifest(sample_clinical_corpus / "manifest.toml")
     embedder = HashedClinicalEmbedder()
     ingest_corpus(manifest, sample_clinical_corpus, embedder=embedder, parser_backend="poppler-xml")
     searcher = HybridCorpusSearcher(
@@ -629,7 +656,7 @@ def test_typos_are_corrected_and_made_up_words_are_not(sample_clinical_corpus: P
     # Short words are left alone: too many real words are one letter apart.
     assert _suggest_spelling("burs", cards, [], term_is_known=nowhere) is None
 
-    manifest = load_manifest(Path("manifest.toml"))
+    manifest = load_manifest(sample_clinical_corpus / "manifest.toml")
     embedder = HashedClinicalEmbedder()
     ingest_corpus(manifest, sample_clinical_corpus, embedder=embedder, parser_backend="poppler-xml")
     cfg = load_settings(overrides={"CORPUS_ROOT": str(sample_clinical_corpus)})
@@ -659,7 +686,7 @@ def test_typos_are_corrected_and_made_up_words_are_not(sample_clinical_corpus: P
 
 
 def test_a_filter_never_hides_a_matching_quick_card_silently(sample_clinical_corpus: Path) -> None:
-    manifest = load_manifest(Path("manifest.toml"))
+    manifest = load_manifest(sample_clinical_corpus / "manifest.toml")
     embedder = HashedClinicalEmbedder()
     ingest_corpus(manifest, sample_clinical_corpus, embedder=embedder, parser_backend="poppler-xml")
     cfg = load_settings(overrides={"CORPUS_ROOT": str(sample_clinical_corpus)})
@@ -695,7 +722,7 @@ def test_a_filter_never_hides_a_matching_quick_card_silently(sample_clinical_cor
 
 
 def test_kiwix_filter_says_when_kiwix_is_not_set_up(sample_clinical_corpus: Path) -> None:
-    manifest = load_manifest(Path("manifest.toml"))
+    manifest = load_manifest(sample_clinical_corpus / "manifest.toml")
     embedder = HashedClinicalEmbedder()
     ingest_corpus(manifest, sample_clinical_corpus, embedder=embedder, parser_backend="poppler-xml")
     cfg = load_settings(overrides={"CORPUS_ROOT": str(sample_clinical_corpus)})
@@ -768,7 +795,7 @@ def test_result_excerpts_are_short_and_highlight_the_search_words() -> None:
 
 
 def test_phone_results_page_drops_starter_chips_and_tagline(sample_clinical_corpus: Path) -> None:
-    manifest = load_manifest(Path("manifest.toml"))
+    manifest = load_manifest(sample_clinical_corpus / "manifest.toml")
     embedder = HashedClinicalEmbedder()
     ingest_corpus(manifest, sample_clinical_corpus, embedder=embedder, parser_backend="poppler-xml")
     cfg = load_settings(overrides={"CORPUS_ROOT": str(sample_clinical_corpus)})
@@ -800,7 +827,7 @@ def test_pages_without_the_typed_words_are_folded_under_a_quick_card(
         "# Household training log\n\nDana renewed the CPR class certificate in March.\n",
         encoding="utf-8",
     )
-    manifest = load_manifest(Path("manifest.toml"))
+    manifest = load_manifest(sample_clinical_corpus / "manifest.toml")
     embedder = HashedClinicalEmbedder()
     ingest_corpus(manifest, sample_clinical_corpus, embedder=embedder, parser_backend="poppler-xml")
     cfg = load_settings(overrides={"CORPUS_ROOT": str(sample_clinical_corpus)})
@@ -884,7 +911,7 @@ def _phone_css(page: str, marker: str) -> str:
 
 
 def test_phone_nav_links_and_lookup_chips_are_thumb_sized(sample_clinical_corpus: Path) -> None:
-    manifest = load_manifest(Path("manifest.toml"))
+    manifest = load_manifest(sample_clinical_corpus / "manifest.toml")
     embedder = HashedClinicalEmbedder()
     ingest_corpus(manifest, sample_clinical_corpus, embedder=embedder, parser_backend="poppler-xml")
     cfg = load_settings(overrides={"CORPUS_ROOT": str(sample_clinical_corpus)})
@@ -898,7 +925,7 @@ def test_phone_nav_links_and_lookup_chips_are_thumb_sized(sample_clinical_corpus
 
 
 def test_phone_manual_row_buttons_are_thumb_sized(sample_clinical_corpus: Path) -> None:
-    manifest = load_manifest(Path("manifest.toml"))
+    manifest = load_manifest(sample_clinical_corpus / "manifest.toml")
     embedder = HashedClinicalEmbedder()
     ingest_corpus(manifest, sample_clinical_corpus, embedder=embedder, parser_backend="poppler-xml")
     cfg = load_settings(overrides={"CORPUS_ROOT": str(sample_clinical_corpus)})
@@ -917,7 +944,7 @@ def test_phone_manual_row_buttons_are_thumb_sized(sample_clinical_corpus: Path) 
 
 
 def test_phone_reader_shows_the_page_right_after_the_controls(sample_clinical_corpus: Path) -> None:
-    manifest = load_manifest(Path("manifest.toml"))
+    manifest = load_manifest(sample_clinical_corpus / "manifest.toml")
     embedder = HashedClinicalEmbedder()
     ingest_corpus(manifest, sample_clinical_corpus, embedder=embedder, parser_backend="poppler-xml")
     cfg = load_settings(overrides={"CORPUS_ROOT": str(sample_clinical_corpus)})
@@ -946,7 +973,7 @@ def test_phone_reader_shows_the_page_right_after_the_controls(sample_clinical_co
 
 
 def test_kiwix_is_labelled_encyclopedia_for_readers(sample_clinical_corpus: Path) -> None:
-    manifest = load_manifest(Path("manifest.toml"))
+    manifest = load_manifest(sample_clinical_corpus / "manifest.toml")
     embedder = HashedClinicalEmbedder()
     ingest_corpus(manifest, sample_clinical_corpus, embedder=embedder, parser_backend="poppler-xml")
     cfg = load_settings(overrides={"CORPUS_ROOT": str(sample_clinical_corpus)})
@@ -977,7 +1004,6 @@ def test_slice1_card_matching_ors_reconciliation_nifog_category_and_zim_domain_r
         detect_query_domains,
     )
 
-    manifest = load_manifest(Path("manifest.toml"))
     cards = load_golden_minute_cards(Path("binder"))
 
     # 1. Bio/respirator search and conversational bio prompts match K2 and never C5, H2, or U1
@@ -1029,7 +1055,7 @@ def test_slice1_card_matching_ors_reconciliation_nifog_category_and_zim_domain_r
     assert wiki_mult > se_mult
 
     # 4. /emergency/search ORS reconciliation note & /emergency/manuals DHS NIFOG category override
-    from pdf_helpers import PdfPageSpec, PdfTextItem, write_real_pdf
+    from pdf_helpers import PdfPageSpec, PdfTextItem, write_fixture_manifest, write_real_pdf
 
     nifog_pdf = (
         sample_clinical_corpus
@@ -1041,6 +1067,7 @@ def test_slice1_card_matching_ors_reconciliation_nifog_category_and_zim_domain_r
         nifog_pdf,
         [PdfPageSpec(items=[PdfTextItem(72, 720, "NIFOG VHF Interoperability Simplex 155.160 MHz")])],
     )
+    manifest = load_manifest(write_fixture_manifest(sample_clinical_corpus))
     embedder = HashedClinicalEmbedder()
     ingest_corpus(manifest, sample_clinical_corpus, embedder=embedder, parser_backend="poppler-xml")
     cfg = load_settings(overrides={"CORPUS_ROOT": str(sample_clinical_corpus)})
@@ -1065,7 +1092,7 @@ def test_slice1_card_matching_ors_reconciliation_nifog_category_and_zim_domain_r
 def test_slice2_encyclopedia_shell_mobile_reader_trim_and_subnav(
     sample_clinical_corpus: Path,
 ) -> None:
-    manifest = load_manifest(Path("manifest.toml"))
+    manifest = load_manifest(sample_clinical_corpus / "manifest.toml")
     embedder = HashedClinicalEmbedder()
     ingest_corpus(manifest, sample_clinical_corpus, embedder=embedder, parser_backend="poppler-xml")
     cfg = load_settings(overrides={"CORPUS_ROOT": str(sample_clinical_corpus)})

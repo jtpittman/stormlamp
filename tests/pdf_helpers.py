@@ -2,8 +2,28 @@
 
 from __future__ import annotations
 
+import hashlib
 from dataclasses import dataclass
 from pathlib import Path
+
+from stormlamp.config import repo_root
+from stormlamp.manifest import load_manifest
+
+
+def write_fixture_manifest(corpus_root: Path) -> Path:
+    # Keep the real integrity checks for generated PDFs, including CLI and server tests.
+    source = repo_root() / "manifest.toml"
+    text = source.read_text(encoding="utf-8")
+    for pack in load_manifest(source).select_packs(kinds={"pdf"}):
+        for artifact in pack.artifacts:
+            pdf = pack.target_subdir(corpus_root) / artifact.filename
+            if pdf.is_file():
+                digest = hashlib.sha256(pdf.read_bytes()).hexdigest()
+                assert artifact.sha256 and text.count(artifact.sha256) == 1
+                text = text.replace(artifact.sha256, digest)
+    fixture_manifest = corpus_root / "manifest.toml"
+    fixture_manifest.write_text(text, encoding="utf-8")
+    return fixture_manifest
 
 
 @dataclass(frozen=True, slots=True)

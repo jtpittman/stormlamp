@@ -82,13 +82,15 @@ RERANK_MODEL_NAME=none
 Run these commands while you have internet access.
 
 ```bash
-./stormlamp fetch --preset starter --trust-first-use
+./stormlamp fetch --preset starter
 ./stormlamp ingest
 ./stormlamp doctor
 ./stormlamp up
 ```
 
-The starter manuals take about 150 MB to download and about 1.3 GB on disk after indexing. The default search models add about 1.3 GB. `standard` adds ZIM archives and takes about 35 GB. `full` includes English Wikipedia and takes about 150 GB. If indexing stops, run `./stormlamp ingest` again. It skips finished manuals.
+The 22 starter manuals take about 150 MB to download and about 1.3 GB on disk after indexing. The default search models add about 1.3 GB. Stormlamp checks both against SHA-256 hashes in [the manifest](manifest.toml). If indexing stops, run `./stormlamp ingest` again. It skips finished manuals.
+
+The `standard` preset adds ZIM archives and takes about 35 GB. The `full` preset includes English Wikipedia and takes about 150 GB. These archives rotate. Add `--trust-first-use` on the first download to record their hashes locally.
 
 Open [your household plans](http://127.0.0.1:8081/emergency/plan) and [the library](http://127.0.0.1:8081/emergency) on the host. To use a phone on your home network, set `BIND_IP` to the host’s LAN address in `.env`, run `./stormlamp up` again, and use that address in place of `127.0.0.1`.
 

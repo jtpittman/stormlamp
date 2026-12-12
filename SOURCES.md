@@ -73,6 +73,8 @@ Queried natively via Xapian full-text/title search in `python-libzim` and served
 
 ## Checksum Verification & Lockfile Policy
 
- Upstream Kiwix ZIM URLs rotate monthly (`YYYY-MM`) and agency PDFs occasionally receive errata updates.
-1. On initial host download (`stormlamp fetch --trust-first-use`), each file is streamed via atomic `.part` download, inspected for valid PDF/ZIM magic headers, and recorded in `${CORPUS_ROOT}/corpus-lock.json` with its exact 64-hex SHA-256 digest and byte size.
-2. Once pinned in `manifest.toml` or `corpus-lock.json`, `stormlamp verify` and `stormlamp ingest` strictly reject any digest or size mismatch before indexing or serving.
+`./stormlamp fetch --preset starter` checks all 22 PDFs and the configured search models against SHA-256 hashes in [the manifest](manifest.toml). On December 11, 2026, we checked each PDF’s title page and page count and compared its digest with four previous installations. The binder comes from this checkout.
+
+Kiwix rotates its ZIM archives. For downloads without a manifest hash, `--trust-first-use` records the initial digest in `$CORPUS_ROOT/corpus-lock.json`. A manifest hash takes precedence over that record, even with `--trust-first-use`.
+
+If a publisher replaces a PDF, check the new edition before updating its hash. Once the manifest lists the new hash, run `./stormlamp fetch --preset starter --update`, then `./stormlamp ingest`. A failed download or digest check leaves the previous file in place.

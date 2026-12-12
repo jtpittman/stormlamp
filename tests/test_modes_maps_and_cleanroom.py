@@ -190,7 +190,7 @@ def test_regional_pmtiles_archive_reports_header_bounds_for_the_opening_view(tmp
 def test_three_llm_modes_none_hybrid_failover_and_offline_search_fallback(
     sample_clinical_corpus: Path,
 ) -> None:
-    manifest = load_manifest(repo_root() / "manifest.toml")
+    manifest = load_manifest(sample_clinical_corpus / "manifest.toml")
     embedder = HashedClinicalEmbedder()
     ingest_corpus(
         manifest,
@@ -423,7 +423,7 @@ def test_vlm_routing_unblocked_3b_laptop_models_single_llm_base_url_and_navigato
     assert cfg_single_url.openai_base_url == "https://openrouter.ai/api/v1"
     assert cfg_single_url.fallback_openai_base_url == "http://127.0.0.1:11434/v1"
 
-    manifest = load_manifest(repo_root() / "manifest.toml")
+    manifest = load_manifest(sample_clinical_corpus / "manifest.toml")
     embedder = HashedClinicalEmbedder()
     ingest_corpus(manifest, sample_clinical_corpus, embedder=embedder, parser_backend="poppler-xml")
 
@@ -580,7 +580,7 @@ def test_vlm_routing_unblocked_3b_laptop_models_single_llm_base_url_and_navigato
 def test_bearer_auth_stalled_gateway_deadline_passthrough_failover_recovery_and_o_series(
     sample_clinical_corpus: Path,
 ) -> None:
-    manifest = load_manifest(repo_root() / "manifest.toml")
+    manifest = load_manifest(sample_clinical_corpus / "manifest.toml")
     embedder = HashedClinicalEmbedder()
     ingest_corpus(manifest, sample_clinical_corpus, embedder=embedder, parser_backend="poppler-xml")
 
@@ -857,7 +857,7 @@ def test_cloud_privacy_redaction_map_ranking_infinite_priority_and_ssrf_pinning(
         encoding="utf-8",
     )
 
-    manifest = load_manifest(repo_root() / "manifest.toml")
+    manifest = load_manifest(sample_clinical_corpus / "manifest.toml")
     embedder = HashedClinicalEmbedder()
     ingest_corpus(manifest, sample_clinical_corpus, embedder=embedder, parser_backend="poppler-xml")
 

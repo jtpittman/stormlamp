@@ -57,7 +57,7 @@ class _FakeZimArchive:
 def test_tool_server_openapi_mcp_portal_and_readonly_0555_mount(
     sample_clinical_corpus: Path,
 ) -> None:
-    manifest = load_manifest(repo_root() / "manifest.toml")
+    manifest = load_manifest(sample_clinical_corpus / "manifest.toml")
     embedder = HashedClinicalEmbedder()
     ingest_corpus(
         manifest,
@@ -344,7 +344,7 @@ def test_html_table_sparse_cells_pipe_escapes_wrapper_breakout_and_libzim_adapte
 def test_grounded_v1_chat_completions_sse_multiturn_multimodal_aux_tasks_and_root_relative_urls(
     sample_clinical_corpus: Path,
 ) -> None:
-    manifest = load_manifest(repo_root() / "manifest.toml")
+    manifest = load_manifest(sample_clinical_corpus / "manifest.toml")
     embedder = HashedClinicalEmbedder()
     ingest_corpus(
         manifest,
@@ -689,7 +689,7 @@ def test_grounded_v1_chat_completions_sse_multiturn_multimodal_aux_tasks_and_roo
 def test_open_webui_tool_calling_rag_unwrapping_llamaswap_aliases_and_adversarial_injections(
     sample_clinical_corpus: Path,
 ) -> None:
-    manifest = load_manifest(repo_root() / "manifest.toml")
+    manifest = load_manifest(sample_clinical_corpus / "manifest.toml")
     embedder = HashedClinicalEmbedder()
     ingest_corpus(
         manifest,
@@ -1226,7 +1226,7 @@ def test_bfloat16_safetensors_embedder_reranker_and_preferred_model_sorting(
     assert build_default_reranker(embed_root, "off") is None
 
     # Reranker integrates cleanly with HybridCorpusSearcher
-    manifest = load_manifest(repo_root() / "manifest.toml")
+    manifest = load_manifest(sample_clinical_corpus / "manifest.toml")
     ingest_corpus(
         manifest,
         sample_clinical_corpus,
@@ -1431,7 +1431,7 @@ def test_binder_zero_drift_custom_cards_and_drag_drop_upload(
         encoding="utf-8",
     )
 
-    manifest = load_manifest(root / "manifest.toml")
+    manifest = load_manifest(sample_clinical_corpus / "manifest.toml")
     embedder = HashedClinicalEmbedder()
     ingest_corpus(manifest, sample_clinical_corpus, embedder=embedder, parser_backend="poppler-xml")
 
@@ -1644,7 +1644,7 @@ def test_final_step_synthesis_nudge_and_stray_tool_call_stripping(
     )
 
     embedder = HashedClinicalEmbedder()
-    manifest = load_manifest(repo_root() / "manifest.toml")
+    manifest = load_manifest(sample_clinical_corpus / "manifest.toml")
     ingest_corpus(
         manifest, sample_clinical_corpus, embedder=embedder, parser_backend="poppler-xml", dpi=150
     )
@@ -1708,7 +1708,7 @@ def test_emergency_calculators_portal_rest_mcp_and_agent_tool(
     sample_clinical_corpus: Path,
 ) -> None:
     embedder = HashedClinicalEmbedder()
-    manifest = load_manifest(repo_root() / "manifest.toml")
+    manifest = load_manifest(sample_clinical_corpus / "manifest.toml")
     ingest_corpus(
         manifest, sample_clinical_corpus, embedder=embedder, parser_backend="poppler-xml", dpi=150
     )
@@ -1895,7 +1895,7 @@ def test_emergency_prep_planner_portal_rest_mcp_and_agent_tool(
     from stormlamp.search import HybridCorpusSearcher
 
     embedder = HashedClinicalEmbedder()
-    manifest = load_manifest(repo_root() / "manifest.toml")
+    manifest = load_manifest(sample_clinical_corpus / "manifest.toml")
     ingest_corpus(
         manifest, sample_clinical_corpus, embedder=embedder, parser_backend="poppler-xml", dpi=150
     )
@@ -2106,7 +2106,7 @@ def test_emergency_prep_planner_portal_rest_mcp_and_agent_tool(
 def test_self_hosted_portal_aed_ux_cleanliness(sample_clinical_corpus: Path) -> None:
     """Self-hosted portal omits internal doc_id slugs, raw citation brackets, and noisy jargon."""
     embedder = HashedClinicalEmbedder(dim=128)
-    manifest = load_manifest(repo_root() / "manifest.toml")
+    manifest = load_manifest(sample_clinical_corpus / "manifest.toml")
     ingest_corpus(manifest, sample_clinical_corpus, embedder=embedder, parser_backend="poppler-xml")
     cfg = load_settings(
         overrides={
@@ -2149,7 +2149,7 @@ def test_browser_manual_url_import_ssrf_guard_and_inline_rename(
     sample_clinical_corpus: Path,
 ) -> None:
     embedder = HashedClinicalEmbedder(dim=128)
-    manifest = load_manifest(repo_root() / "manifest.toml")
+    manifest = load_manifest(sample_clinical_corpus / "manifest.toml")
     ingest_corpus(manifest, sample_clinical_corpus, embedder=embedder, parser_backend="poppler-xml")
 
     md_body = (

@@ -13,7 +13,7 @@ import httpx
 import pytest
 from pdf_helpers import PdfPageSpec, PdfTextItem, write_real_pdf
 
-from stormlamp.cli import main
+from stormlamp.cli import main, resolve_fetch_preset_pack_ids
 from stormlamp.config import repo_root
 from stormlamp.fetcher import (
     StrictPinRequiredError,
@@ -29,6 +29,19 @@ from stormlamp.manifest import (
     load_lockfile,
     load_manifest,
 )
+
+
+def test_starter_downloads_are_pinned_without_first_use_trust() -> None:
+    manifest = load_manifest(repo_root() / "manifest.toml")
+    ids, _ = resolve_fetch_preset_pack_ids(manifest, "starter")
+    downloads = [
+        artifact
+        for pack in manifest.select_packs(pack_ids=ids)
+        for artifact in pack.artifacts
+        if not artifact.url.startswith("local://")
+    ]
+    assert downloads
+    assert [a.doc_id for a in downloads if not a.sha256] == []
 
 
 def test_fetch_enforces_strict_pin_by_default_and_pins_lockfile_on_tofu(tmp_path: Path) -> None:
@@ -326,6 +339,7 @@ def test_cli_subcommands_end_to_end(
         encoding="utf-8",
     )
     bad_env = sample_clinical_corpus / ".env.badhttp"
+    monkeypatch.delenv("STORMLAMP_MANIFEST")
     bad_env.write_text(f"STORMLAMP_MANIFEST={bad_manifest_toml}\n", encoding="utf-8")
 
     def offline(_transport: httpx.HTTPTransport, request: httpx.Request) -> httpx.Response:
@@ -356,8 +370,6 @@ def test_fetch_presets_household_bundle_roundtrip_zipslip_and_wrapper(
     import io
     import subprocess
     import tarfile
-
-    from stormlamp.cli import resolve_fetch_preset_pack_ids
 
     root = repo_root()
     manifest = load_manifest(root / "manifest.toml")

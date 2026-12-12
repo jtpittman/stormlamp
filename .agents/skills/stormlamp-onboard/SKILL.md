@@ -35,7 +35,7 @@ Ask the user concise, grouped questions (skipping anything they already stated):
 
 1. **Operating Mode & Storage Preset:**
    - Disk preset for `./stormlamp fetch --preset`:
-     - `starter` (`~1.3 GB` on disk, `~150 MB` download): Printable binder + 22 clinical/survival PDFs (+ regional `.pmtiles` & gear manuals).
+     - `starter` (`~1.3 GB` on disk, `~150 MB` download): Printable binder and 22 clinical and survival PDFs. Download maps and gear manuals separately.
      - `standard` (`~35 GB`): Adds core WikiMed, iFixit, survival, and StackExchange ZIMs.
      - `full` (`~150 GB`): Adds full illustrated English Wikipedia (`opt_wikipedia_en_all_maxi`) and the other optional ZIMs. No preset includes maps; Step 4 cuts out the household's region.
      - Every preset also downloads the library search models named in `.env` (`~1.3 GB` with the defaults; nothing with `EMBED_MODEL_NAME=hashed` and `RERANK_MODEL_NAME=none`).
@@ -55,7 +55,7 @@ Ask the user concise, grouped questions (skipping anything they already stated):
 
 ## Step 3: Configure `.env`
 
-Copy `.env.example` to `.env` (or run `./stormlamp up` once) and set `CORPUS_ROOT`, `BIND_IP`, `LLM_MODE`, and the single `LLM_BASE_URL`:
+Run `./stormlamp init` to prepare `.env` and the data directories without starting services. Set `CORPUS_ROOT`, `BIND_IP`, `LLM_MODE`, and the single `LLM_BASE_URL`:
 - **macOS / Windows Docker Desktop:** `LLM_BASE_URL=http://host.docker.internal:11434/v1`
 - **Linux host with `127.0.0.1` Ollama / `llama.cpp`:** `LLM_BASE_URL=http://127.0.0.1:11434/v1` (`./stormlamp up` auto-selects `compose.linux-hostnet.yaml`).
 - **Lite / No-LLM mode (`LLM_MODE=none`):** Set `EMBED_MODEL_NAME=hashed` and `RERANK_MODEL_NAME=none` in `.env` BEFORE running `./stormlamp ingest`.
@@ -85,9 +85,9 @@ Copy `.env.example` to `.env` (or run `./stormlamp up` once) and set `CORPUS_ROO
 
 1. Fetch the chosen preset:
    ```bash
-   ./stormlamp fetch --preset starter --trust-first-use
+   ./stormlamp fetch --preset starter
    ```
-   *(Or `standard` / `full`, plus `--pack opt_zim_veterinary_pets` when household has pets.)*
+   For `standard` or `full`, add `--trust-first-use` on the first download to record the rotating ZIM hashes. Fetch individual packs with a separate command, such as `./stormlamp fetch --pack opt_zim_veterinary_pets --trust-first-use`.
    This also downloads the search models named in `.env` from Hugging Face at the commit pinned in `manifest.toml` and checks every file's SHA-256. If `ingest` later stops with "Search model ... can't be loaded", run `./stormlamp fetch` again or follow the fix it prints.
 2. **Fetch Official `%PDF-` Hardware Manuals & Tailored `.md` Guides:**
    ```bash

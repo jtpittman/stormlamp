@@ -387,7 +387,7 @@ def test_doctor_and_healthz_report_missing_model_and_index_mismatch(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     ingest_corpus(
-        load_manifest(repo_root() / "manifest.toml"),
+        load_manifest(sample_clinical_corpus / "manifest.toml"),
         sample_clinical_corpus,
         embedder=HashedClinicalEmbedder(),
         parser_backend="poppler-xml",
@@ -424,7 +424,7 @@ def test_healthz_flags_an_index_built_with_a_different_model(
             return "BAAI/bge-small-en-v1.5"
 
     ingest_corpus(
-        load_manifest(repo_root() / "manifest.toml"),
+        load_manifest(sample_clinical_corpus / "manifest.toml"),
         sample_clinical_corpus,
         embedder=_OtherEmbedder(),
         parser_backend="poppler-xml",
@@ -460,7 +460,7 @@ def test_healthz_flags_an_index_built_with_a_different_model(
 
 def test_admin_page_reports_a_missing_search_model(sample_clinical_corpus: Path) -> None:
     ingest_corpus(
-        load_manifest(repo_root() / "manifest.toml"),
+        load_manifest(sample_clinical_corpus / "manifest.toml"),
         sample_clinical_corpus,
         embedder=HashedClinicalEmbedder(),
         parser_backend="poppler-xml",

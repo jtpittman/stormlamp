@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sqlite3
 import subprocess
 from collections.abc import Callable
 from pathlib import Path
@@ -134,7 +135,7 @@ def test_table_safe_chunker_never_splits_large_markdown_table() -> None:
 def test_additive_incremental_ingestion_skips_unchanged_and_adds_custom_pdf(
     sample_clinical_corpus: Path,
 ) -> None:
-    manifest = load_manifest(repo_root() / "manifest.toml")
+    manifest = load_manifest(sample_clinical_corpus / "manifest.toml")
     embedder = HashedClinicalEmbedder()
 
     first_run = ingest_corpus(
@@ -163,6 +164,12 @@ def test_additive_incremental_ingestion_skips_unchanged_and_adds_custom_pdf(
     unchanged = [r.doc_id for r in second_run if r.status == "unchanged"]
     assert set(unchanged) == set(indexed_first)
     assert [r for r in second_run if r.status == "indexed"] == []
+
+    # A catalog title correction must also refresh search results on existing installs.
+    with sqlite3.connect(sample_clinical_corpus / "index" / "catalog.sqlite") as conn:
+        conn.execute("UPDATE documents SET title = 'Old edition' WHERE doc_id = 'msf-eonc'")
+    refreshed = ingest_corpus(manifest, sample_clinical_corpus, embedder=embedder, dpi=150)
+    assert [r.doc_id for r in refreshed if r.status == "indexed"] == ["msf-eonc"]
 
     # Drop a custom hardware PDF into local_custom_pdfs and index ONLY that pack
     custom_pdf = sample_clinical_corpus / "pdfs" / "local_custom_pdfs" / "vhf-hf-transceiver-manual.pdf"
@@ -341,7 +348,7 @@ def test_two_column_page_with_left_table_and_right_prose_plus_wrapped_cells_and_
 def test_one_unreadable_manual_does_not_stop_the_rest(
     sample_clinical_corpus: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    manifest = load_manifest(repo_root() / "manifest.toml")
+    manifest = load_manifest(sample_clinical_corpus / "manifest.toml")
     broken = next(sample_clinical_corpus.glob("pdfs/**/msf-essential-drugs.pdf"))
     broken.write_bytes(b"%PDF-1.4\nnot really a pdf\n")
 
@@ -353,7 +360,7 @@ def test_one_unreadable_manual_does_not_stop_the_rest(
         dpi=150,
     )
     by_id = {r.doc_id: r for r in results}
-    assert by_id["msf-essential-drugs"].status.startswith("error: ")
+    assert "SHA-256 mismatch" in by_id["msf-essential-drugs"].status
     assert {d for d, r in by_id.items() if r.status == "indexed"} == {
         "msf-eonc",
         "usda-home-canning-539",

@@ -9,7 +9,7 @@ from typing import Any
 import httpx
 from PIL import Image
 
-from stormlamp.config import load_settings, repo_root
+from stormlamp.config import load_settings
 from stormlamp.ingest import ingest_corpus
 from stormlamp.llm_client import (
     OFFGRID_AGENT_SYSTEM_PROMPT,
@@ -100,7 +100,7 @@ def test_strip_think_blocks_handles_closed_and_truncated_thoughts() -> None:
 def test_clinical_client_allows_custom_models_with_advisory_warnings_and_sources_drawer(
     sample_clinical_corpus: Path,
 ) -> None:
-    manifest = load_manifest(repo_root() / "manifest.toml")
+    manifest = load_manifest(sample_clinical_corpus / "manifest.toml")
     embedder = HashedClinicalEmbedder()
     ingest_corpus(
         manifest, sample_clinical_corpus, embedder=embedder, parser_backend="poppler-xml", dpi=150
@@ -179,7 +179,7 @@ def test_clinical_client_streams_sse_enforces_sampling_retries_reasoning_and_enc
     sample_clinical_corpus: Path,
     tmp_path: Path,
 ) -> None:
-    manifest = load_manifest(repo_root() / "manifest.toml")
+    manifest = load_manifest(sample_clinical_corpus / "manifest.toml")
     embedder = HashedClinicalEmbedder()
     ingest_corpus(
         manifest, sample_clinical_corpus, embedder=embedder, parser_backend="poppler-xml", dpi=150

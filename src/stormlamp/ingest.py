@@ -323,7 +323,7 @@ def ingest_single_pdf(
 
     page_img_dir = corpus_root / "pages" / doc_id
     existing = conn.execute(
-        "SELECT sha256, page_count, parser_backend FROM documents WHERE doc_id = ?",
+        "SELECT sha256, title, page_count, parser_backend FROM documents WHERE doc_id = ?",
         (doc_id,),
     ).fetchone()
 
@@ -331,6 +331,7 @@ def ingest_single_pdf(
         not force
         and existing is not None
         and str(existing["sha256"]) == actual_sha
+        and existing["title"] == title  # Included in both FTS and the embedded text.
         and (parser_backend == "auto" or str(existing["parser_backend"]) == parser_backend)
     ):
         expected_pages = int(existing["page_count"])

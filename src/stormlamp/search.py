@@ -294,7 +294,24 @@ LAY_TO_CLINICAL_SYNONYMS: tuple[tuple[re.Pattern[str], tuple[str, ...]], ...] = 
     ),
     (
         re.compile(r"\b(feet\s+first|buttocks?\s+first|bottom\s+first|breech)\b", re.IGNORECASE),
-        ("breech", "lovset", "mauriceau", "aftercoming", "suprapubic"),
+        ("breech", "lovset", "mauriceau", "aftercoming", "manoeuvre"),
+    ),
+    (
+        re.compile(
+            r"\b(?:chest\s+seal|open\s+pneumothorax|"
+            r"(?:puncture|penetrating|sucking|bubbling)\b.{0,40}\bchest|"
+            r"chest\b.{0,40}\b(?:puncture|penetrating|sucking|bubbling))\b",
+            re.IGNORECASE,
+        ),
+        ("penetrating", "chest", "trauma", "pneumothorax", "occlusive", "dressing"),
+    ),
+    (
+        re.compile(
+            r"\b(?:(?<!femoral )neck\s+(?:fracture|injury)|broken\s+neck|"
+            r"(?:cervical|spinal)\s+(?:injury|fracture)|jaw[- ]thrust)\b",
+            re.IGNORECASE,
+        ),
+        ("cervical", "spine", "jaw", "thrust", "airway"),
     ),
     (
         re.compile(
@@ -334,8 +351,12 @@ LAY_TO_CLINICAL_SYNONYMS: tuple[tuple[re.Pattern[str], tuple[str, ...]], ...] = 
         ("water", "disinfection", "bleach", "hypochlorite", "drops", "boil", "altitude"),
     ),
     (
+        re.compile(r"\bdehydrat\w*\b", re.IGNORECASE),
+        ("dehydration", "assessment", "sunken", "skin", "pinch", "rehydration", "ors"),
+    ),
+    (
         re.compile(
-            r"\b(dehydrat\w*|diarrh(?:ea|oea)|oral\s+rehydration|homemade\s+ors|ors)\b",
+            r"\b(diarrh(?:ea|oea)|oral\s+rehydration|homemade\s+ors|ors)\b",
             re.IGNORECASE,
         ),
         ("rehydration", "ors", "sugar", "salt", "teaspoon", "liter", "dehydration"),
@@ -1174,6 +1195,29 @@ _SPELLING_EQUIVALENTS: dict[str, tuple[str, ...]] = {
 }
 
 
+_MEDICINE = r"(?:pill|tablet|capsule|medicine|medication|drug)s?"
+_UNKNOWN_MEDICINE_RE = re.compile(
+    rf"\b(?:unlabelled|unlabeled|unmarked|unidentified|unknown)\b[^.!?]{{0,40}}\b{_MEDICINE}\b|"
+    rf"\b{_MEDICINE}\b[^.!?]{{0,40}}\b(?:no markings|no label|unlabelled|unlabeled|unmarked)\b",
+    re.IGNORECASE,
+)
+
+
+def _clinical_terms(query: str) -> list[str]:
+    # A symptom in a question about an unidentified pill can otherwise add a specific
+    # drug to the query. Keep the user's words and expand only the identification terms.
+    if _UNKNOWN_MEDICINE_RE.search(query):
+        return ["unlabeled", "unlabelled", "medication", "identification", "label", "drugs"]
+    return list(
+        dict.fromkeys(
+            term
+            for pattern, terms in LAY_TO_CLINICAL_SYNONYMS
+            if pattern.search(query)
+            for term in terms
+        )
+    )
+
+
 def expand_query_tokens(query: str) -> tuple[list[str], list[str]]:
     """Return `(core_user_tokens, clinical_expansion_tokens)` for a raw user query."""
     norm_q = unicodedata.normalize("NFKC", query)
@@ -1189,12 +1233,7 @@ def expand_query_tokens(query: str) -> tuple[list[str], list[str]]:
             if alt not in seen:
                 seen.add(alt)
                 expansions.append(alt)
-    for pattern, extra_terms in LAY_TO_CLINICAL_SYNONYMS:
-        if pattern.search(norm_q):
-            for term in extra_terms:
-                if term not in seen:
-                    seen.add(term)
-                    expansions.append(term)
+    expansions.extend(term for term in _clinical_terms(norm_q) if term not in seen)
     return core[:24], expansions[:24]
 
 
@@ -1209,15 +1248,7 @@ def expand_query_text(query: str) -> str:
 def build_clinical_expansion_fts5_query(query: str) -> str:
     """Return an undiluted FTS5 OR-query over matched clinical synonym terms, or empty string."""
     norm_q = unicodedata.normalize("NFKC", query)
-    matched: list[str] = []
-    seen: set[str] = set()
-    for pattern, extra_terms in LAY_TO_CLINICAL_SYNONYMS:
-        if pattern.search(norm_q):
-            for term in extra_terms:
-                if term not in seen:
-                    seen.add(term)
-                    matched.append(f'"{term}"')
-    return " OR ".join(matched[:24])
+    return " OR ".join(f'"{term}"' for term in _clinical_terms(norm_q)[:24])
 
 
 def build_safe_fts5_queries(query: str) -> tuple[str, str]:

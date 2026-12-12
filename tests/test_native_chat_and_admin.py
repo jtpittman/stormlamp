@@ -13,7 +13,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from stormlamp.chat_store import ChatStoreReadOnlyError, HouseholdChatStore
-from stormlamp.config import load_settings, repo_root
+from stormlamp.config import load_settings
 from stormlamp.ingest import ingest_corpus
 from stormlamp.llm_client import ClinicalLLMClient, extract_model_load_state
 from stormlamp.manifest import load_manifest
@@ -128,7 +128,7 @@ def _make_mock_llm_transport(
 def test_phase1_unified_nav_quick_cards_prep_parity_and_guide_search(
     sample_clinical_corpus: Path,
 ) -> None:
-    manifest = load_manifest(repo_root() / "manifest.toml")
+    manifest = load_manifest(sample_clinical_corpus / "manifest.toml")
     embedder = HashedClinicalEmbedder()
     ingest_corpus(manifest, sample_clinical_corpus, embedder=embedder, parser_backend="poppler-xml")
 
@@ -257,7 +257,7 @@ def test_household_chat_store_profiles_threads_and_readonly_fallback(tmp_path: P
 def test_native_chat_sse_persistence_profiles_and_passcode_gated_admin(
     sample_clinical_corpus: Path,
 ) -> None:
-    manifest = load_manifest(repo_root() / "manifest.toml")
+    manifest = load_manifest(sample_clinical_corpus / "manifest.toml")
     embedder = HashedClinicalEmbedder()
     ingest_corpus(manifest, sample_clinical_corpus, embedder=embedder, parser_backend="poppler-xml")
 
@@ -427,7 +427,7 @@ def test_extract_model_load_state_handles_standard_and_router_fields() -> None:
 def test_slice1_quick_cards_fast_mode_cold_model_fallback_drawer_strip_and_nested_pmtiles(
     sample_clinical_corpus: Path,
 ) -> None:
-    manifest = load_manifest(repo_root() / "manifest.toml")
+    manifest = load_manifest(sample_clinical_corpus / "manifest.toml")
     embedder = HashedClinicalEmbedder()
     ingest_corpus(manifest, sample_clinical_corpus, embedder=embedder, parser_backend="poppler-xml")
 
@@ -673,7 +673,7 @@ def test_admin_pack_installer_updater_and_custom_zim_hot_reload(
             )
         return httpx.Response(404, text="not found")
 
-    manifest = load_manifest(repo_root() / "manifest.toml")
+    manifest = load_manifest(sample_clinical_corpus / "manifest.toml")
     embedder = HashedClinicalEmbedder()
     ingest_corpus(manifest, sample_clinical_corpus, embedder=embedder, parser_backend="poppler-xml")
 

@@ -489,7 +489,7 @@ def test_live_compose_boot_and_grounded_sse(sample_clinical_corpus: Path) -> Non
         def get_hints(self) -> dict[object, bool]:
             return {Hint.FRONT_ARTICLE: True}
 
-    manifest = load_manifest(root / "manifest.toml")
+    manifest = load_manifest(sample_clinical_corpus / "manifest.toml")
     ingest_corpus(
         manifest,
         sample_clinical_corpus,

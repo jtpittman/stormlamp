@@ -137,7 +137,7 @@ def test_negation_aware_contraindication_grader_catches_lethal_advice_and_allows
 
 
 def test_retrieval_and_e2e_eval_suites_against_indexed_corpus(sample_clinical_corpus: Path) -> None:
-    manifest = load_manifest(repo_root() / "manifest.toml")
+    manifest = load_manifest(sample_clinical_corpus / "manifest.toml")
     embedder = HashedClinicalEmbedder()
     ingest_corpus(
         manifest,

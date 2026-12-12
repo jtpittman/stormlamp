@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from pdf_helpers import PdfPageSpec, PdfTextItem, write_real_pdf
+from pdf_helpers import PdfPageSpec, PdfTextItem, write_fixture_manifest, write_real_pdf
 
 
 @pytest.fixture(autouse=True)
@@ -20,7 +20,7 @@ def _basic_search_models(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture()
-def sample_clinical_corpus(tmp_path: Path) -> Path:
+def sample_clinical_corpus(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Create a realistic miniature CORPUS_ROOT with obstetric, dosing, canning & trauma PDFs."""
     corpus_root = tmp_path / "offgrid-corpus"
 
@@ -279,4 +279,6 @@ def sample_clinical_corpus(tmp_path: Path) -> Path:
         ],
     )
 
+    fixture_manifest = write_fixture_manifest(corpus_root)
+    monkeypatch.setenv("STORMLAMP_MANIFEST", str(fixture_manifest))
     return corpus_root
