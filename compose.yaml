@@ -86,7 +86,7 @@ services:
       # Set by ./stormlamp so it can tell when an update left the image behind.
       labels:
         org.stormlamp.source: "${STORMLAMP_SOURCE_FINGERPRINT:-}"
-    image: stormlamp/tool-server:0.1.0
+    image: stormlamp/tool-server:0.2.0
     container_name: stormlamp-tool-server
     restart: unless-stopped
     user: "${STORMLAMP_UID:-65534}:${STORMLAMP_GID:-65534}"

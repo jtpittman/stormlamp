@@ -7,7 +7,7 @@ set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ENV_FILE="${REPO_DIR}/.env"
-COMPOSE_TOOL_IMAGE="stormlamp/tool-server:0.1.0"
+COMPOSE_TOOL_IMAGE="stormlamp/tool-server:0.2.0"
 IMAGE_TAG="${STORMLAMP_TOOL_IMAGE:-$COMPOSE_TOOL_IMAGE}"
 SOURCE_LABEL="org.stormlamp.source"
 

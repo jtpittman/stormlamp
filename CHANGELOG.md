@@ -1,6 +1,6 @@
 # Stormlamp release notes
 
-## Unreleased changes since v0.1.0
+## v0.2.0 (unreleased)
 
 ### Household planning
 
@@ -10,6 +10,8 @@
 
 ### Library and chat
 
+- Install the starter library with `./stormlamp fetch --preset starter`. Stormlamp checks all 22 PDFs against the SHA-256 hashes in the manifest. If a publisher changes a file, the download stops and keeps the old copy.
+- Search now distinguishes questions about recognizing dehydration from questions about mixing rehydration salts. A question about an unidentified pill keeps the symptoms you typed without adding a drug name to the search.
 - Search manuals and encyclopedias, jump to a scanned page on a phone, and manage personal manuals and content packs from the browser on a writable installation.
 - Stormlamp serves its own chat page at `/emergency/chat`. Profiles, conversation history, Fast and Deep modes, and instant card previews replace the separate Open WebUI service. Household plans and Gear pages stay out of chat retrieval.
 - Library search and instant chat previews now give the same first card for the tested newborn and infant queries. Both show the card’s existing “Use when” text. Offline answers and the text supplied to the model include it too.
@@ -17,6 +19,6 @@
 ### Upgrading a self-hosted installation
 
 1. Keep your existing `.env` and data directories. Review [the setup instructions](README.md#set-up-the-library) before downloading models. New installations can run `./stormlamp init` to prepare the directories and a private `.env` without starting containers.
-2. Fetch the configured search models and run `./stormlamp ingest` if the model changed. For Lite, set `LLM_MODE=none`, `EMBED_MODEL_NAME=hashed`, and `RERANK_MODEL_NAME=none`. Regional maps are a [separate download](CUSTOMIZE_WITH_AI.md).
+2. Run `./stormlamp fetch --preset starter --update` to check your manuals and fetch the configured search models. Then run `./stormlamp ingest` to refresh the index, including the corrected title of the WHO COVID-19 home care guide. For Lite, set `LLM_MODE=none`, `EMBED_MODEL_NAME=hashed`, and `RERANK_MODEL_NAME=none` before downloading. Regional maps are a [separate download](CUSTOMIZE_WITH_AI.md).
 3. Run `./stormlamp doctor`. It now returns a failure when there are no searchable manual sections. Use `--allow-empty` for a cards-only setup. Both evaluation modes honor `--min-pass-rate`.
 4. Run `./stormlamp up` while online. If you use systemd, update [the unit](systemd/stormlamp.service) and its paths. It uses the launcher’s Compose settings and requires the images to be cached at boot.

@@ -1,6 +1,6 @@
 [project]
 name = "stormlamp"
-version = "0.1.0"
+version = "0.2.0"
 description = "Self-hosted offline emergency medical manuals, vector maps, Kiwix encyclopedias, and resilient local/cloud AI"
 readme = "README.md"
 requires-python = ">=3.11"

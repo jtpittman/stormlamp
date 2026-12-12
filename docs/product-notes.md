@@ -13,3 +13,5 @@ Avoid “performative prep.” For each field, ask what the household can reason
 Keep the fields for now. A fresh Leave plan hides them until the household picks “No car.” After a household records a pickup location, changing to “Car and somewhere to go” keeps the answer visible on screen and on paper. [The browser test](../tests/test_household_browser.py) covers this change and reopening the page.
 
 The walkthrough checked whether answers survive. It didn’t measure whether households finish the form. To decide whether to shorten it, compare the current fields with a single ride prompt in a usability test. Ask another household member to use the printed plan to identify the driver, pickup point, and backup. Record the number of completed plans and how often the reader can find those answers.
+
+Use the [household print test](household-print-test.md) to record a baseline with the current forms.
