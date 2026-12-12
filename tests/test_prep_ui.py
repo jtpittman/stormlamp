@@ -241,6 +241,6 @@ def test_prep_ui_clear_checks_asks_before_wiping() -> None:
 
 def test_prep_ui_syncs_with_situation_and_omits_optional_labels() -> None:
     page = render_prep_planner_page()
-    assert 'localStorage.getItem("stormlamp-situation")' in page
-    assert 'localStorage.setItem("stormlamp-situation"' in page
+    assert "stormlamp-situation" in page
+    assert "stormlamp_prep_v2" in page
     assert "(optional)" not in page.lower()

@@ -359,6 +359,11 @@ def situation_questions_html(plans: dict[str, Any], site: PlanSite) -> str:
                 + _sources_html(site, heat["sources"])
                 + "</div>"
             )
+        elif qid == "household":
+            hint = (
+                '<p class="hint" id="pet-count-note" role="status" hidden>'
+                "Your Supply Planner includes cats. Set Cats to 0 there to clear Pets.</p>"
+            )
         questions.append(
             f'<div class="q" role="group" aria-label="{_e(label, quote=True)}"><p>{_e(label)}</p>'
             f'<div class="opts">{buttons}</div>{hint}</div>'
@@ -408,6 +413,8 @@ def _situation_bar(plans: dict[str, Any], site: PlanSite) -> str:
 PLAN_CSS = BASE_THEME_CSS + _asset("plan.css")
 
 
+HOUSEHOLD_JS = _asset("household.js")
+SUPPLIES_JS = _asset("supplies.js")
 _PLAN_JS = _asset("plan.js").rstrip("\n")
 
 _PRINT_NOTE = (
@@ -415,9 +422,10 @@ _PRINT_NOTE = (
 )
 
 
-def _plan_js(site: PlanSite) -> str:
+def _plan_js(site: PlanSite, *, water_example: bool) -> str:
     js = _PLAN_JS.replace("__LABELS__", json.dumps(SITUATION_LABELS, ensure_ascii=False))
-    return (_HOME_JS + "\n" + js) if site.questions_href is None else js
+    home = _HOME_JS + "\n" if site.questions_href is None else ""
+    return HOUSEHOLD_JS + (SUPPLIES_JS if water_example else "") + home + js
 
 
 def _page(
@@ -563,7 +571,7 @@ def render_stay_page(plans: dict[str, Any], site: PlanSite) -> str:
         body=body,
         footer=_footer(site),
         plan="stay",
-        js=_plan_js(site),
+        js=_plan_js(site, water_example=True),
     )
 
 
@@ -725,7 +733,7 @@ def render_leave_page(plans: dict[str, Any], site: PlanSite) -> str:
         body=body,
         footer=_footer(site),
         plan="leave",
-        js=_plan_js(site),
+        js=_plan_js(site, water_example=False),
     )
 
 
@@ -791,7 +799,7 @@ def render_home_page(
         body=body,
         footer=_footer(site),
         css=HOME_CSS,
-        js=_HOME_JS,
+        js=HOUSEHOLD_JS + _HOME_JS,
     )
 
 

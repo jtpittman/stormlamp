@@ -25,7 +25,10 @@ jobs:
           enable-cache: true
 
       - name: Sync dependencies
-        run: uv sync --frozen --extra dev
+        run: uv sync --frozen --extra dev --extra web
+
+      - name: Install Chromium for household planning tests
+        run: uv run --no-sync playwright install --with-deps chromium
 
       - name: Lint & typecheck
         run: |

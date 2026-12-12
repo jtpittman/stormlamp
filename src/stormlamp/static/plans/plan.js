@@ -1,6 +1,6 @@
 (function () {
   var page = document.body.getAttribute('data-plan');
-  var KEY = 'stormlamp-plan-' + page, SIT = 'stormlamp-situation';
+  var KEY = 'stormlamp-plan-' + page;
   var LABELS = __LABELS__;
   function load(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } }
   // Old plans stored one JSON object. New edits override individual entries so
@@ -37,11 +37,12 @@
     clearAgreement();
     renderTriggers();
   }
-  var sit = load(SIT);
+  var household = window.StormlampHousehold;
+  var settings = household.read();
   var showAll = false;
 
   function picked() {
-    if (!sit) return [];
+    var sit = settings.sit;
     var out = [];
     ['weather', 'home', 'travel', 'household'].forEach(function (q) {
       var v = sit[q];
@@ -91,17 +92,11 @@
     var btn = document.getElementById('show-all');
     if (btn) { btn.textContent = showAll ? 'Show only my sections' : 'Show every section'; btn.setAttribute('aria-pressed', String(showAll)); }
     var waterInp = document.getElementById('f-water_amount');
-    if (waterInp) {
-      var prep = load('stormlamp_prep_v2');
-      var c = (sit && sit.counts) || prep;
-      if (c && Number.isInteger(c.adults)) {
-        var eaters = Math.max(1, c.adults) + (c.children || 0);
-        var perDay = eaters * (p.indexOf('hot') !== -1 ? 1.5 : 1.0)
-          + (p.indexOf('baby') !== -1 ? 0.25 : 0)
-          + ((c.dogs || 0) * 45 + ((prep && prep.cats) || 0) * 10) / 128;
-        var gal14 = Math.ceil(perDay * 14);
-        waterInp.placeholder = 'For example: ' + gal14 + ' gallons (14 days for us)';
-      }
+    if (waterInp && settings.hasCounts) {
+      var supplies = window.StormlampSupplies;
+      var plan = supplies.computeHouseholdPlan(Object.assign({}, settings.prep, {days: 14}));
+      var gal14 = supplies.fmtNum(plan.totalGal, plan.totalGal < 10 ? 1 : 0);
+      waterInp.placeholder = 'For example: ' + gal14 + ' gallons (14 days for us)';
     }
     progress();
   }
@@ -251,7 +246,7 @@
   });
 
   // The offline copy has the situation questions on this page; they announce each change.
-  document.addEventListener('stormlamp-situation', function (e) { sit = e.detail; applySituation(); });
+  document.addEventListener('stormlamp-situation', function (e) { settings = e.detail; applySituation(); });
   var sa = document.getElementById('show-all');
   if (sa) sa.addEventListener('click', function () { showAll = !showAll; applySituation(); });
   document.querySelectorAll('[data-print]').forEach(function (b) {
@@ -260,16 +255,16 @@
   var pd = document.getElementById('print-date');
   if (pd) pd.textContent = new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
 
+  household.watch(function () { settings = household.read(); applySituation(); });
   window.addEventListener('storage', function (event) {
-    if (!event.key || event.key === SIT) sit = load(SIT);
     if (!event.key || event.key === KEY || event.key.startsWith(prefix)) {
       state = readPlan();
       bindInputs(document);
       if (!event.key || event.key === KEY || event.key === prefix + 'triggers' || event.key === prefix + 'custom') {
         renderTriggers();
       }
+      applySituation();
     }
-    applySituation();
   });
   bindInputs(document);
   renderTriggers();
