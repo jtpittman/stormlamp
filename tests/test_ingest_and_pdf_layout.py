@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from pdf_helpers import PdfPageSpec, PdfTextItem, write_real_pdf
+from pdf_helpers import PdfPageSpec, PdfTextItem, write_fixture_manifest, write_real_pdf
 from PIL import Image
 
 from stormlamp import pdf_layout
@@ -66,6 +66,73 @@ def test_two_column_prose_does_not_interleave_across_gutter(sample_clinical_corp
     left_end_idx = md.index("lethal hyperkalemia and acidosis cardiac arrest.")
     right_start_idx = md.index("Crush syndrome entrapment requires fluid loading")
     assert left_end_idx < right_start_idx
+
+
+def test_wash_cistern_table_stays_whole_below_two_columns(tmp_path: Path) -> None:
+    # Match the layout of the pinned CDC sheet with synthetic labels, not treatment advice.
+    doc_id = "cdc-cisterns-after-floods"
+    items = [PdfTextItem(50, 710, "Cistern maintenance", size=16, bold=True)]
+    for i in range(4):
+        items.append(PdfTextItem(45, 560 - 18 * i, f"Left column of cleaning instructions {i}"))
+        items.append(PdfTextItem(330, 560 - 18 * i, f"Right column of plumbing instructions {i}"))
+    for i, label in enumerate(["Size", "Quarter", "Half", "Three quarters", "Full"]):
+        items.append(PdfTextItem(45 + i * 110, 210, label, bold=True))
+        items.append(PdfTextItem(45 + i * 110, 190, f"Value {i}"))
+    pdf = tmp_path / "pdfs" / "tier1_wash" / f"{doc_id}.pdf"
+    write_real_pdf(pdf, [PdfPageSpec(items=items)])
+    manifest = load_manifest(write_fixture_manifest(tmp_path))
+    ingest_corpus(manifest, tmp_path, embedder=HashedClinicalEmbedder(), pack_ids=["tier1_wash"])
+    md = (tmp_path / "tables" / doc_id / "page-0001.md").read_text()
+    assert md.index("cleaning instructions 3") < md.index("plumbing instructions 0")
+    assert md.index("plumbing instructions 3") < md.index("| Size |")
+    with sqlite3.connect(tmp_path / "index" / "catalog.sqlite") as db:
+        [(table,)] = db.execute(
+            "SELECT content_markdown FROM chunks WHERE doc_id = ? AND has_table", (doc_id,)
+        ).fetchall()
+    assert "| Size | Quarter | Half | Three quarters | Full |" in table
+    assert "| Value 0 | Value 1 | Value 2 | Value 3 | Value 4 |" in table
+
+
+def test_indented_supply_list_keeps_each_bullet_with_its_item() -> None:
+    spans = [
+        pdf_layout.TextSpan(10, 10, 4, 4, "●"),
+        pdf_layout.TextSpan(10, 35, 25, 4, "Soap"),
+        pdf_layout.TextSpan(20, 10, 4, 4, "●"),
+        pdf_layout.TextSpan(20, 35, 25, 4, "Towels"),
+    ]
+    md, table, _ = pdf_layout.reconstruct_page_markdown(spans, 100, 100)
+    assert md.split() == ["●", "Soap", "●", "Towels"]
+    assert not table
+
+
+def test_diagram_with_stacked_fraction_is_only_shown_in_scan(tmp_path: Path) -> None:
+    pack = load_manifest(repo_root() / "manifest.toml").get_pack("tier1_wash")
+    guide = next(a for a in pack.artifacts if a.doc_id == "who-water-storage-tanks")
+    page = PdfPageSpec(
+        items=[
+            PdfTextItem(250, 700, "Calculating the volume of a tank"),
+            PdfTextItem(50, 540, "Left column text"),
+            PdfTextItem(260, 540, "Incorrect if flattened"),
+            PdfTextItem(270, 527, "Denominator"),
+        ]
+    )
+    pdf = write_real_pdf(tmp_path / "diagram.pdf", [page])
+    parsed = parse_pdf_poppler_xml(pdf, page_layout={1: guide.page_layout[3]}).pages[0]
+    assert parsed.has_diagram
+    assert "Left column text" in parsed.markdown and "volume of a tank" in parsed.markdown
+    assert "original page" in parsed.markdown
+    assert "Denominator" not in parsed.markdown and "flattened" not in parsed.markdown
+
+
+def test_sidebar_can_follow_the_text_that_wraps_around_it() -> None:
+    spans = [
+        pdf_layout.TextSpan(10, 10, 70, 4, "Introduction"),
+        pdf_layout.TextSpan(40, 60, 35, 4, "Continued"),
+        pdf_layout.TextSpan(40, 10, 35, 4, "Sidebar"),
+    ]
+    md, table, _ = pdf_layout.reconstruct_page_markdown(spans, 100, 100, ((30,), (100, 50, 0)))
+    assert md.split() == ["Introduction", "Continued", "Sidebar"]
+    assert not table
 
 
 def test_render_pdf_pages_webp_produces_valid_200dpi_images(

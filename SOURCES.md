@@ -43,12 +43,37 @@
 | `tier1_clinical_pharmacology_peds_dental` | `hesperian-dentist` | Hesperian — *Where There Is No Dentist* | Hesperian Open Copyright (Non-Commercial) | Avulsed teeth, temporary fillings, abscess drainage, extraction red flags. |
 | `tier1_clinical_pharmacology_peds_dental` | `usphs-ships-medicine-chest` | USPHS — *The Ship's Medicine Chest and Medical Aid at Sea* | US Gov Public Domain | Isolated non-hospital trauma, orthopedic splinting, and acute illness care. |
 | `tier1_water_food_canning_comms` | `usda-home-canning-539` | USDA — *Complete Guide to Home Canning (Bull. 539)* | US Gov Public Domain | Exact dial-gauge & weighted-gauge PSI/altitude/minute tables preventing *C. botulinum*. |
-| `tier1_water_food_canning_comms` | `fema-food-water-emergency` | FEMA — *Food and Water in an Emergency* | US Gov Public Domain | Outage refrigerator/freezer hold times and household water storage. |
+| `tier1_water_food_canning_comms` | `fema-food-water-emergency` | FEMA — *Food and Water in an Emergency* | US Gov Public Domain | Which foods to use first in an outage, freezer storage, and household water storage. |
 | `tier1_water_food_canning_comms` | `epa-emergency-water` | US EPA — *Emergency Disinfection of Drinking Water* | US Gov Public Domain | `5%–6%` vs `8.25%` sodium hypochlorite bleach drop tables & boiling altitudes. |
 | `tier1_water_food_canning_comms` | `dhs-nifog` | DHS CISA — *National Interoperability Field Operations Guide* | US Gov Public Domain | Nationwide VHF/UHF/HF emergency interoperability channels & CTCSS tones. |
 
 > [!NOTE]
 > **Optional Manual Browser Download (`aap-who-hbb-2e`):** AAP's *Helping Babies Breathe (2nd Ed.)* PDF on `aap.org` is gated behind a Cloudflare browser challenge and is intentionally excluded from automated `stormlamp fetch`. Stormlamp's built-in 0-watt `OB2` Golden Minute card plus `msf-eonc` and `who-impac-pregnancy` already cover 60-second newborn resuscitation; if you also want the illustrated AAP provider guide offline, download it directly in a browser from AAP and drop it into `$CORPUS_ROOT/pdfs/local_custom_pdfs/`, then run `./stormlamp ingest`.
+
+---
+
+### Water, sanitation, and hygiene (WASH)
+
+The starter pack `tier1_wash` downloads ten PDFs (8.7 MB, 30 pages) from the links below. The [CDC emergency WASH directory](https://www.cdc.gov/water-emergency/php/training/index.html) also lists courses and planning material for water utilities and hospitals. The pack focuses on tasks households can do during an outage or after a flood.
+
+| Document ID | PDF | Source or terms | Coverage |
+| :--- | :--- | :--- | :--- |
+| `cdc-make-water-safe` | [CDC Make Water Safe During an Emergency](https://www.cdc.gov/water-emergency/media/pdfs/make-water-safe-during-emergency-p.pdf) | CDC | Boiling, filters, disinfection, and chemical contamination. |
+| `cdc-use-safe-water` | [CDC Use Safe Water During an Emergency](https://www.cdc.gov/water-emergency/media/pdfs/334749-B_UseSafeWater-OnePager-508.pdf) | CDC | Water advisories, feeding infants, and personal hygiene. |
+| `vce-drinking-water-advisories` | [Virginia Cooperative Extension Drinking Water Advisories](https://www.pubs.ext.vt.edu/content/dam/pubs_ext_vt_edu/BSE/bse-388/BSE-388.pdf) | Virginia Cooperative Extension | Boil water, do not drink, and do not use notices. |
+| `epa-flooded-wells` | [EPA What to Do After the Flood: Private Wells](https://www.epa.gov/sites/default/files/2015-05/documents/epa816f05021.pdf) | EPA | Well inspection, disinfection, and water testing. |
+| `cdc-cisterns-after-floods` | [CDC Cleaning and Disinfecting Water Cisterns After Floods and Heavy Rains](https://www.cdc.gov/water-emergency/media/pdfs/cistern-factsheet-eng-H.pdf) | CDC | Rain catchments, cisterns, and plumbing. |
+| `who-water-storage-tanks` | [WHO Cleaning and Disinfecting Water Storage Tanks and Tankers](https://cdn.who.int/media/docs/default-source/wash-documents/who-tn-03-cleaning-and-disinfecting-water-storage-tanks-and-tankers.pdf) | © WHO 2013, all rights reserved | Tank cleaning, disinfection, testing, and wastewater disposal. |
+| `rdpo-emergency-toilets` | [RDPO Emergency Toilet Guidebook](https://www.neighborsready.org/uploads/1/4/2/8/142830157/emergency_toilet_guidebook.pdf) | RDPO, noncommercial with attribution | Twin buckets, waste storage, and septic systems. |
+| `cdc-prevent-diarrhea` | [CDC Preventing Diarrhea After a Disaster](https://www.cdc.gov/natural-disasters/media/pdfs/2024/08/preventing-diarrheal-illness-after-disaster-english-H.pdf) | CDC | Handwashing, sanitation, and safe food and water. |
+| `indiana-sewer-backups` | [Indiana Department of Health Cleaning Up After Residential Sanitary Sewer Backups](https://www.in.gov/health/eph/files/FloodSewageCleanup.pdf) | Indiana Department of Health | Sewage cleanup and which household materials to discard. |
+| `cdc-mold-cleanup` | [CDC Homeowner’s and Renter’s Guide to Mold Cleanup After Disasters](https://www.cdc.gov/mold/pdfs/Homeowners_and_Renters_Guide.pdf) | Hurricane Sandy Rebuilding Task Force, hosted by CDC | Flood cleanup, protective equipment, and when to get help. |
+
+Neighbors Ready hosts the copy of the guidebook linked above. The [Emergency Toilet Project](https://rdpo.net/emergency-toilet) permits noncommercial use with the following credit.
+
+> Regional Disaster Preparedness Organization of the Portland Metropolitan Region, with funding from the U.S. Department of Homeland Security/Urban Areas Security Initiative (UASI) grant program.
+
+For a new edition, compare each page with its extracted text before updating the hash. The `page_layout` settings in [the manifest](manifest.toml) tell the default parser how to read pages that change column layout. On the CDC cistern sheet, the table below the two columns must keep all five cells in each row. The WHO tank guide keeps the formulas in Box 3.1 in the scan because the text extractor separates a fraction from its denominator.
 
 ---
 
@@ -73,7 +98,7 @@ Queried natively via Xapian full-text/title search in `python-libzim` and served
 
 ## Checksum Verification & Lockfile Policy
 
-`./stormlamp fetch --preset starter` checks all 22 PDFs and the configured search models against SHA-256 hashes in [the manifest](manifest.toml). On December 11, 2026, we checked each PDF’s title page and page count and compared its digest with four previous installations. The binder comes from this checkout.
+`./stormlamp fetch --preset starter` checks all 32 PDFs and the configured search models against SHA-256 hashes in [the manifest](manifest.toml). On December 11, 2026, we checked the original 22 PDFs’ title pages and page counts and compared their digests with four previous installations. On December 16, we checked the ten WASH guides against fresh downloads and verified all 30 pages in the offline reader. The binder comes from this checkout.
 
 Kiwix rotates its ZIM archives. For downloads without a manifest hash, `--trust-first-use` records the initial digest in `$CORPUS_ROOT/corpus-lock.json`. A manifest hash takes precedence over that record, even with `--trust-first-use`.
 

@@ -35,6 +35,21 @@ def test_manual_vocabulary_for_lay_questions() -> None:
     assert "cervical" not in expand_query_tokens("femoral neck fracture")[1]
 
 
+def test_water_notices_search_for_advisories_without_adding_bleach_doses() -> None:
+    for query in (
+        "What is a boil water advisory?",
+        "We got a do-not-use water notice. Can we shower?",
+        "Does a do not drink advisory mean I can boil water?",
+    ):
+        assert '"drinking water advisories"' in build_clinical_expansion_fts5_query(query)
+        assert "bleach" not in expand_query_tokens(query)[1]
+    _, terms = expand_query_tokens("Do-not-use water notice. Is my child dehydrated?")
+    assert "do not use water advisory" in terms
+    assert "do not drink water advisory" not in terms
+    assert "pinch" in terms
+    assert "bleach" in expand_query_tokens("How do I disinfect water?")[1]
+
+
 def test_unknown_tablet_keeps_typed_symptoms_without_adding_a_drug() -> None:
     for pill in ("unlabelled tablet", "unmarked white pill", "capsule with no label"):
         query = f"Could this {pill} help with chest pain?"

@@ -7,12 +7,14 @@ import io
 import json
 import tarfile
 import zipfile
+from dataclasses import replace
 from pathlib import Path
 
 import httpx
 import pytest
 from pdf_helpers import PdfPageSpec, PdfTextItem, write_real_pdf
 
+from stormlamp import __version__
 from stormlamp.cli import main, resolve_fetch_preset_pack_ids
 from stormlamp.config import repo_root
 from stormlamp.fetcher import (
@@ -42,6 +44,57 @@ def test_starter_downloads_are_pinned_without_first_use_trust() -> None:
     ]
     assert downloads
     assert [a.doc_id for a in downloads if not a.sha256] == []
+
+
+@pytest.mark.parametrize(
+    "layout",
+    [
+        "bands = [[90]]",
+        "bands = [[65], [40], [100]]",
+        "bands = [[100, 50]]",
+        "bands = [[100, 0, 0]]",
+        "bands = [[100, 0, 105]]",
+        "bands = [[100]]\nscan_only = [25, 10, 15, 90]",
+    ],
+)
+def test_invalid_pdf_reading_order_is_rejected(tmp_path: Path, layout: str) -> None:
+    path = tmp_path / "manifest.toml"
+    path.write_text(
+        '[[packs]]\nid = "demo"\ntier = 1\nkind = "pdf"\ntrust_level = "official_agency"\n'
+        'title = "Demo"\ncategory = "water_food_safety"\n'
+        '[[packs.artifacts]]\ndoc_id = "guide"\nfilename = "guide.pdf"\n'
+        'url = "https://example.org/guide.pdf"\n'
+        f'sha256 = "{"a" * 64}"\n[packs.artifacts.page_layout.1]\n{layout}\n'
+    )
+    with pytest.raises(ValueError, match="guide, page 1"):
+        load_manifest(path)
+
+
+def test_wash_downloads_identify_stormlamp_to_cdc_only(tmp_path: Path) -> None:
+    manifest = load_manifest(repo_root() / "manifest.toml")
+    pack = manifest.get_pack("tier1_wash")
+    for preset in ("starter", "standard", "full"):
+        ids, _ = resolve_fetch_preset_pack_ids(manifest, preset)
+        assert pack.id in ids
+    assert pack.category == "water_food_safety"
+    assert pack.trust_level == "official_agency"
+    assert {"cdc-cisterns-after-floods", "who-water-storage-tanks", "rdpo-emergency-toilets"} <= {
+        a.doc_id for a in pack.artifacts
+    }
+    pdf = b"%PDF-1.7\n%%EOF\n"
+    artifacts = tuple(replace(a, sha256=hashlib.sha256(pdf).hexdigest()) for a in pack.artifacts)
+    fixture = replace(manifest, packs=(replace(pack, artifacts=artifacts),))
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        assert request.url.scheme == "https"
+        agent = f"Stormlamp/{__version__}" if request.url.host == "www.cdc.gov" else "test-client"
+        assert request.headers["user-agent"] == agent
+        return httpx.Response(200, content=pdf)
+
+    with httpx.Client(transport=httpx.MockTransport(handle), headers={"User-Agent": "test-client"}) as c:
+        results = fetch_packs(fixture, tmp_path, repo_base=repo_root(), http_client=c)
+    assert [r.status for r in results] == ["fetched"] * len(artifacts)
+    assert all(r.status == "verified" for r in verify_corpus(fixture, tmp_path))
 
 
 def test_fetch_enforces_strict_pin_by_default_and_pins_lockfile_on_tofu(tmp_path: Path) -> None:
@@ -268,7 +321,8 @@ def test_cli_subcommands_end_to_end(
     rc = main(["--corpus-root", str(sample_clinical_corpus), "packs"])
     assert rc == 0
     packs_out = json.loads(capsys.readouterr().out)
-    assert packs_out["pack_count"] == 8
+    assert packs_out["pack_count"] == len(manifest.select_packs())
+    assert "tier1_wash" in {p["id"] for p in packs_out["packs"]}
     # Core Clinical + Survival estimated ~25-40 GB
     assert 20_000 <= packs_out["estimated_total_mb"] <= 45_000
 

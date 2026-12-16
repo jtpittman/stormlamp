@@ -23,6 +23,55 @@ PackKind = Literal["binder", "pdf", "zim", "pmtiles", "custom_dir"]
 TrustLevel = Literal["curated_clinical", "official_agency", "community_zim", "user_local"]
 SearchModelRole = Literal["embedder", "reranker"]
 
+# Each band gives its bottom (% height), then column starts (% width) in reading order.
+PageBands = tuple[tuple[float, ...], ...]
+
+
+@dataclass(frozen=True, slots=True)
+class PageLayout:
+    bands: PageBands
+    scan_only: tuple[float, float, float, float] | None = None
+
+
+def _page_layout(raw: object, doc_id: str) -> dict[int, PageLayout]:
+    if not isinstance(raw, dict):
+        raise ValueError(f"Invalid page_layout for {doc_id}")
+    pages: dict[int, PageLayout] = {}
+    for key, layout in raw.items():
+        if not re.fullmatch(r"[1-9][0-9]*", key) or not isinstance(layout, dict):
+            raise ValueError(f"Invalid page_layout for {doc_id}, page {key}")
+        bands = layout.get("bands")
+        if not isinstance(bands, list) or set(layout) - {"bands", "scan_only"}:
+            raise ValueError(f"Invalid page_layout for {doc_id}, page {key}")
+        top = 0.0
+        for band in bands:
+            if (
+                not isinstance(band, list)
+                or not band
+                or any(type(n) not in (int, float) for n in band)
+                or not top < band[0] <= 100
+                or (len(band) > 1 and 0 not in band[1:])
+                or len(set(band[1:])) != len(band) - 1
+                or any(not 0 <= x < 100 for x in band[1:])
+            ):
+                raise ValueError(f"Invalid page band for {doc_id}, page {key}: {band!r}")
+            top = band[0]
+        if top != 100:
+            raise ValueError(f"Page bands must end at 100 for {doc_id}, page {key}")
+        box = layout.get("scan_only")
+        if box is not None and (
+            not isinstance(box, list)
+            or len(box) != 4
+            or any(type(n) not in (int, float) for n in box)
+            or not 0 <= box[0] < box[2] <= 100
+            or not 0 <= box[1] < box[3] <= 100
+        ):
+            raise ValueError(f"Invalid scan_only box for {doc_id}, page {key}")
+        pages[int(key)] = PageLayout(
+            tuple(tuple(band) for band in bands), tuple(box) if box else None
+        )
+    return pages
+
 
 def validate_safe_slug(value: str, field_name: str = "id") -> str:
     cleaned = value.strip()
@@ -52,6 +101,7 @@ class ManifestArtifact:
     sha256: str = ""
     title: str = ""
     category: str = ""
+    page_layout: dict[int, PageLayout] = field(default_factory=dict, hash=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -235,6 +285,9 @@ def load_manifest(path: Path) -> CorpusManifest:
 
             art_cat_raw = str(a_raw.get("category") or "").strip()
             art_cat = validate_safe_slug(art_cat_raw, "artifact.category") if art_cat_raw else ""
+            page_layout = _page_layout(a_raw.get("page_layout", {}), doc_id)
+            if page_layout and (kind != "pdf" or not sha):
+                raise ValueError(f"Page layouts require a pinned PDF for {doc_id}")
 
             artifacts.append(
                 ManifestArtifact(
@@ -244,6 +297,7 @@ def load_manifest(path: Path) -> CorpusManifest:
                     sha256=sha,
                     title=str(a_raw.get("title") or doc_id).strip(),
                     category=art_cat,
+                    page_layout=page_layout,
                 )
             )
 

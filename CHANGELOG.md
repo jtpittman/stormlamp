@@ -10,7 +10,8 @@
 
 ### Library and chat
 
-- Install the starter library with `./stormlamp fetch --preset starter`. Stormlamp checks all 22 PDFs against the SHA-256 hashes in the manifest. If a publisher changes a file, the download stops and keeps the old copy.
+- The starter library now includes ten water, sanitation, and hygiene guides. Search for water advisories, flooded wells, emergency toilets, sewer backups, or mold cleanup. [Existing installations can add just this pack](README.md#set-up-the-library).
+- Install the starter library with `./stormlamp fetch --preset starter`. Stormlamp checks all 32 PDFs against the SHA-256 hashes in the manifest. If a publisher changes a file, the download stops and keeps the old copy.
 - Search now distinguishes questions about recognizing dehydration from questions about mixing rehydration salts. A question about an unidentified pill keeps the symptoms you typed without adding a drug name to the search.
 - Search manuals and encyclopedias, jump to a scanned page on a phone, and manage personal manuals and content packs from the browser on a writable installation.
 - Stormlamp serves its own chat page at `/emergency/chat`. Profiles, conversation history, Fast and Deep modes, and instant card previews replace the separate Open WebUI service. Household plans and Gear pages stay out of chat retrieval.

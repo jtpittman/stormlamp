@@ -238,6 +238,113 @@ category = "comms_power"
 url = "https://remm.hhs.gov/PlanningGuidanceNuclearDetonation_2023.pdf"
 sha256 = "b948d4a74b89da90840409625892de24b70d611222b5d1f8531f00b47d41f6ee"
 
+[[packs]]
+id = "tier1_wash"
+title = "Emergency Water, Sanitation, and Hygiene (WASH)"
+tier = 1
+kind = "pdf"
+category = "water_food_safety"
+trust_level = "official_agency"
+default_enabled = true
+estimated_size_mb = 9
+publisher = "CDC / EPA / WHO / Virginia Cooperative Extension / Portland Metro RDPO / Indiana Department of Health"
+license = "Personal offline reference. Publisher terms vary. RDPO requires attribution and noncommercial use. See SOURCES.md."
+description = "Check water advisories, treat drinking water, clean wells and tanks, set up an emergency toilet, and clean up after floods and sewer backups."
+
+# These editions mix sidebars, columns, and full-width tables on one page.
+# For each page, bands use [bottom % of page, column starts % in reading order...].
+# A bottom alone means full width. Check these boundaries again when replacing a PDF.
+[[packs.artifacts]]
+doc_id = "cdc-make-water-safe"
+title = "CDC Make Water Safe During an Emergency"
+filename = "cdc-make-water-safe.pdf"
+url = "https://www.cdc.gov/water-emergency/media/pdfs/make-water-safe-during-emergency-p.pdf"
+sha256 = "c39b55b4d8f3dd40ecd2b13175f7661b52dfc6e73e4a24ef189de64fb9d513b1"
+[packs.artifacts.page_layout]
+1 = { bands = [[14], [25, 0, 67], [44, 0, 50], [68, 0, 39, 56, 73], [100]] }
+
+[[packs.artifacts]]
+doc_id = "cdc-use-safe-water"
+title = "CDC Use Safe Water During an Emergency"
+filename = "cdc-use-safe-water.pdf"
+url = "https://www.cdc.gov/water-emergency/media/pdfs/334749-B_UseSafeWater-OnePager-508.pdf"
+sha256 = "f7bda1f9e7827ee74278d408001e9cdf4529924fa70144e0696ee0fd4ee39bad"
+
+[[packs.artifacts]]
+doc_id = "vce-drinking-water-advisories"
+title = "Virginia Cooperative Extension Drinking Water Advisories"
+filename = "vce-drinking-water-advisories.pdf"
+url = "https://www.pubs.ext.vt.edu/content/dam/pubs_ext_vt_edu/BSE/bse-388/BSE-388.pdf"
+sha256 = "8c47e21d15db504e910343e3d268881bf5059fb92708b902a60e9e749de2252e"
+[packs.artifacts.page_layout]
+1 = { bands = [[17], [55, 0, 60], [100, 0, 45]] }
+2 = { bands = [[22], [32.5, 0, 30, 50, 72], [36], [58, 0, 30, 50, 72], [67], [87, 0, 23, 44], [100, 0, 48]] }
+
+[[packs.artifacts]]
+doc_id = "epa-flooded-wells"
+title = "EPA What to Do After the Flood: Private Wells"
+filename = "epa-flooded-wells.pdf"
+url = "https://www.epa.gov/sites/default/files/2015-05/documents/epa816f05021.pdf"
+sha256 = "ebf9465e7a23d1a546217bcfc33eaf034895b4836bb36965338ac1c05dff3fcc"
+[packs.artifacts.page_layout]
+2 = { bands = [[8], [27, 0, 68], [100]] }
+3 = { bands = [[33, 0, 49], [100]] }
+
+[[packs.artifacts]]
+doc_id = "cdc-cisterns-after-floods"
+title = "CDC Cleaning and Disinfecting Water Cisterns After Floods and Heavy Rains"
+filename = "cdc-cisterns-after-floods.pdf"
+url = "https://www.cdc.gov/water-emergency/media/pdfs/cistern-factsheet-eng-H.pdf"
+sha256 = "b02c6aadeca2d826e30c030cb0f7c00196981ef73daabba917196258aeb74731"
+[packs.artifacts.page_layout]
+1 = { bands = [[21], [68, 0, 49], [100]] }
+
+[[packs.artifacts]]
+doc_id = "who-water-storage-tanks"
+title = "WHO Cleaning and Disinfecting Water Storage Tanks and Tankers"
+filename = "who-water-storage-tanks.pdf"
+url = "https://cdn.who.int/media/docs/default-source/wash-documents/who-tn-03-cleaning-and-disinfecting-water-storage-tanks-and-tankers.pdf"
+sha256 = "e196550b915e8029df589cdb85e97e37626365618c3353fc0818b205ec88df25"
+[packs.artifacts.page_layout]
+1 = { bands = [[41], [93, 0, 35, 64], [100]] }
+2 = { bands = [[8], [60, 0, 64], [93, 0, 35, 64], [100]] }
+# Box 3.1 contains stacked fractions. Keep the diagram in the scan and its heading in search.
+# scan_only gives [left, top, right, bottom] as percentages of the page.
+3 = { bands = [[8], [93, 0, 35], [100]], scan_only = [35, 17, 96, 65] }
+4 = { bands = [[8], [58, 0, 35, 64], [74, 0, 48], [100]] }
+
+[[packs.artifacts]]
+doc_id = "rdpo-emergency-toilets"
+title = "RDPO Emergency Toilet Guidebook"
+filename = "rdpo-emergency-toilets.pdf"
+url = "https://www.neighborsready.org/uploads/1/4/2/8/142830157/emergency_toilet_guidebook.pdf"
+sha256 = "3a64f287d62766f45a035392fef09c61b7a2c7715dcb427fdbe6ae50c5ef74ed"
+
+[[packs.artifacts]]
+doc_id = "cdc-prevent-diarrhea"
+title = "CDC Preventing Diarrhea After a Disaster"
+filename = "cdc-prevent-diarrhea.pdf"
+url = "https://www.cdc.gov/natural-disasters/media/pdfs/2024/08/preventing-diarrheal-illness-after-disaster-english-H.pdf"
+sha256 = "a83519f0de21e14665a55f79ca6540a842f9a4569e80bb2753293cf0b5eb1a93"
+[packs.artifacts.page_layout]
+1 = { bands = [[8], [72, 0, 50], [100]] }
+
+[[packs.artifacts]]
+doc_id = "indiana-sewer-backups"
+title = "Indiana Department of Health Cleaning Up After Residential Sanitary Sewer Backups"
+filename = "indiana-sewer-backups.pdf"
+url = "https://www.in.gov/health/eph/files/FloodSewageCleanup.pdf"
+sha256 = "b04b846fd86156dd06cf6697c55c93272c88adb0951462243cce00e0d4bd3ceb"
+
+[[packs.artifacts]]
+doc_id = "cdc-mold-cleanup"
+title = "CDC Homeowner’s and Renter’s Guide to Mold Cleanup After Disasters"
+filename = "cdc-mold-cleanup.pdf"
+url = "https://www.cdc.gov/mold/pdfs/Homeowners_and_Renters_Guide.pdf"
+sha256 = "fe2c2ea74919d7abcb3f37da2a1552aee64d2a4f29310cf7480635c36c517845"
+[packs.artifacts.page_layout]
+2 = { bands = [[38], [59, 50, 0], [100]] }
+
 # ==============================================================================
 # TIER 2: Core Kiwix .ZIM Archives (Served natively by kiwix-serve + python-libzim)
 # Never vectorized into LanceDB/SQLite embeddings; queried via Xapian directly.

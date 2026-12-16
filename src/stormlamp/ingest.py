@@ -30,6 +30,7 @@ from stormlamp.fetcher import compute_sha256_streaming, expected_sha256_for, ver
 from stormlamp.manifest import (
     CorpusManifest,
     ManifestPack,
+    PageLayout,
     load_lockfile,
     validate_safe_slug,
 )
@@ -302,6 +303,7 @@ def ingest_single_pdf(
     trust_level: str,
     embedder: Embedder,
     expected_sha256: str = "",
+    page_layout: dict[int, PageLayout] | None = None,
     parser_backend: str = "auto",
     dpi: int = 200,
     force: bool = False,
@@ -370,7 +372,9 @@ def ingest_single_pdf(
 
     if progress_cb is not None:
         progress_cb("Extracting text and tables...", 25)
-    parsed = parse_pdf_document(pdf_resolved, backend=parser_backend, progress=page_progress)
+    parsed = parse_pdf_document(
+        pdf_resolved, backend=parser_backend, progress=page_progress, page_layout=page_layout
+    )
     if progress_cb is not None:
         page_word = "page" if parsed.page_count == 1 else "pages"
         progress_cb(f"Rendering {parsed.page_count} {page_word} for offline reader...", 55)
@@ -1152,6 +1156,7 @@ def _ingest_corpus_locked(
                             trust_level=pack.trust_level,
                             embedder=embedder,
                             expected_sha256=exp_sha,
+                            page_layout=art.page_layout,
                             parser_backend=parser_backend,
                             dpi=dpi,
                             force=force,

@@ -20,11 +20,14 @@ import sys
 import tempfile
 import unicodedata
 import xml.etree.ElementTree as ET
+from bisect import bisect_right
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
 from PIL import Image
+
+from stormlamp.manifest import PageBands, PageLayout
 
 INVALID_XML_CHARS_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
 DIAGRAM_CAPTION_RE = re.compile(
@@ -244,6 +247,8 @@ def _row_looks_tabular(row: list[TextSpan], page_width: float) -> bool:
         return True
     if len(row) == 2:
         left_c, right_c = row[0], row[1]
+        if left_c.text in {"●", "○", "•"}:
+            return False
         gap = right_c.left - left_c.right
         if gap < 12.0:
             return False
@@ -349,6 +354,7 @@ def reconstruct_page_markdown(
     spans: list[TextSpan],
     page_width: float,
     page_height: float,
+    bands: PageBands = (),
 ) -> tuple[str, bool, str]:
     """Convert coordinate spans on one page into structured Markdown + (has_table, heading)."""
     rows = _cluster_visual_rows(spans)
@@ -374,6 +380,33 @@ def reconstruct_page_markdown(
         ):
             heading = line_text
             break
+
+    # A fact sheet can change columns partway down the page. Split before
+    # merging text runs, keeping a full-width table in its own band.
+    if bands:
+        remaining = list(spans)
+        blocks: list[str] = []
+        has_table = False
+        for bottom, *starts in bands:
+            starts = starts or [0.0]
+            edges = [page_width * x / 100 for x in sorted(starts)] + [page_width]
+            cuts = edges[1:-1]
+            columns: list[list[TextSpan]] = [[] for _ in edges[1:]]
+            below: list[TextSpan] = []
+            for sp in remaining:
+                if bottom < 100 and sp.top + sp.height / 2 >= page_height * bottom / 100:
+                    below.append(sp)
+                else:
+                    columns[bisect_right(cuts, sp.left + sp.width / 2)].append(sp)
+            remaining = below
+            for start in starts:
+                i = bisect_right(cuts, page_width * start / 100)
+                parts, table = _reconstruct_single_column_blocks(
+                    _cluster_visual_rows(columns[i]), edges[i + 1] - edges[i], median_h
+                )
+                blocks.extend(parts)
+                has_table |= table
+        return "\n\n".join(blocks), has_table, heading
 
     # Handle two-column pages (both pure prose and mixed table + prose columns) without interleaving
     if _has_two_column_gutter(rows, page_width, page_height):
@@ -561,7 +594,12 @@ def _pdftohtml_xml_range(
     return ET.fromstring(INVALID_XML_CHARS_RE.sub("", xml_raw))
 
 
-def parse_pdf_poppler_xml(pdf_path: Path, progress: PageProgress | None = None) -> ParsedDocument:
+def parse_pdf_poppler_xml(
+    pdf_path: Path,
+    progress: PageProgress | None = None,
+    *,
+    page_layout: dict[int, PageLayout] | None = None,
+) -> ParsedDocument:
     """Coordinate-aware PDF parser using Poppler `pdftohtml -xml` (never plain `pdftotext`)."""
     pdftohtml_bin = shutil.which("pdftohtml")
     if not pdftohtml_bin:
@@ -621,7 +659,23 @@ def parse_pdf_poppler_xml(pdf_path: Path, progress: PageProgress | None = None) 
                     )
                 )
 
-            markdown, has_table, heading = reconstruct_page_markdown(spans, pwidth, pheight)
+            layout = page_layout.get(pnum) if page_layout else None
+            bands = layout.bands if layout else ()
+            # Flattening a diagram can move a denominator onto a separate line.
+            # Keep a reference at its location and preserve the full original scan.
+            if layout and layout.scan_only:
+                x1, y1, x2, y2 = layout.scan_only
+                left, right = pwidth * x1 / 100, pwidth * x2 / 100
+                top, bottom = pheight * y1 / 100, pheight * y2 / 100
+                spans = [
+                    sp for sp in spans
+                    if not (
+                        left <= sp.left + sp.width / 2 < right
+                        and top <= sp.top + sp.height / 2 < bottom
+                    )
+                ]
+                spans.append(TextSpan(top, left, right - left, 10, "[See diagram on the original page.]"))
+            markdown, has_table, heading = reconstruct_page_markdown(spans, pwidth, pheight, bands)
             if heading:
                 last_heading = heading
             elif last_heading:
@@ -634,7 +688,10 @@ def parse_pdf_poppler_xml(pdf_path: Path, progress: PageProgress | None = None) 
                         break
             has_xml_image = page_elem.find("image") is not None
             has_diagram = (
-                pnum in raster_pages or has_xml_image or bool(DIAGRAM_CAPTION_RE.search(markdown))
+                pnum in raster_pages
+                or has_xml_image
+                or bool(layout and layout.scan_only)
+                or bool(DIAGRAM_CAPTION_RE.search(markdown))
             )
             parsed_pages.append(
                 ParsedPage(
@@ -704,20 +761,22 @@ def parse_pdf_document(
     pdf_path: Path,
     backend: str = "auto",
     progress: PageProgress | None = None,
+    *,
+    page_layout: dict[int, PageLayout] | None = None,
 ) -> ParsedDocument:
     """Parse PDF with requested backend ('auto', 'docling', or 'poppler-xml')."""
     if backend not in {"auto", "docling", "poppler-xml"}:
         raise ValueError(f"Unsupported PDF parser backend {backend!r}")
     if backend == "docling":
         return parse_pdf_docling(pdf_path, progress)
-    if backend == "auto":
+    if backend == "auto" and not page_layout:
         try:
             import docling  # noqa: F401
 
             return parse_pdf_docling(pdf_path, progress)
         except ImportError:
-            return parse_pdf_poppler_xml(pdf_path, progress)
-    return parse_pdf_poppler_xml(pdf_path, progress)
+            pass
+    return parse_pdf_poppler_xml(pdf_path, progress, page_layout=page_layout)
 
 
 def _render_webp_batch(

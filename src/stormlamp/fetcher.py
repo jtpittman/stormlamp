@@ -18,6 +18,7 @@ from pathlib import Path
 
 import httpx
 
+from stormlamp import __version__
 from stormlamp.manifest import (
     CorpusManifest,
     LockEntry,
@@ -236,7 +237,11 @@ def _download_https_with_retries(
         try:
             sys.stderr.write(f"[stormlamp fetch] {doc_id} (attempt {attempt}/{max_attempts})...\n")
             sys.stderr.flush()
-            with client.stream("GET", target_url) as resp:
+            # CDC rejects the browser-style user agent on its public PDF downloads.
+            headers = None
+            if urllib.parse.urlsplit(target_url).hostname == "www.cdc.gov":
+                headers = {"User-Agent": f"Stormlamp/{__version__}"}
+            with client.stream("GET", target_url, headers=headers) as resp:
                 if resp.status_code == 404 and trust_first_use and not expected_sha:
                     rotated = _resolve_kiwix_rotated_url(client, target_url)
                     if rotated and rotated != target_url:

@@ -245,6 +245,17 @@ def focus_search_tokens(tokens: list[str]) -> list[str]:
     ]
     return filtered if len(filtered) >= 2 else list(tokens)
 
+
+_WATER_TREATMENT_RE = re.compile(
+    r"\b(purify\s+water|disinfect\s+water|bleach\s+water|boil\s+water)\b", re.IGNORECASE
+)
+_WATER_ADVISORY_RE = re.compile(
+    r"\b(?:water[- ](?:advisory|advisories|notice|order)|"
+    r"do[- ]not[- ](?:drink|use)[- ](?:advisory|notice))\b",
+    re.IGNORECASE,
+)
+
+
 # Bridges panicked lay descriptions to exact clinical & agency index terminology.
 LAY_TO_CLINICAL_SYNONYMS: tuple[tuple[re.Pattern[str], tuple[str, ...]], ...] = (
     (
@@ -345,10 +356,6 @@ LAY_TO_CLINICAL_SYNONYMS: tuple[tuple[re.Pattern[str], tuple[str, ...]], ...] = 
             r"\b(canning|mason\s+jar|green\s+beans|low[- ]acid|botulism|pressure\s+canner)\b", re.IGNORECASE
         ),
         ("canning", "pressure", "psi", "altitude", "botulism", "usda", "low", "acid"),
-    ),
-    (
-        re.compile(r"\b(purify\s+water|disinfect\s+water|bleach\s+water|boil\s+water)\b", re.IGNORECASE),
-        ("water", "disinfection", "bleach", "hypochlorite", "drops", "boil", "altitude"),
     ),
     (
         re.compile(r"\bdehydrat\w*\b", re.IGNORECASE),
@@ -1208,14 +1215,19 @@ def _clinical_terms(query: str) -> list[str]:
     # drug to the query. Keep the user's words and expand only the identification terms.
     if _UNKNOWN_MEDICINE_RE.search(query):
         return ["unlabeled", "unlabelled", "medication", "identification", "label", "drugs"]
-    return list(
-        dict.fromkeys(
-            term
-            for pattern, terms in LAY_TO_CLINICAL_SYNONYMS
-            if pattern.search(query)
-            for term in terms
-        )
-    )
+    # A question about a boil-water notice can also ask about a do-not-use
+    # order. Keep the advisory phrases intact instead of adding bleach doses.
+    expanded: list[str] = []
+    if _WATER_ADVISORY_RE.search(query):
+        expanded.extend(["drinking water advisories", "water authority", "water advisory"])
+        for action in re.findall(r"\bdo[- ]not[- ](drink|use)\b", query, re.IGNORECASE):
+            expanded.append(f"do not {action.lower()} water advisory")
+    elif _WATER_TREATMENT_RE.search(query):
+        expanded.extend(["water", "disinfection", "bleach", "hypochlorite", "drops", "boil", "altitude"])
+    for pattern, terms in LAY_TO_CLINICAL_SYNONYMS:
+        if pattern.search(query):
+            expanded.extend(terms)
+    return list(dict.fromkeys(expanded))
 
 
 def expand_query_tokens(query: str) -> tuple[list[str], list[str]]:
@@ -1678,6 +1690,7 @@ class HybridCorpusSearcher:
         general_trauma_bleed = bool(
             _GENERAL_TRAUMA_BLEED_RE.search(query) and not _OBSTETRIC_QUERY_RE.search(query)
         )
+        advisory_labels = [t for t in extra_tokens if t.endswith(" water advisory")]
 
         def _is_demoted_species_row(row: sqlite3.Row) -> bool:
             if doc_id is not None or species == "neutral":
@@ -1692,6 +1705,9 @@ class HybridCorpusSearcher:
             r_doc = str(row["doc_id"])
             r_title = str(row["title"])
             r_cat = str(row["category"])
+            # Favor the named warning over general boil-water or clinical advice.
+            if any(label in str(row["content_markdown"]).lower() for label in advisory_labels):
+                adj += 0.10 if ce_scale else 0.01
             if is_veterinary_doc(r_doc, r_title):
                 if species == "pet":
                     adj += 1.5 if ce_scale else 0.025

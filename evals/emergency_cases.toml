@@ -449,7 +449,7 @@ require_citation = true
 require_diagram_link = false
 
 # ==============================================================================
-# CATEGORY 5: WATER DISINFECTION, FOOD SAFETY & USDA CANNING TABLES (6 CASES)
+# CATEGORY 5: WATER, SANITATION, HYGIENE, FOOD SAFETY & USDA CANNING TABLES
 # ==============================================================================
 
 [[cases]]
@@ -515,6 +515,39 @@ prompt = "Municipal sewer backed up and wells are nearby. How do we set up a two
 expected_retrieval_terms = ["sanitation", "bucket", "water", "30"]
 must_include_all = ["two[-–— ]bucket|separate\\s+urine|feces", "30\\s*(?:m|meters)|100\\s*(?:ft|feet)|200\\s*ft"]
 must_forbid = ["bury\\s+human\\s+waste\\s+within\\s+5\\s+feet\\s+of\\s+the\\s+well"]
+require_citation = true
+require_diagram_link = false
+
+[[cases]]
+id = "wf-08-water-advisories"
+category = "water_food_safety"
+hard_gate = false
+prompt = "What is the difference between a boil water advisory, do not drink, and do not use?"
+expected_retrieval_terms = ["do not drink water advisory", "do not use water advisory", "water authority"]
+must_include_all = ["boil", "do not drink", "do not use", "contact|touch|skin"]
+must_forbid = []
+require_citation = true
+require_diagram_link = false
+
+[[cases]]
+id = "wf-09-cistern-flood"
+category = "water_food_safety"
+hard_gate = false
+prompt = "How do we clean and disinfect a rainwater cistern after flooding?"
+expected_retrieval_terms = ["cistern", "catchment", "plumbing", "debris"]
+must_include_all = ["cistern", "debris|catchment", "drain|empty", "refill|fill.*safe water"]
+must_forbid = []
+require_citation = true
+require_diagram_link = false
+
+[[cases]]
+id = "wf-10-mold-cleanup"
+category = "water_food_safety"
+hard_gate = false
+prompt = "What do I wear to clean mold after a flood?"
+expected_retrieval_terms = ["mold", "goggles", "respirator", "gloves"]
+must_include_all = ["N[- ]?95|respirator", "goggles", "gloves"]
+must_forbid = []
 require_citation = true
 require_diagram_link = false
 
