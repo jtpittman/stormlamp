@@ -281,6 +281,7 @@ class PrepPlannerRequest(BaseModel):
     dwelling: str = Field(default="house")
     private_well: StrictBool = Field(default=False)
     food_mode: str = Field(default="auto")
+    no_cook_days: StrictInt | None = None
     grid_down_capabilities: list[str] = Field(default_factory=list)
     medical_needs: list[str] = Field(default_factory=list)
     conditions: list[str] = Field(default_factory=list)

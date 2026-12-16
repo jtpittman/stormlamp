@@ -13,11 +13,13 @@ from collections.abc import Sequence
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
+from stormlamp.food_plan import GRAINS, PACKAGES, PROTEIN, starter_packages, suggested_no_cook_days
+
 # ---------------------------------------------------------------------------
 # Constants & allowed enums
 # ---------------------------------------------------------------------------
 
-PRESET_DURATIONS: tuple[int, ...] = (3, 14, 30, 60, 90)
+PRESET_DURATIONS: tuple[int, ...] = (3, 14, 30, 60, 90, 180)
 MIN_DAYS: int = 1
 MAX_DAYS: int = 730
 
@@ -54,6 +56,16 @@ LITERS_PER_US_GALLON: float = 3.785411784
 WATER_LB_PER_US_GALLON: float = 8.34
 LB_PER_KG: float = 2.20462
 
+NO_COOK_FOOD_NOTE = (
+    "Buy regular cans you can finish at one meal. One 15 oz (425 g) can of beans gives two people "
+    "about ¾ cup each after draining. Add canned tuna, chicken, or fruit, plus peanut or seed butter, "
+    "crackers, and granola."
+)
+GROCERY_LIST_REQUEST = (
+    "Please suggest a grocery list matching these totals. List regular cans by size and count. "
+    "Account for our preferences and allergies below and flag what to buy first."
+)
+
 _ALLOWED_PARAM_KEYS: frozenset[str] = frozenset(
     {
         "days",
@@ -68,6 +80,7 @@ _ALLOWED_PARAM_KEYS: frozenset[str] = frozenset(
         "dwelling",
         "private_well",
         "food_mode",
+        "no_cook_days",
         "grid_down_capabilities",
         "medical_needs",
         "conditions",
@@ -194,6 +207,7 @@ def plan_household_supplies(
     dwelling: str = "house",
     private_well: bool = False,
     food_mode: str = "auto",
+    no_cook_days: int | None = None,
     grid_down_capabilities: Sequence[str] = (),
     medical_needs: Sequence[str] = (),
     conditions: Sequence[str] = (),
@@ -328,47 +342,45 @@ def plan_household_supplies(
         "items": water_items,
     }
 
-    # --- 3. Food (grounded USDA/WHO calorie math, uncapped, shoppable groceries) ---
+    # --- 3. Food. No-cook days are part of the total goal. ---
     daily_kcal = (v_adults * 2100) + (v_children * 1500) + (v_pregnant * 400)
-    kcal_equiv = daily_kcal / 2100.0
+    requested_days = no_cook_days
+    if no_cook_days is None:
+        no_cook_days = v_days if v_food_mode == "no_cook" else suggested_no_cook_days(v_days)
+    else:
+        no_cook_days = _require_int_range(no_cook_days, "no_cook_days", lo=0, hi=v_days)
+        if v_food_mode == "no_cook" and no_cook_days != v_days:
+            raise ValueError("food_mode 'no_cook' requires no_cook_days to equal days")
+    staple_days = v_days - no_cook_days
+    effective_food_mode = "mix" if staple_days else "no_cook"
+    counts = starter_packages(v_days, daily_kcal, no_cook_days)
+    packages = [p for p in PACKAGES if counts.get(p.key)]
+    ready_kcal = sum(p.kcal * counts[p.key] for p in packages if p.ready)
+    total_kcal = sum(p.kcal * counts[p.key] for p in packages)
+    ready_lb = sum(p.lb * counts[p.key] for p in packages if p.ready)
+    dry_lb = sum(p.lb * counts[p.key] for p in packages if not p.ready)
+    total_food_weight_lb = _round_half_up(ready_lb + dry_lb, 1)
+    total_food_weight_kg = _round_half_up((ready_lb + dry_lb) / LB_PER_KG, 1)
 
-    effective_food_mode = (
-        ("mix" if has_cooking_gear else "no_cook") if v_food_mode == "auto" else v_food_mode
-    )
-    no_cook_days = 3 if (effective_food_mode == "mix" and v_days > 3) else v_days
-    staple_days = (v_days - 3) if (effective_food_mode == "mix" and v_days > 3) else 0
-
-    no_cook_weight_lb = (
-        _round_half_up(no_cook_days * kcal_equiv * 2.0, 1) if (daily_kcal > 0 and no_cook_days > 0) else 0.0
-    )
-
+    # Retain the tool's category totals, derived from the same packages.
     staples_detail: dict[str, float] | None = None
-    dry_total_lb = 0.0
-    if daily_kcal > 0 and staple_days > 0:
-        grains_lb = _round_half_up(staple_days * kcal_equiv * 0.400 * LB_PER_KG, 1)
-        protein_lb = _round_half_up(staple_days * kcal_equiv * 0.110 * LB_PER_KG, 1)
-        oil_lb = _round_half_up(staple_days * kcal_equiv * 0.025 * LB_PER_KG, 1)
-        sugar_lb = _round_half_up(staple_days * kcal_equiv * 0.015 * LB_PER_KG, 1)
-        salt_g = _round_half_up(staple_days * kcal_equiv * 5.0, 0)
-        dry_total_lb = _round_half_up(
-            grains_lb + protein_lb + oil_lb + sugar_lb + (salt_g / 453.6), 1
-        )
+    if dry_lb:
+        grains_lb = sum(p.lb * counts[p.key] for p in packages if p.group == GRAINS)
+        protein_lb = sum(p.lb * counts[p.key] for p in packages if p.group == PROTEIN and not p.ready)
+        oil_lb = sum(p.lb * counts[p.key] for p in packages if p.key == "oil")
         staples_detail = {
             "staple_days": float(staple_days),
-            "grains_lb": grains_lb,
+            "grains_lb": _round_half_up(grains_lb, 1),
             "grains_kg": _round_half_up(grains_lb / LB_PER_KG, 1),
-            "protein_dry_eq_lb": protein_lb,
+            "protein_dry_eq_lb": _round_half_up(protein_lb, 1),
             "protein_dry_eq_kg": _round_half_up(protein_lb / LB_PER_KG, 1),
-            "oil_lb": oil_lb,
-            "oil_quarts": max(0.5, _round_half_up(oil_lb / 2.0, 1)),
-            "sugar_lb": sugar_lb,
-            "salt_g": salt_g,
-            "total_weight_lb": dry_total_lb,
-            "total_weight_kg": _round_half_up(dry_total_lb / LB_PER_KG, 1),
+            "oil_lb": _round_half_up(oil_lb, 1),
+            "oil_quarts": counts["oil"],
+            "sugar_lb": 0,
+            "salt_g": 0,
+            "total_weight_lb": _round_half_up(dry_lb, 1),
+            "total_weight_kg": _round_half_up(dry_lb / LB_PER_KG, 1),
         }
-
-    total_food_weight_lb = _round_half_up(no_cook_weight_lb + dry_total_lb, 1)
-    total_food_weight_kg = _round_half_up(total_food_weight_lb / LB_PER_KG, 1)
 
     food_notes: list[str] = []
     if "outdoor_stove" in gear_set or (
@@ -380,68 +392,27 @@ def plan_household_supplies(
         )
         food_notes.append(co_cook_msg)
         safety_notes.append(co_cook_msg)
-    elif effective_food_mode == "mix" and not has_cooking_gear:
+    elif dry_lb and not has_cooking_gear:
         food_notes.append(
-            "Cooking note: dry staples like rice and beans require heat and extra water. "
-            "Without an off-grid stove, switch to all no-cook or lean on canned beans "
-            "and ready-to-eat meals."
+            "Cooking note: rice and dry beans need heat and extra water. "
+            "If you can't cook, choose all no-cook."
         )
 
     food_items: list[dict[str, str]] = []
-    if daily_kcal > 0 and no_cook_days > 0:
-        approx_cans = max(4, round(no_cook_weight_lb * 1.1))
-        day_word = "day" if no_cook_days == 1 else "days"
+    for package in packages:
+        n = counts[package.key]
+        unit = package.unit if n == 1 else ("boxes" if package.unit == "box" else package.unit + "s")
         food_items.append(
             _item(
-                "nocook_food",
-                f"Ready-to-eat / no-cook food ({no_cook_days} {day_word})",
-                f"~{no_cook_weight_lb:.0f} lb (~{_round_half_up(no_cook_weight_lb / LB_PER_KG, 0):.0f} kg)",
-                f"Needs no heat or extra water: ~{approx_cans} cans/pouches (tuna, chicken, chili, "
-                "beans, soup), plus peanut/seed butter, crackers, granola, and canned fruit.",
+                "food_" + package.key,
+                f"{package.name} ({package.size})",
+                f"{n} {unit}",
+                f"About {package.kcal:,} kcal per {package.unit}. "
+                + ("Ready to eat." if package.ready else "For cooking."),
             )
         )
-        food_items.append(
-            _item(
-                "can_opener",
-                "Manual can opener",
-                "1-2",
-                "Essential for canned goods when the power is out.",
-            )
-        )
-
-    if staples_detail is not None:
-        bags_20 = max(1, math.ceil(staples_detail["grains_lb"] / 20.0))
-        bag_word = "bag" if bags_20 == 1 else "bags"
-        bag_hint = (
-            f"about {bags_20}x 20 lb {bag_word}"
-            if staples_detail["grains_lb"] >= 14
-            else "a few standard bags/boxes"
-        )
-        food_items.extend(
-            [
-                _item(
-                    "staple_grains",
-                    f"Grains & carbs ({staple_days} days)",
-                    f"~{staples_detail['grains_lb']:.0f} lb (~{staples_detail['grains_kg']:.0f} kg)",
-                    f"Parboiled/white rice, rolled oats, or pasta ({bag_hint}). "
-                    "Fast-cooking rice and oats save fuel and water.",
-                ),
-                _item(
-                    "staple_protein",
-                    f"Beans, lentils & pantry protein ({staple_days} days)",
-                    f"~{staples_detail['protein_dry_eq_lb']:.0f} lb dry eq.",
-                    "Split red lentils, quick-cook beans, nut/seed butter, or canned beans & meat "
-                    "(canned saves cooking water/fuel; dry weighs ~3x less).",
-                ),
-                _item(
-                    "staple_fats_basics",
-                    "Cooking oil, salt, sugar & daily multivitamins",
-                    f"~{staples_detail['oil_quarts']:g} qt oil",
-                    f"Plus ~{max(1, round(staples_detail['sugar_lb']))} lb sugar/honey, "
-                    f"salt ({int(staples_detail['salt_g'])} g+), spices, coffee/tea, and multivitamins.",
-                ),
-            ]
-        )
+    if any(p.unit == "can" for p in packages):
+        food_items.append(_item("can_opener", "Manual can opener", "1-2", NO_COOK_FOOD_NOTE))
 
     if v_infants > 0 and v_infant_feeding in ("formula", "mixed"):
         oz_per_day = 32 if v_infant_feeding == "formula" else 16
@@ -477,7 +448,23 @@ def plan_household_supplies(
         "has_offgrid_cooking": has_cooking_gear,
         "no_cook_days": no_cook_days,
         "staple_days": staple_days,
-        "no_cook_weight_lb": no_cook_weight_lb,
+        "no_cook_weight_lb": _round_half_up(ready_lb, 1),
+        "total_kcal": total_kcal,
+        "ready_kcal": ready_kcal,
+        "days_covered": total_kcal // daily_kcal,
+        "days_without_cooking": ready_kcal // daily_kcal,
+        "groceries": [
+            {
+                "id": p.key,
+                "name": p.name,
+                "size": p.size,
+                "unit": p.unit,
+                "plan": counts[p.key],
+                "kcal": p.kcal,
+                "ready": p.ready,
+            }
+            for p in packages
+        ],
         "dry_staples": staples_detail,
         "total_weight_lb": total_food_weight_lb,
         "total_weight_kg": total_food_weight_kg,
@@ -748,7 +735,8 @@ def plan_household_supplies(
     summary = (
         f"{v_days}-day {v_dwelling} plan for {total_people} {person_word}{pet_suffix}: "
         f"{total_water_gal:g} gal (~{total_water_weight_lb:.0f} lb) water, "
-        f"{daily_kcal:,} kcal/day (~{total_food_weight_lb:.0f} lb food, {effective_food_mode})."
+        f"{daily_kcal:,} kcal/day (~{total_food_weight_lb:.0f} lb food, "
+        f"{no_cook_days} days without cooking)."
     )
 
     ai_refinement_prompt = "\n".join(
@@ -759,9 +747,8 @@ def plan_household_supplies(
             f"Baselines: {total_water_gal:g} gal ({total_water_liters:g} L, "
             f"~{total_water_weight_lb:.0f} lb) water; "
             f"{daily_kcal:,} kcal/day (~{total_food_weight_lb:.0f} lb food, "
-            f"mode: {effective_food_mode}).",
-            "Please suggest a practical grocery/Costco shopping list matching these totals "
-            "(accounting for our preferences/allergies below) and flag what to prioritize first:",
+            f"{no_cook_days} days without cooking).",
+            GROCERY_LIST_REQUEST,
         ]
     )
 
@@ -820,6 +807,7 @@ def plan_household_supplies(
                 "dwelling": v_dwelling,
                 "private_well": v_private_well,
                 "food_mode": v_food_mode,
+                "no_cook_days": requested_days,
                 "grid_down_capabilities": list(v_gear),
                 "medical_needs": list(v_meds),
                 "conditions": list(v_conds),
@@ -863,7 +851,7 @@ PREP_PLANNER_TOOL_SCHEMA: dict[str, Any] = {
     "description": (
         "Generate an offline household supply plan for any duration (1-730 days). "
         "Computes uncapped water volume and weight (FEMA/Red Cross baseline), "
-        "shoppable no-cook and pantry-staple food quantities (USDA/WHO calorie math), "
+        "whole grocery packages and estimated days of food without cooking, "
         "water-saving sanitation items, everyday household medical stock, power/comms basics, "
         "and plain-English safety notes."
     ),
@@ -946,7 +934,13 @@ PREP_PLANNER_TOOL_SCHEMA: dict[str, Any] = {
                 "type": "string",
                 "enum": list(ALLOWED_FOOD_MODES),
                 "default": "auto",
-                "description": "'auto' (mix if off-grid stove present, else no_cook), 'mix', or 'no_cook'.",
+                "description": "'auto' and 'mix' suggest a mix by duration. 'no_cook' covers every day.",
+            },
+            "no_cook_days": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": MAX_DAYS,
+                "description": "Days of food to eat without cooking, included in the total days.",
             },
             "grid_down_capabilities": {
                 "type": "array",

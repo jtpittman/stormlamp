@@ -166,6 +166,31 @@ def build_public_prep_reference_bars(resolver: SourceResolver) -> dict[str, str]
     return {
         "water": sep.join(water_links),
         "food": sep.join(food_links),
+        "calories": " and ".join(
+            [
+                resolver.link_html("https://fdc.nal.usda.gov/", "USDA FoodData Central", external=True),
+                resolver.link_html(
+                    "https://www.fda.gov/food/nutrition-facts-label/how-understand-and-use-nutrition-facts-label",
+                    "the FDA Nutrition Facts label guide",
+                    external=True,
+                ),
+            ]
+        ),
+        "can_sizes": " and ".join(
+            [
+                resolver.link_html(
+                    "https://spendsmart.extension.iastate.edu/pantry-picks/beans/",
+                    "Iowa State Extension on beans",
+                    external=True,
+                ),
+                resolver.link_html(
+                    "https://extension.uga.edu/content/dam/extension/topic-areas/timely-topics/"
+                    "emergencies-and-disasters/Storing%20Food%20For%20Emergencies.pdf#page=1",
+                    "UGA Extension on emergency food storage",
+                    external=True,
+                ),
+            ]
+        ),
         "health": sep.join(health_links),
         "power": sep.join(power_links),
     }

@@ -1,0 +1,105 @@
+<div id="groceries">
+  <div class="food-goals">
+    <label class="food-duration">Total days
+      <input id="food-duration" type="number" min="1" max="730" step="1" inputmode="numeric"
+        aria-label="Total days for the household plan" autocomplete="off" required>
+    </label>
+    <label class="food-target" for="food-no-cook">No-cook days</label>
+    <input id="food-no-cook" type="number" min="0" step="1" inputmode="numeric" required autocomplete="off">
+    <input id="food-mix" type="range" min="0" step="1" aria-label="Days without cooking">
+    <button id="food-mode-mix" type="button">Use suggestion</button>
+    <button id="food-mode-nocook" type="button">All no-cook</button>
+  </div>
+  <div id="food-proposal" hidden>
+    <span id="food-message" role="status"></span>
+    <div><button id="food-keep" type="button">Keep list</button>
+      <button id="food-apply" class="primary" type="button">Update mix</button></div>
+  </div>
+  <div id="food-notes"></div>
+  <div class="food-header">
+    <div class="food-summary" aria-live="polite" aria-atomic="true">
+      <small>By calories</small><small>On hand</small><small>Fully stocked</small>
+      <span>Total food</span>
+      <span class="meter" id="food-hand"><span></span><i></i></span>
+      <span class="meter" id="food-full"><span></span><i></i></span>
+      <span>Without cooking</span>
+      <span class="meter ready" id="food-coldHand"><span></span><i></i></span>
+      <span class="meter ready" id="food-coldFull"><span></span><i></i></span>
+    </div>
+    <p id="food-short" role="status" hidden></p>
+    <p id="food-missing" role="status" hidden></p>
+    <div class="food-grid food-labels"><span>Food &amp; package</span><span>Plan</span><span>Have</span><span>Buy</span></div>
+  </div>
+  <div id="food-list"></div>
+  <div class="food-foot"><span id="food-stock"></span><span id="food-goal"></span></div>
+  <p class="food-help">Select a food to edit it. Enter package counts under Plan and Have. Fully stocked includes what you have plus what you’ll buy.</p>
+  <p id="food-storage" role="status" hidden></p>
+</div>
+<template id="food-row">
+  <div class="food-grid food-row" role="group">
+    <button type="button" class="product" aria-haspopup="dialog">
+      <span class="name"></span><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 13 10-10a2.8 2.8 0 0 1 4 4L7 17l-5 1zM11 5l4 4M3 13l4 4"/></svg>
+      <span class="pack"></span><span class="prep-print"></span><span class="unknown" hidden>Calories missing</span>
+    </button>
+    <div class="step plan">
+      <button type="button">−</button>
+      <input type="number" min="0" required step="1" inputmode="numeric" autocomplete="off">
+      <button type="button">+</button>
+      <span class="print-count"></span>
+    </div>
+    <div class="step have">
+      <button type="button">−</button>
+      <input type="number" min="0" required step="1" inputmode="numeric" autocomplete="off">
+      <button type="button">+</button>
+      <span class="print-count"></span>
+    </div>
+    <div class="buy"></div>
+  </div>
+</template>
+<dialog id="food-editor" aria-labelledby="food-title">
+  <form id="food-edit">
+    <div class="dialog-top">
+      <h2 id="food-title">Add food</h2>
+      <button type="button" class="close" aria-label="Close">×</button>
+    </div>
+    <div id="food-fields">
+      <p id="food-draft-note"></p>
+      <div class="field">
+        <label for="food-name">Food name</label>
+        <input id="food-name" type="text" required maxlength="72" placeholder="Beef stew" autocomplete="off" autofocus>
+      </div>
+      <div class="field">
+        <label for="food-similar">Similar to</label>
+        <select id="food-similar"><option value="">Enter my own details</option></select>
+      </div>
+      <div class="field package">
+        <div>
+          <label for="food-size">Package size</label>
+          <input id="food-size" type="text" maxlength="32" placeholder="15 oz" autocomplete="off">
+        </div>
+        <div>
+          <label for="food-unit">Package type</label>
+          <select id="food-unit"></select>
+        </div>
+      </div>
+      <div class="field">
+        <div class="energy-head">
+          <label for="food-energy">Calories per package</label>
+          <span id="food-source" hidden>Estimated</span>
+        </div>
+        <input id="food-energy" type="number" min="0" step="any" max="10000000" inputmode="decimal" autocomplete="off" aria-describedby="food-hint">
+        <p id="food-hint" class="hint"></p>
+      </div>
+      <label class="check"><input id="food-ready" type="checkbox">Ready to eat without cooking</label>
+      <p class="hint">Check the package for cooking instructions.</p>
+    </div>
+    <p id="food-remove-text" hidden></p>
+    <div class="buttons">
+      <button type="button" id="food-remove">Remove</button>
+      <button type="button" id="food-duplicate">Duplicate</button>
+      <button type="button" id="food-cancel">Cancel</button>
+      <button type="submit" class="primary" id="food-save">Save</button>
+      <button type="button" id="food-confirm-remove" hidden>Remove</button>
+    </div>
+  </form>
+</dialog>

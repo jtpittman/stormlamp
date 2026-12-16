@@ -94,7 +94,12 @@ def test_python_and_js_math_parity() -> None:
 
     scenarios = [
         {"days": 14, "adults": 2},
+        {"days": 180, "adults": 2},
+        {"days": 180, "adults": 2, "food_mode": "no_cook"},
+        {"days": 180, "adults": 2, "no_cook_days": 60},
+        {"days": 14, "adults": 2, "no_cook_days": 0},
         {"days": 400, "adults": 2},
+        {"days": 730, "adults": 20, "children": 20, "food_mode": "no_cook"},
         {"days": 730, "adults": 1},
         {"days": 30, "adults": 2, "dogs": 1, "dog_size": "medium", "dwelling": "apartment"},
         {
@@ -137,6 +142,7 @@ def test_python_and_js_math_parity() -> None:
             "dwelling": s.get("dwelling", "house"),
             "gear": s.get("grid_down_capabilities", []),
             "conds": s.get("conditions", []),
+            "noCookDays": s.get("no_cook_days"),
             "foodModeOverride": s.get("food_mode") if s.get("food_mode") in ("mix", "no_cook") else None,
         }
         for s in scenarios
@@ -158,6 +164,11 @@ def test_python_and_js_math_parity() -> None:
         assert js_res["noCookDays"] == py_res["food"]["no_cook_days"]
         assert js_res["stapleDays"] == py_res["food"]["staple_days"]
         assert js_res["totalFoodLb"] == py_res["food"]["total_weight_lb"]
+        assert js_res["totals"]["full"] == py_res["food"]["total_kcal"]
+        assert js_res["totals"]["coldFull"] == py_res["food"]["ready_kcal"]
+        assert {f["key"]: f["plan"] for f in js_res["groceries"] if f["plan"]} == {
+            f["id"]: f["plan"] for f in py_res["food"]["groceries"]
+        }
 
 
 def test_prep_ui_go_bag_is_a_regular_section_in_every_printout() -> None:

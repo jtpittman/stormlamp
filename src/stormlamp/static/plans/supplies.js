@@ -24,6 +24,11 @@ window.StormlampSupplies = (function () {
     return gearSet.has("gas_range") || gearSet.has("outdoor_stove") || gearSet.has("wood_stove");
   }
 
+  // A starting preference, independent of whether the stove question was answered.
+  function suggestedNoCookDays(days) {
+    return days <= 14 ? days : 14 + Math.round((days - 14) * 54 / 166);
+  }
+
   function computeHouseholdPlan(opts) {
     const d = Math.max(1, Math.min(730, parseInt(opts.days, 10) || 14));
     const adults = Math.max(0, Math.min(20, parseInt(opts.adults, 10) || 0));
@@ -44,7 +49,7 @@ window.StormlampSupplies = (function () {
 
     const eaters = effAdults + children;
     const cooking = hasCookingGear(gear);
-    const mode = opts.foodModeOverride || (cooking ? "mix" : "no_cook");
+
 
     // Water (uncapped full duration)
     const baseGal = eaters * 1.0;
@@ -62,24 +67,12 @@ window.StormlampSupplies = (function () {
     const totalWaterLb = roundHalfUp(totalGal * LB_PER_GAL, 1);
     const totalWaterKg = roundHalfUp(totalWaterLb / LB_PER_KG, 1);
 
-    // Food (grounded USDA/WHO calorie math, uncapped)
     const dailyKcal = effAdults * 2100 + children * 1500 + preg * 400;
-    const kcalEquiv = dailyKcal / 2100;
-    const noCookDays = (mode === "mix" && d > 3) ? 3 : d;
-    const stapleDays = (mode === "mix" && d > 3) ? (d - 3) : 0;
-
-    const noCookLb = (dailyKcal > 0 && noCookDays > 0) ? roundHalfUp(noCookDays * kcalEquiv * 2.0, 1) : 0;
-    let grainsLb = 0, proteinLb = 0, oilLb = 0, sugarLb = 0, saltG = 0, dryTotalLb = 0;
-    if (dailyKcal > 0 && stapleDays > 0) {
-      grainsLb = roundHalfUp(stapleDays * kcalEquiv * 0.400 * LB_PER_KG, 1);
-      proteinLb = roundHalfUp(stapleDays * kcalEquiv * 0.110 * LB_PER_KG, 1);
-      oilLb = roundHalfUp(stapleDays * kcalEquiv * 0.025 * LB_PER_KG, 1);
-      sugarLb = roundHalfUp(stapleDays * kcalEquiv * 0.015 * LB_PER_KG, 1);
-      saltG = roundHalfUp(stapleDays * kcalEquiv * 5.0, 0);
-      dryTotalLb = roundHalfUp(grainsLb + proteinLb + oilLb + sugarLb + (saltG / 453.6), 1);
-    }
-    const totalFoodLb = roundHalfUp(noCookLb + dryTotalLb, 1);
-    const totalFoodKg = roundHalfUp(totalFoodLb / LB_PER_KG, 1);
+    const suggested = suggestedNoCookDays(d);
+    const noCookDays = opts.foodModeOverride === "no_cook" ? d :
+      Number.isInteger(opts.noCookDays) ? Math.max(0, Math.min(d, opts.noCookDays)) : suggested;
+    const stapleDays = d - noCookDays;
+    const mode = stapleDays ? "mix" : "no_cook";
 
     return {
       d, adults: effAdults, children, infants, infantFeeding, preg,
@@ -87,8 +80,7 @@ window.StormlampSupplies = (function () {
       eaters, cooking, mode,
       dailyGal, dailyLiters, totalGal, totalLiters, totalWaterLb, totalWaterKg,
       heatGal, pregGal, formulaGal, petGal,
-      dailyKcal, kcalEquiv, noCookDays, stapleDays,
-      noCookLb, grainsLb, proteinLb, oilLb, sugarLb, saltG, dryTotalLb, totalFoodLb, totalFoodKg
+      dailyKcal, suggested, noCookDays, stapleDays
     };
   }
 

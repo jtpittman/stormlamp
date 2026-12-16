@@ -122,19 +122,188 @@ def test_members_and_pet_sizes_follow_planner_edits_in_open_tabs(page: pw.Page) 
     assert page.inner_text("#val-cats") == "1"
 
 
-def test_planner_tabs_follow_a_cleared_food_choice(page: pw.Page) -> None:
+def test_food_goals_ignore_gear_and_sync_between_tabs(page: pw.Page) -> None:
     page.goto(ORIGIN + "prep/")
+    page.fill("#food-duration", "180")
+    assert page.input_value("#custom-days") == "180"
+    assert page.inner_text("#sum-water") == "360 gal"
+    pw.expect(page.locator("#food-no-cook")).to_have_value("68")
+    pw.expect(page.locator("#food-coldFull")).to_have_text("68 days")
+    pw.expect(page.locator("#food-notes")).to_contain_text("No stove selected")
     page.click("#food-mode-nocook")
     other = page.context.new_page()
     other.goto(ORIGIN + "prep/")
     other.click("#more-setup summary")
     other.click("[data-gear=gas_range]")
-    # Changing cooking equipment clears the manual choice and recomputes the default.
-    pw.expect(other.locator("#food-mode-mix.active")).to_be_visible()
-    pw.expect(page.locator("#food-mode-mix.active")).to_be_visible()
+    other.click("[data-gear=battery_solar]")
+    pw.expect(page.locator("#food-mode-nocook.active")).to_be_visible()
     page.click("[data-days='30']")
+    pw.expect(other.locator("#food-no-cook")).to_have_value("30")
+    pw.expect(other.locator("#food-duration")).to_have_value("30")
+    other.click("#food-mode-mix")
+    pw.expect(page.locator("#food-no-cook")).to_have_value("19")
+    pw.expect(page.locator("#food-notes")).not_to_contain_text("No stove selected")
+    page.fill("#food-no-cook", "12")
+    pw.expect(other.locator("#food-no-cook")).to_have_value("12")
     other.reload()
-    assert other.is_visible("#food-mode-mix.active")
+    assert other.input_value("#food-mix") == "12"
+
+
+def test_regular_can_example_survives_copy_and_print(page: pw.Page) -> None:
+    page.add_init_script(
+        "Object.defineProperty(navigator, 'clipboard', "
+        "{value: {writeText: async text => {window.copied = text;}}});"
+    )
+    page.goto(ORIGIN + "prep/")
+    page.click("#food-mode-mix")
+    example = page.locator('[data-item-id="can_opener"] .item-note')
+    pw.expect(example).to_contain_text("15 oz (425 g) can of beans")
+    page.click("#btn-copy-top")
+    assert example.inner_text() in page.evaluate("window.copied")
+    page.click("#btn-prompt")
+    assert "regular cans by size and count" in page.evaluate("window.copied")
+    page.emulate_media(media="print")
+    pw.expect(example).to_be_visible()
+
+
+def test_groceries_count_surplus_keep_edits_and_save_locally(page: pw.Page) -> None:
+    page.goto(ORIGIN + "prep/")
+    page.click("[data-days='180']")
+    rice = page.get_by_role("group", name="White rice", exact=True)
+    beans = page.get_by_role("group", name="Canned beans", exact=True)
+    assert rice.locator(".buy").inner_text() == "6 bags"
+    beans_plan = beans.locator(".plan input").input_value()
+    rice.locator(".plan input").fill("4")
+    rice.locator(".have input").fill("3")
+    assert rice.locator(".buy").inner_text() == "1 bag"
+    assert beans.locator(".plan input").input_value() == beans_plan
+    pw.expect(page.locator("#food-short")).to_contain_text("short overall")
+    rice.locator(".have input").fill("7")
+    pw.expect(rice.locator(".buy")).to_have_attribute("aria-label", "Stocked")
+    pw.expect(page.locator("#food-hand")).to_have_text("55 days")
+    pw.expect(page.locator("#food-full")).to_have_text("187 days")
+    pw.expect(page.locator("#food-coldHand")).to_have_text("0 days")
+    pw.expect(page.locator("#food-short")).to_be_hidden()
+
+    page.fill("#food-no-cook", "100")
+    pw.expect(page.locator("#food-proposal")).to_be_visible()
+    assert beans.locator(".plan input").input_value() == beans_plan
+    page.click("#food-keep")
+    pw.expect(page.locator("#food-short")).to_contain_text("short without cooking")
+    page.reload()
+    pw.expect(page.locator("#food-proposal")).to_be_hidden()
+    home = page.context.new_page()
+    home.goto(ORIGIN)
+    home.fill("[data-cnt=adults]", "3")
+    pw.expect(page.locator("#food-proposal")).to_be_visible()
+    assert beans.locator(".plan input").input_value() == beans_plan
+    page.click("#food-apply")
+    assert beans.locator(".plan input").input_value() != beans_plan
+    assert rice.locator(".plan input").input_value() == "4"
+    assert rice.locator(".have input").input_value() == "7"
+    pw.expect(page.locator("#food-short")).to_be_hidden()
+    page.click("#unit-metric")
+    pw.expect(rice.locator(".pack")).to_have_text("9.07 kg bag")
+
+
+def test_food_groups_fold_independently_without_changing_the_list(page: pw.Page) -> None:
+    page.add_init_script(
+        "Object.defineProperty(navigator, 'clipboard', "
+        "{value: {writeText: async text => {window.copied = text;}}});"
+    )
+    page.goto(ORIGIN + "prep/")
+    starters = page.get_by_role("button", name="Other starter foods")
+    assert page.locator('#food-list [aria-expanded="false"]').count() == 0
+    pw.expect(starters).to_have_attribute("aria-expanded", "true")
+    starters.press("Enter")
+    pw.expect(starters).to_have_attribute("aria-expanded", "false")
+    starters.press("Enter")
+    pw.expect(page.get_by_label("White rice, Plan", exact=True)).to_be_visible()
+    page.fill("#food-duration", "180")
+    grains = page.get_by_role("button", name="Grains & pasta")
+    rice = page.get_by_label("White rice, Have", exact=True)
+    rice.fill("6")
+    before = page.locator(".food-summary").inner_text()
+    grains.press("Space")
+    pw.expect(grains).to_have_attribute("aria-expanded", "false")
+    pw.expect(grains).to_contain_text("1 of 3 stocked")
+    pw.expect(rice).to_be_hidden()
+    pw.expect(page.get_by_label("Canned beans, Have", exact=True)).to_be_visible()
+    assert page.locator(".food-summary").inner_text() == before
+    page.click("#btn-copy-top")
+    assert "White rice (20 lb bag) — Plan 6 · Have 6 · Buy 0" in page.evaluate("window.copied")
+    page.emulate_media(media="print")
+    pw.expect(page.locator("#food-list .product").filter(has_text="White rice")).to_be_visible()
+    page.emulate_media(media="screen")
+    page.click("#unit-metric")
+    pw.expect(grains).to_have_attribute("aria-expanded", "false")
+    grains.click()
+    assert rice.input_value() == "6"
+    grains.click()
+    page.reload()
+    pw.expect(grains).to_have_attribute("aria-expanded", "true")
+    assert rice.input_value() == "6"
+
+
+def test_food_editor_and_copy_work_on_a_phone(page: pw.Page) -> None:
+    page.set_viewport_size({"width": 360, "height": 740})
+    page.add_init_script(
+        "Object.defineProperty(navigator, 'clipboard', "
+        "{value: {writeText: async text => {window.copied = text;}}});"
+    )
+    page.goto(ORIGIN + "prep/")
+    page.locator("#food-list .product").filter(has_text="Canned fruit").click()
+    page.fill("#food-name", "Peaches")
+    page.click("#food-save")
+    page.locator("#food-list .product").filter(has_text="Peaches").click()
+    page.click("#food-duplicate")
+    page.fill("#food-name", "Pears")
+    page.click("#food-save")
+    assert page.get_by_label("Pears, Plan", exact=True).input_value() == "0"
+    assert page.get_by_label("Pears, Have", exact=True).input_value() == "0"
+    page.get_by_label("Pears, Plan", exact=True).fill("10")
+    page.get_by_label("Pears, Have", exact=True).fill("2")
+    group = page.get_by_role("button", name="Beans, meat & fish")
+    group.click()
+    page.click("#food-add")
+    page.fill("#food-name", "Stew <sample>")
+    page.select_option("#food-similar", "meals")
+    assert page.is_checked("#food-ready")
+    assert page.is_visible("#food-source")
+    assert page.input_value("#food-energy") == "420"
+    page.fill("#food-size", "16 oz")
+    assert not page.input_value("#food-energy")
+    page.click("#food-save")
+    pw.expect(group).to_have_attribute("aria-expanded", "true")
+    pw.expect(page.get_by_label("Stew <sample>, Plan", exact=True)).to_be_focused()
+    before = page.inner_text("#food-full")
+    page.get_by_label("Stew <sample>, Plan", exact=True).fill("20")
+    assert page.inner_text("#food-full") == before
+    pw.expect(page.locator("#food-missing")).to_be_visible()
+    page.reload()
+    page.locator("#food-list .product").filter(has_text="Stew <sample>").click()
+    page.fill("#food-energy", "420")
+    page.uncheck("#food-ready")
+    page.click("#food-save")
+    assert page.inner_text("#food-full") != before
+    assert page.inner_text("#food-coldFull") == before
+    assert page.is_hidden("#food-missing")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.click("#btn-copy-top")
+    copied = page.evaluate("window.copied")
+    assert "Pears (15 oz can, ready to eat) — Plan 10 · Have 2 · Buy 8" in copied
+    assert "Stew <sample>" in copied
+    page.click("#btn-prompt")
+    assert "Stew <sample>" not in page.evaluate("window.copied")
+    assert "Stew <sample>" not in page.evaluate("localStorage.getItem('stormlamp-situation')")
+    page.locator("#food-list .product").filter(has_text="Pears").click()
+    page.click("#food-remove")
+    page.click("#food-cancel")
+    page.click("#food-remove")
+    page.click("#food-confirm-remove")
+    page.reload()
+    assert "Pears" not in page.inner_text("#food-list")
+    assert "Peaches" in page.inner_text("#food-list")
 
 
 def test_pickup_answer_survives_changing_travel_and_printing(page: pw.Page, tmp_path: Path) -> None:

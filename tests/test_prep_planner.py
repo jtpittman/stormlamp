@@ -31,10 +31,22 @@ def test_default_14_day_house_plan() -> None:
     assert food["food_mode"] == "no_cook"
     assert food["no_cook_days"] == 14
     assert food["staple_days"] == 0
-    assert food["total_weight_lb"] == 56.0
+    assert food["total_weight_lb"] == 62.4
+    assert all(item["ready"] for item in food["groceries"])
+    assert food["days_without_cooking"] == food["days_covered"] == 14
 
     assert plan["safety_notes"] == []
     json.dumps(plan, allow_nan=False)
+
+
+@pytest.mark.parametrize("mode", ["mix", "no_cook"])
+def test_canned_food_uses_a_meal_example_instead_of_converting_total_weight(mode: str) -> None:
+    plan = plan_household_supplies(days=180, adults=2, food_mode=mode)
+    item = next(i for i in plan["food"]["items"] if i["id"] == "can_opener")
+    assert "15 oz (425 g) can of beans" in item["note"]
+    assert "¾ cup each" in item["note"]
+    assert "cans/pouches" not in item["note"]
+    assert "regular cans by size and count" in plan["ai_refinement_prompt"]
 
 
 def test_uncapped_water_and_food_for_30_and_90_days() -> None:
@@ -43,9 +55,9 @@ def test_uncapped_water_and_food_for_30_and_90_days() -> None:
     assert plan_30["water"]["total_gal"] == 60.0
     assert plan_30["water"]["total_weight_lb"] == 500.4
     assert any("Weight reality check" in note for note in plan_30["water"]["notes"])
-    # No-cook food is not capped at 14 days
-    assert plan_30["food"]["no_cook_days"] == 30
-    assert plan_30["food"]["no_cook_weight_lb"] == 120.0
+    assert plan_30["food"]["no_cook_days"] == 19
+    assert plan_30["food"]["no_cook_weight_lb"] == 82
+    assert any("Cooking note" in note for note in plan_30["food"]["notes"])
 
     plan_90 = plan_household_supplies(
         days=90,
@@ -57,14 +69,14 @@ def test_uncapped_water_and_food_for_30_and_90_days() -> None:
     assert plan_90["water"]["total_gal"] == 270.0
     assert any("55-gal" in note for note in plan_90["water"]["notes"])
     assert plan_90["food"]["food_mode"] == "mix"
-    assert plan_90["food"]["no_cook_days"] == 3
-    assert plan_90["food"]["staple_days"] == 87
+    assert plan_90["food"]["no_cook_days"] == 39
+    assert plan_90["food"]["staple_days"] == 51
     assert plan_90["food"]["dry_staples"] is not None
     assert plan_90["food"]["dry_staples"]["grains_lb"] > 0
 
 
 def test_custom_days_and_food_mode_overrides() -> None:
-    plan_7 = plan_household_supplies(days=7, adults=1, food_mode="mix")
+    plan_7 = plan_household_supplies(days=7, adults=1, food_mode="mix", no_cook_days=3)
     assert plan_7["water"]["total_gal"] == 7.0
     assert plan_7["food"]["food_mode"] == "mix"
     assert plan_7["food"]["no_cook_days"] == 3
@@ -85,6 +97,35 @@ def test_custom_days_and_food_mode_overrides() -> None:
     medicine = next(item for item in plan["health"]["items"] if item["id"] == "daily_rx")
     assert medicine["title"] == "Check whether the medicine we have will last 400 days."
     assert not medicine["quantity"]
+
+
+@pytest.mark.parametrize(("days", "ready"), [(1, 1), (14, 14), (30, 19), (90, 39), (180, 68), (730, 247)])
+def test_starter_groceries_cover_both_goals_independently_of_gear(days: int, ready: int) -> None:
+    plan = plan_household_supplies(days=days)["food"]
+    with_stove = plan_household_supplies(days=days, grid_down_capabilities=["gas_range"])["food"]
+    assert plan["groceries"] == with_stove["groceries"]
+    assert plan["no_cook_days"] == ready
+    assert plan["staple_days"] == days - ready
+    assert plan["total_kcal"] == sum(row["plan"] * row["kcal"] for row in plan["groceries"])
+    assert plan["ready_kcal"] == sum(
+        row["plan"] * row["kcal"] for row in plan["groceries"] if row["ready"]
+    )
+    assert plan["days_covered"] >= days
+    assert plan["days_without_cooking"] >= ready
+    assert plan["total_kcal"] < (days + 1) * plan["daily_kcal"]
+    assert all(isinstance(row["plan"], int) and row["plan"] > 0 for row in plan["groceries"])
+    assert not any("Cooking note" in note for note in with_stove["notes"])
+
+
+def test_no_cook_days_are_an_adjustable_part_of_the_total() -> None:
+    groceries = plan_household_supplies(days=180)["food"]["groceries"]
+    rice = next(row for row in groceries if row["id"] == "rice")
+    assert (rice["plan"], rice["size"], rice["unit"]) == (6, "20 lb", "bag")
+    for target in [0, 60, 180]:
+        plan = run_prep_planner({"days": 180, "no_cook_days": target})["food"]
+        assert plan["days_covered"] == 180
+        assert plan["days_without_cooking"] == target
+        assert plan["staple_days"] == 180 - target
 
 
 def test_additive_water_factors_heat_pregnancy_infant_pets() -> None:
@@ -165,7 +206,7 @@ def test_calm_safety_notes_for_co_and_cold() -> None:
     assert "gas oven" in notes_text
     # Safety notes inform without zeroing out food or capping water
     assert plan["water"]["total_gal"] == 60.0
-    assert plan["food"]["staple_days"] == 27
+    assert plan["food"]["staple_days"] == 11
 
 
 @pytest.mark.parametrize(
@@ -180,6 +221,11 @@ def test_calm_safety_notes_for_co_and_cold() -> None:
         {"adults": True},
         {"dwelling": "castle"},
         {"food_mode": "raw"},
+        {"no_cook_days": -1},
+        {"no_cook_days": 15},
+        {"no_cook_days": True},
+        {"no_cook_days": 2.5},
+        {"food_mode": "no_cook", "no_cook_days": 0},
         {"conditions": ["aliens"]},
         {"grid_down_capabilities": ["nuclear_reactor"]},
         {"medical_needs": ["unknown"]},

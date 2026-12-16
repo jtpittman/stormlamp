@@ -12,10 +12,13 @@ import html
 import json
 import re
 import tomllib
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
+from stormlamp.food_plan import PACKAGES
 from stormlamp.plans import HOUSEHOLD_JS, SUPPLIES_JS
+from stormlamp.prep_planner import GROCERY_LIST_REQUEST, NO_COOK_FOOD_NOTE
 from stormlamp.prep_specs import get_prep_buying_specs_payload
 from stormlamp.ui_theme import render_nav_links
 
@@ -519,29 +522,6 @@ _CSS = """
     color: var(--muted);
     font-weight: 500;
   }
-  .mode-toggle {
-    display: inline-flex;
-    background: var(--subtle);
-    border: 1px solid var(--line);
-    border-radius: 7px;
-    padding: 2px;
-  }
-  .mode-toggle button {
-    border: 0;
-    background: transparent;
-    color: var(--muted);
-    font-size: 0.78rem;
-    font-weight: 600;
-    padding: 0.24rem 0.58rem;
-    border-radius: 5px;
-    cursor: pointer;
-  }
-  .mode-toggle button.active {
-    background: var(--card);
-    color: var(--ink);
-    box-shadow: 0 1px 2px rgba(0,0,0,0.08);
-  }
-
   .note-box {
     border-radius: 8px;
     padding: 0.58rem 0.78rem;
@@ -867,7 +847,7 @@ _CSS = """
     @page { margin: 0.4in; }
     body { background: #ffffff; padding: 0; font-size: 10pt; color: #000000; }
     .wrap { max-width: none; padding: 0; }
-    header.site-hdr, .setup-card, .mini-actions, .mode-toggle, .ref-links,
+    header.site-hdr, .setup-card, .mini-actions, .ref-links,
     .export-card, details.sources, li.gear-drawer-row, .public-print-hide {
       display: none !important;
     }
@@ -900,11 +880,22 @@ _CSS = """
   }
 """
 
-_SCRIPT = HOUSEHOLD_JS + SUPPLIES_JS + r"""
+_PREP_ASSETS = Path(__file__).with_name("static") / "prep"
+_CSS += (_PREP_ASSETS / "food.css").read_text(encoding="utf-8")
+_FOOD_HTML = (_PREP_ASSETS / "food.html").read_text(encoding="utf-8")
+_FOOD_JS = (_PREP_ASSETS / "groceries.js").read_text(encoding="utf-8").replace(
+    "__STORMLAMP_PACKAGES__",
+    json.dumps([asdict(item) for item in PACKAGES], separators=(",", ":")).replace("</", "<\\/"),
+)
+_FOOD_JS += (_PREP_ASSETS / "food_editor.js").read_text(encoding="utf-8")
+
+_SCRIPT = HOUSEHOLD_JS + SUPPLIES_JS + _FOOD_JS + r"""
 (function () {
   "use strict";
 
-  const {computeHouseholdPlan, roundHalfUp, fmtNum, GAL_TO_L, LB_PER_KG, DOG_LB} = window.StormlampSupplies;
+  const {roundHalfUp, fmtNum, GAL_TO_L, LB_PER_KG, DOG_LB} = window.StormlampSupplies;
+  const food = window.StormlampFood;
+  const computeHouseholdPlan = food.plan;
   const household = window.StormlampHousehold;
 
   window.StormlampPrep = {
@@ -932,11 +923,36 @@ _SCRIPT = HOUSEHOLD_JS + SUPPLIES_JS + r"""
       meds: new Set(),
       conds: new Set(),
       foodModeOverride: null,
+      noCookDays: null,
+      pantry: null,
       checked: {}
     };
   }
 
   let state;
+  let foodProgress;
+
+  const editor = window.StormlampFoodEditor(
+    function (mode, days) {
+      state.foodModeOverride = mode;
+      state.noCookDays = days;
+      render();
+      saveState();
+    },
+    function (rows, goal) {
+      // Freeze the other quantities as soon as someone edits a food or inventory.
+      // Only an explicit Update mix or Keep list accepts a changed household goal.
+      state.pantry = {rows, goal: goal ?? state.pantry?.goal ?? computeHouseholdPlan(state).goal};
+      render();
+      saveState();
+    }
+  );
+
+  function foodWeight(p) {
+    if (p.totalFoodLb === null) return "";
+    return state.unit === "metric" ? "~" + fmtNum(p.totalFoodKg, 1) + " kg" :
+      "~" + fmtNum(p.totalFoodLb, 1) + " lb";
+  }
 
   function fmtVol(gal, dec) {
     const l = gal * GAL_TO_L;
@@ -1023,14 +1039,15 @@ _SCRIPT = HOUSEHOLD_JS + SUPPLIES_JS + r"""
   }
 
   const BUILTIN_SPECS = __STORMLAMP_PREP_SPECS__;
+  const NO_COOK_FOOD_NOTE = __STORMLAMP_NO_COOK_NOTE__;
   const openDrawers = new Set();
   let customDrawerRenderer = null;
 
   let currentVisibleKeys = [];
 
   function updateProgress() {
-    const total = currentVisibleKeys.length;
-    const done = currentVisibleKeys.filter(function (k) { return !!state.checked[k]; }).length;
+    const total = currentVisibleKeys.length + foodProgress.count;
+    const done = currentVisibleKeys.filter(k => state.checked[k]).length + foodProgress.stocked;
     document.getElementById("sum-progress").textContent = done + " / " + total + " ready";
     const pct = total ? Math.round((done / total) * 100) + "%" : "0%";
     document.getElementById("progress-fill").style.width = pct;
@@ -1166,7 +1183,7 @@ _SCRIPT = HOUSEHOLD_JS + SUPPLIES_JS + r"""
     if (state.gear.has("outdoor_stove")) cookLabels.push("Camp stove");
     if (state.gear.has("wood_stove")) cookLabels.push("Wood stove");
     if (cookLabels.length) parts.push(cookLabels.join(" + "));
-    else parts.push("No off-grid stove");
+    else parts.push("No stove selected");
     if (state.gear.has("battery_solar")) parts.push("Battery/Solar");
     if (state.gear.has("generator")) parts.push("Generator");
     const extras = (state.pregnantOrNursing ? 1 : 0) + state.meds.size + state.conds.size;
@@ -1191,6 +1208,8 @@ _SCRIPT = HOUSEHOLD_JS + SUPPLIES_JS + r"""
     if (!document.body.classList.contains("invalid-days") && document.activeElement !== cd) {
       cd.value = String(p.d);
     }
+
+    if (document.activeElement !== foodDuration) foodDuration.value = p.d;
 
     const showInfant = state.infants > 0;
     const showDog = state.dogs > 0;
@@ -1230,8 +1249,6 @@ _SCRIPT = HOUSEHOLD_JS + SUPPLIES_JS + r"""
 
     document.getElementById("unit-us").classList.toggle("active", state.unit === "us");
     document.getElementById("unit-metric").classList.toggle("active", state.unit === "metric");
-    document.getElementById("food-mode-mix").classList.toggle("active", p.mode === "mix");
-    document.getElementById("food-mode-nocook").classList.toggle("active", p.mode === "no_cook");
   }
 
   function render() {
@@ -1246,12 +1263,11 @@ _SCRIPT = HOUSEHOLD_JS + SUPPLIES_JS + r"""
     document.getElementById("sum-water").textContent = fmtVolShort(p.totalGal, p.totalGal < 10 ? 1 : 0);
     document.getElementById("sum-water-sub").textContent =
       fmtVolShort(p.dailyGal, 1) + "/day \u00b7 weighs ~" + fmtWt(p.totalWaterLb, 0);
-    document.getElementById("sum-food").textContent = "~" + fmtWt(p.totalFoodLb, 0);
-    const modeSub = p.mode === "mix" && p.stapleDays > 0
-      ? p.noCookDays + "d no-cook + " + p.stapleDays + "d staples"
-      : "no-cook";
+    const covered = food.coverage(p.totals.full, p.dailyKcal);
+    const withoutCooking = food.coverage(p.totals.coldFull, p.dailyKcal);
+    document.getElementById("sum-food").textContent = covered;
     document.getElementById("sum-food-sub").textContent =
-      fmtNum(p.dailyKcal, 0) + " kcal/day \u00b7 " + modeSub;
+      withoutCooking + " without cooking" + (foodWeight(p) ? " · " + foodWeight(p) : "");
 
     // Print header metadata
     const hhParts = [];
@@ -1325,8 +1341,12 @@ _SCRIPT = HOUSEHOLD_JS + SUPPLIES_JS + r"""
     ]);
 
     // 2. Food
+    foodProgress = p.totals;
+    editor.render(p, state.unit === "metric", state.foodModeOverride === "no_cook");
     document.getElementById("food-meta").textContent =
-      fmtNum(p.dailyKcal, 0) + " kcal/day \u00b7 ~" + fmtWt(p.totalFoodLb, 0) + " total";
+      fmtNum(p.dailyKcal, 0) + " kcal/day · " + p.d + "-day goal";
+    document.getElementById("food-print-goal").textContent =
+      "Goal of " + food.days(p.noCookDays) + " without cooking";
 
     const foodNotes = [];
     const aptCombustion = p.dwelling === "apartment" &&
@@ -1338,66 +1358,24 @@ _SCRIPT = HOUSEHOLD_JS + SUPPLIES_JS + r"""
         text: "Use camp stoves and charcoal/propane grills outdoors only \u2014 never " +
           "inside, in a garage, or on an apartment balcony."
       });
-    } else if (p.mode === "mix" && !p.cooking) {
+    } else if (!p.cooking && p.groceries.some(f => !f.ready && f.plan)) {
       foodNotes.push({
         type: "info",
-        lead: "Cooking note:",
-        text: "Dry staples like rice and beans need heat and extra water. Without an " +
-          "off-grid stove, switch to All no-cook above or lean toward canned beans " +
-          "and ready-to-eat meals."
+        lead: "No stove selected.",
+        text: p.noCookDays === p.d
+          ? "Your list still includes food that needs cooking. Check the quantities under Plan."
+          : "Rice and dry beans need heat and extra water. If you can't cook, choose All no-cook."
       });
     }
     renderNotes("food-notes", foodNotes);
 
     const foodItems = [];
-    if (p.dailyKcal > 0 && p.noCookDays > 0) {
-      const approxCans = Math.max(4, Math.round(p.noCookLb * 1.1));
-      foodItems.push({
-        id: "nocook_food",
-        title: "Ready-to-eat / no-cook food (" + p.noCookDays + (p.noCookDays === 1 ? " day)" : " days)"),
-        qty: "~" + fmtWt(p.noCookLb, 0),
-        note: "Needs no heat or extra water: ~" + approxCans +
-          " cans/pouches (tuna, chicken, chili, beans, soup), plus peanut/seed butter, " +
-          "crackers, granola, and canned fruit."
-      });
+    if (p.groceries.some(f => f.unit === "can" && food.stock(f))) {
       foodItems.push({
         id: "can_opener",
         title: "Manual can opener",
         qty: "1\u20132",
-        note: "Essential for canned goods when the power is out."
-      });
-    }
-    if (p.dailyKcal > 0 && p.stapleDays > 0) {
-      const bagUnitLb = state.unit === "metric" ? 22.0462 : 20;
-      const bagCount = Math.max(1, Math.ceil(p.grainsLb / bagUnitLb));
-      const bagLabel = state.unit === "metric" ? "10 kg" : "20 lb";
-      const bagHint = p.grainsLb >= 14
-        ? "about " + bagCount + "\u00d7 " + bagLabel + " bag" + (bagCount > 1 ? "s" : "")
-        : "a few standard bags/boxes";
-      const oilQt = Math.max(0.5, roundHalfUp(p.oilLb / 2.0, 1));
-      const oilL = Math.max(0.5, roundHalfUp((p.oilLb / 2.0) * 0.95, 1));
-      const oilHint = state.unit === "metric" ? "~" + oilL + " L" : "~" + oilQt + " qt";
-
-      foodItems.push({
-        id: "staple_grains",
-        title: "Grains & carbs (" + p.stapleDays + " days)",
-        qty: "~" + fmtWt(p.grainsLb, 0),
-        note: "Parboiled/white rice, rolled oats, or pasta (" + bagHint +
-          "). Fast-cooking rice and oats save fuel and water."
-      });
-      foodItems.push({
-        id: "staple_protein",
-        title: "Beans, lentils & pantry protein (" + p.stapleDays + " days)",
-        qty: "~" + fmtWt(p.proteinLb, 0) + " dry eq.",
-        note: "Split red lentils, quick-cook beans, nut/seed butter, or canned beans & " +
-          "meat (canned saves cooking water/fuel; dry weighs ~3\u00d7 less)."
-      });
-      foodItems.push({
-        id: "staple_fats_basics",
-        title: "Cooking oil, salt, sugar & daily multivitamins",
-        qty: oilHint + " oil",
-        note: "Plus ~" + fmtWt(Math.max(1, p.sugarLb), 0) + " sugar/honey, salt (" +
-          Math.round(p.saltG) + " g+), spices, coffee/tea, and multivitamins."
+        note: NO_COOK_FOOD_NOTE
       });
     }
     if (p.infants > 0 && p.infantFeeding !== "breastfed") {
@@ -1763,18 +1741,25 @@ _SCRIPT = HOUSEHOLD_JS + SUPPLIES_JS + r"""
       "HOUSEHOLD SUPPLY CHECKLIST (" + p.d + " days)",
       "Household: " + hhLine + " | " + p.dwelling,
       "Totals: Water " + fmtVol(p.totalGal, 0) + " (~" + fmtWt(p.totalWaterLb, 0) +
-        ") | Food ~" + fmtWt(p.totalFoodLb, 0) + " (" + fmtNum(p.dailyKcal, 0) + " kcal/day)",
+        ") | Food " + fmtNum(p.dailyKcal, 0) + " kcal/day" +
+        (foodWeight(p) ? " (" + foodWeight(p) + ")" : ""),
       ""
     ];
     document.querySelectorAll("section.plan-sec").forEach(function (sec) {
       const h = sec.querySelector("h2");
       if (h) lines.push(h.textContent.toUpperCase());
+      if (sec.id === "sec-food") {
+        lines.push(...food.text(p, state.unit === "metric"));
+        const notes = document.getElementById("food-notes").innerText;
+        if (notes) lines.push(notes);
+      }
       sec.querySelectorAll("li.check-item").forEach(function (li) {
         const mark = li.querySelector("input").checked ? "[x]" : "[ ]";
         const title = li.querySelector(".item-title").textContent;
         const qtyEl = li.querySelector(".item-qty");
         const qty = qtyEl ? qtyEl.textContent : "";
         lines.push("  " + mark + " " + title + (qty ? " \u2014 " + qty : ""));
+        if (li.dataset.itemId === "can_opener") lines.push("      " + NO_COOK_FOOD_NOTE);
       });
       lines.push("");
     });
@@ -1787,18 +1772,14 @@ _SCRIPT = HOUSEHOLD_JS + SUPPLIES_JS + r"""
       p.adults + " adult(s), " + p.children + " child(ren), " + p.infants + " infant(s), " +
       p.dogs + " dog(s), " + p.cats + " cat(s)";
     const home = p.dwelling === "apartment" ? "an apartment" : "a house";
-    const foodPlan = p.mode === "mix" && p.stapleDays > 0
-      ? p.noCookDays + " days no-cook + " + p.stapleDays + " days cooked staples"
-      : "all no-cook";
+    const foodPlan = "include " + food.days(p.noCookDays) + " without cooking";
     return [
       "Help me customize this " + p.d + "-day household supply plan for my family.",
       "Household: " + hhLine + ", living in " + home + ".",
       "Baselines: " + fmtVol(p.totalGal, 0) + " water (~" + fmtWt(p.totalWaterLb, 0) + "), " +
-        fmtNum(p.dailyKcal, 0) + " kcal/day (~" + fmtWt(p.totalFoodLb, 0) +
-        " food, " + foodPlan + ").",
+        fmtNum(p.dailyKcal, 0) + " kcal/day. Please " + foodPlan + ".",
       "Setup: " + document.getElementById("setup-summary-tags").textContent + ".",
-      "Please suggest a grocery shopping list matching these totals " +
-        "(accounting for our preferences and allergies below) and flag what to buy first:"
+      __STORMLAMP_GROCERY_REQUEST__
     ].join("\n");
   }
 
@@ -1836,12 +1817,16 @@ _SCRIPT = HOUSEHOLD_JS + SUPPLIES_JS + r"""
   }
 
   function saveState(changedDwelling) {
-    household.savePlanner({
+    const saved = household.savePlanner({
       ...state,
       gear: Array.from(state.gear),
       meds: Array.from(state.meds),
       conds: Array.from(state.conds)
     }, changedDwelling);
+    const warning = document.getElementById("food-storage");
+    warning.hidden = saved;
+    warning.textContent = saved ? "" :
+      "This browser couldn't save your changes. Copy or print the list before leaving.";
   }
 
   function restoreState() {
@@ -1866,6 +1851,10 @@ _SCRIPT = HOUSEHOLD_JS + SUPPLIES_JS + r"""
     if (saved.foodModeOverride === "mix" || saved.foodModeOverride === "no_cook") {
       state.foodModeOverride = saved.foodModeOverride;
     }
+    if (Number.isInteger(saved.noCookDays) && saved.noCookDays >= 0 && saved.noCookDays <= state.days) {
+      state.noCookDays = saved.noCookDays;
+    }
+    state.pantry = food.restore(saved.pantry);
     if (saved.checked && typeof saved.checked === "object") state.checked = saved.checked;
   }
 
@@ -1878,12 +1867,25 @@ _SCRIPT = HOUSEHOLD_JS + SUPPLIES_JS + r"""
   });
 
   const duration = document.getElementById("custom-days");
+  const foodDuration = document.getElementById("food-duration");
+  foodDuration.onfocus = () => foodDuration.select();
+  foodDuration.oninput = () => {
+    if (foodDuration.validity.valid) {
+      duration.value = foodDuration.value;
+      setDuration();
+    }
+  };
+  foodDuration.onblur = () => { foodDuration.value = state.days; };
+  foodDuration.onkeydown = e => { if (e.key === "Enter") foodDuration.blur(); };
   function setDuration() {
     const valid = duration.validity.valid && Number.isInteger(duration.valueAsNumber);
     document.body.classList.toggle("invalid-days", !valid);
     duration.setAttribute("aria-invalid", String(!valid));
     document.getElementById("days-error").hidden = valid;
-    if (valid) state.days = duration.valueAsNumber;
+    if (valid && state.days !== duration.valueAsNumber) {
+      state.days = duration.valueAsNumber;
+      state.noCookDays = null;
+    }
     render();
     if (valid) saveState();
   }
@@ -1940,7 +1942,6 @@ _SCRIPT = HOUSEHOLD_JS + SUPPLIES_JS + r"""
     btn.addEventListener("click", function () {
       const g = btn.dataset.gear;
       if (state.gear.has(g)) state.gear.delete(g); else state.gear.add(g);
-      state.foodModeOverride = null;
       render(); saveState();
     });
   });
@@ -1957,13 +1958,6 @@ _SCRIPT = HOUSEHOLD_JS + SUPPLIES_JS + r"""
       if (state.conds.has(c)) state.conds.delete(c); else state.conds.add(c);
       render(); saveState();
     });
-  });
-
-  document.getElementById("food-mode-mix").addEventListener("click", function () {
-    state.foodModeOverride = "mix"; render(); saveState();
-  });
-  document.getElementById("food-mode-nocook").addEventListener("click", function () {
-    state.foodModeOverride = "no_cook"; render(); saveState();
   });
 
   document.getElementById("btn-print-top").addEventListener("click", function () { window.print(); });
@@ -2272,12 +2266,16 @@ def render_prep_planner_page(
             "or budget."
         )
     resolved_export_hint = export_hint if export_hint is not None else default_prompt_hint
+    can_sources = refs.get("can_sizes", "Iowa State Extension on beans and UGA Extension on food storage")
+    calorie_sources = refs.get("calories", "USDA FoodData Central and the FDA Nutrition Facts label guide")
     gear_href_prefix = "/emergency/gear" if (not static_site and nav_html is None) else ""
     specs_json = json.dumps(
         get_prep_buying_specs_payload(gear_path=gear_path, gear_href_prefix=gear_href_prefix),
         separators=(",", ":"),
     ).replace("</", "<\\/")
-    script_body = _SCRIPT.replace("__STORMLAMP_PREP_SPECS__", specs_json)
+    script_body = _SCRIPT.replace("__STORMLAMP_NO_COOK_NOTE__", json.dumps(NO_COOK_FOOD_NOTE))
+    script_body = script_body.replace("__STORMLAMP_GROCERY_REQUEST__", json.dumps(GROCERY_LIST_REQUEST))
+    script_body = script_body.replace("__STORMLAMP_PREP_SPECS__", specs_json)
     head_extra = f"\n{extra_head_html}" if extra_head_html else ""
     css_body = f"{_CSS}\n{extra_css}" if extra_css else _CSS
     body_end_extra = f"\n{extra_body_end_html}" if extra_body_end_html else ""
@@ -2322,6 +2320,7 @@ def render_prep_planner_page(
         <button type="button" class="pill" data-days="30">30d</button>
         <button type="button" class="pill" data-days="60">60d</button>
         <button type="button" class="pill" data-days="90">90d</button>
+        <button type="button" class="pill" data-days="180">180d</button>
         <label class="custom-days">
           <span>Custom:</span>
           <input type="number" id="custom-days" min="1" max="730" value="14"
@@ -2404,7 +2403,7 @@ def render_prep_planner_page(
       <summary>
         <span class="summary-left">
           <span>Home, gear &amp; special needs</span>
-          <span class="summary-tags" id="setup-summary-tags">House &middot; No off-grid stove</span>
+          <span class="summary-tags" id="setup-summary-tags">House &middot; No stove selected</span>
         </span>
         <span class="chev">&#9660;</span>
       </summary>
@@ -2461,7 +2460,7 @@ def render_prep_planner_page(
       <span class="stat-sub" id="sum-water-sub">&mdash;</span>
     </div>
     <div class="stat">
-      <span class="stat-k">Total Food (<span id="sum-days-f">14</span>d)</span>
+      <span class="stat-k">Fully stocked (<span id="sum-days-f">14</span>d goal)</span>
       <span class="stat-v" id="sum-food">&mdash;</span>
       <span class="stat-sub" id="sum-food-sub">&mdash;</span>
     </div>
@@ -2498,13 +2497,11 @@ def render_prep_planner_page(
       <div>
         <h2>2. Food</h2>
         <div class="sec-meta" id="food-meta"></div>
+        <div class="sec-meta print-goal" id="food-print-goal"></div>
       </div>
-      <div class="mode-toggle" role="group" aria-label="Food style">
-        <button type="button" id="food-mode-mix">Mix (no-cook + staples)</button>
-        <button type="button" id="food-mode-nocook" class="active">All no-cook</button>
-      </div>
+      <button class="btn primary" id="food-add" type="button" aria-haspopup="dialog">+ Add food</button>
     </div>
-    <div id="food-notes"></div>
+    {_FOOD_HTML}
     <ul class="checklist" id="list-food"></ul>
     <div class="ref-links">
       <span>Guides:</span>
@@ -2589,16 +2586,22 @@ def render_prep_planner_page(
         ~1 oz per lb of pet body weight per day. Water weighs 8.34 lb/gal (1 kg/L).
       </li>
       <li>
-        <strong>Calories &amp; food weight:</strong> Grounded in USDA / WHO emergency
-        baselines &mdash; 2,100 kcal/day per adult, 1,500 kcal/day per child (1&ndash;12),
-        and +400 kcal/day if pregnant or nursing. Ready-to-eat packaged food averages ~2 lb
-        (0.9 kg) per 2,100 kcal; dry pantry staples (grains, legumes, oil, salt/sugar)
-        average ~1.2 lb (0.55 kg) per 2,100 kcal.
+        <strong>Food estimates.</strong> We use 2,100 calories per adult per day, 1,500 per
+        child ages 1&ndash;12, and 400 extra during pregnancy or nursing. Days of food measure
+        calories alone. Check the package for serving sizes and cooking instructions.
+        Select a food to replace an estimate with the calories for your whole package.
+        See {calorie_sources}.
       </li>
       <li>
-        <strong>No artificial caps:</strong> Every total reflects the exact number of days
-        you enter. Weight and storage notes show where jugs get heavy so you can decide how much
-        to store vs. filter or replenish.
+        <strong>Without cooking.</strong> The suggested mix starts with 14 days of ready-to-eat
+        food or your full plan if it's shorter. Each additional week adds about two more
+        no-cook days. Adjust the slider to fit your household. The list rounds to whole
+        packages. Extra food you already have counts toward your total.
+      </li>
+      <li>For can sizes, see {can_sources}.</li>
+      <li>
+        <strong>Food weight.</strong> The estimate uses package sizes and excludes containers.
+        If a package weight is unknown, the planner leaves the total weight blank.
       </li>
       <li>
         <strong>Grounded in real prolonged disruptions:</strong> Alongside official FEMA, WHO,
