@@ -1783,37 +1783,38 @@ _SCRIPT = HOUSEHOLD_JS + SUPPLIES_JS + _FOOD_JS + r"""
     ].join("\n");
   }
 
-  function showToast(msg) {
-    const t = document.getElementById("toast");
+  function showToast(msg, t = document.getElementById("toast")) {
+    clearTimeout(t.clearMessage);
     t.textContent = msg;
-    setTimeout(function () { if (t.textContent === msg) t.textContent = ""; }, 2600);
+    t.clearMessage = setTimeout(function () { t.textContent = ""; }, 2600);
   }
 
-  function fallbackCopy(text, okMsg) {
+  function fallbackCopy(text) {
+    const ta = document.createElement("textarea");
+    const focused = document.activeElement;
     try {
-      const ta = document.createElement("textarea");
       ta.value = text;
       ta.style.position = "fixed";
       ta.style.opacity = "0";
       document.body.appendChild(ta);
       ta.focus();
       ta.select();
-      const ok = document.execCommand("copy");
-      document.body.removeChild(ta);
-      showToast(ok ? okMsg : "Could not copy automatically.");
+      return document.execCommand("copy");
     } catch (_) {
-      showToast("Could not copy automatically.");
+      return false;
+    } finally {
+      ta.remove();
+      focused?.focus({preventScroll: true});
     }
   }
 
-  function copyStr(str, okMsg) {
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(str)
-        .then(function () { showToast(okMsg); })
-        .catch(function () { fallbackCopy(str, okMsg); });
-    } else {
-      fallbackCopy(str, okMsg);
+  async function copyStr(str, okMsg, status) {
+    try {
+      await navigator.clipboard.writeText(str);
+    } catch (_) {
+      if (!fallbackCopy(str)) return showToast("Could not copy.", status);
     }
+    showToast(okMsg, status);
   }
 
   function saveState(changedDwelling) {
@@ -1962,6 +1963,12 @@ _SCRIPT = HOUSEHOLD_JS + SUPPLIES_JS + _FOOD_JS + r"""
 
   document.getElementById("btn-print-top").addEventListener("click", function () { window.print(); });
   document.getElementById("btn-print").addEventListener("click", function () { window.print(); });
+  document.getElementById("food-copy").addEventListener("click", function () {
+    const list = food.shoppingList(computeHouseholdPlan(state), state.unit === "metric");
+    const status = document.getElementById("food-copy-status");
+    if (!list) return showToast("Nothing to buy.", status);
+    copyStr(list, "List copied.", status);
+  });
   document.getElementById("btn-copy-top").addEventListener("click", function () {
     copyStr(buildPlainText(), "Checklist copied.");
   });
@@ -2499,7 +2506,13 @@ def render_prep_planner_page(
         <div class="sec-meta" id="food-meta"></div>
         <div class="sec-meta print-goal" id="food-print-goal"></div>
       </div>
-      <button class="btn primary" id="food-add" type="button" aria-haspopup="dialog">+ Add food</button>
+      <div class="mini-actions">
+        <div class="food-copy-action">
+          <span class="toast" id="food-copy-status" role="status"></span>
+          <button class="btn" id="food-copy" type="button"><span>Copy shopping list</span></button>
+        </div>
+        <button class="btn primary" id="food-add" type="button" aria-haspopup="dialog">+ Add food</button>
+      </div>
     </div>
     {_FOOD_HTML}
     <ul class="checklist" id="list-food"></ul>

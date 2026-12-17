@@ -23,8 +23,12 @@
 }
 #groceries button:disabled { color: var(--line-strong); cursor: default; }
 #sec-food :focus-visible { outline: 3px solid #538ccb; outline-offset: 2px; }
-#sec-food .sec-head { align-items: center; flex-wrap: nowrap; }
-#food-add { flex: none; }
+#sec-food .sec-head { align-items: center; }
+/* Display the live region over the button while keeping its accessible name stable. */
+.food-copy-action { display: grid; }
+.food-copy-action > * { grid-area: 1 / 1; }
+#food-copy-status { place-self: center; z-index: 1; pointer-events: none; color: var(--ink); }
+#food-copy-status:not(:empty) + #food-copy span { opacity: 0; }
 #food-meta { font-weight: 400; }
 @media screen {
   .print-goal { display: none; }
@@ -193,6 +197,7 @@ body:has(#food-editor[open]) { overflow: hidden; }
 }
 @media screen and (max-width: 620px) {
   #sec-food { padding: 12px 10px; }
+  #sec-food .mini-actions .btn { min-height: 36px; }
   .food-goals { font-size: 0.84rem; grid-template-columns: 1fr auto 48px; gap: 6px; }
   .food-duration { margin: 0; gap: 7px; }
   #food-duration { width: 48px; }
@@ -214,6 +219,16 @@ body:has(#food-editor[open]) { overflow: hidden; }
   #food-editor .buttons { gap: 4px; font-size: 0.8rem; }
   #food-editor .buttons button { padding-inline: 6px; }
 }
+@media screen and (max-width: 500px) {
+  #sec-food .sec-head > div:first-child {
+    display: flex;
+    align-items: baseline;
+    gap: 0 0.65rem;
+    flex-wrap: wrap;
+  }
+  #sec-food .mini-actions { width: 100%; }
+  #sec-food .mini-actions > * { flex: auto; }
+}
 @media screen and (max-width: 370px) {
   .food-goals { font-size: 0.8rem; }
   .food-grid { grid-template-columns: minmax(0, 1fr) 44px 44px 36px; gap: 5px; }
@@ -226,7 +241,7 @@ body:has(#food-editor[open]) { overflow: hidden; }
   .food-row, .food-row :focus, #food-list h3 button { scroll-margin-top: 0; }
 }
 @media print {
-  #sec-food #food-add, .food-goals, #food-proposal, #food-editor, #food-storage,
+  .food-goals, #food-proposal, #food-editor, #food-storage,
   #food-list .step :is(input, button), #food-list svg, .food-summary i,
   .food-row.unused, .food-help, #food-list h3.unused { display: none; }
   .food-header { position: static; break-after: avoid; }

@@ -97,7 +97,7 @@ window.StormlampFood = (function () {
     return Number(match[1]) * {oz: 1/16, lb: 1, lbs: 1, g: 1/453.59237, kg: 1000/453.59237, qt: 872/453.59237}[unit];
   }
 
-  function pack(f, metric) {
+  function pack(f, metric, quantity = 1) {
     const lb = pounds(f);
     let size = f.size;
     if (metric && lb !== null && /(?:lb|lbs|oz|qt)$/i.test(size)) {
@@ -105,7 +105,35 @@ window.StormlampFood = (function () {
       size = /qt$/i.test(size) ? (parseFloat(size) * 0.946).toFixed(2) + " L" :
         kg < 1 ? Math.round(kg * 1000) + " g" : Number(kg.toFixed(2)) + " kg";
     }
-    return [size, f.unit].filter(Boolean).join(" ");
+    return [size, quantity === 1 ? f.unit : units[f.unit]].filter(Boolean).join(" ");
+  }
+
+  const starters = "Other starter foods";
+  function groupName(item) {
+    if (!item.fixed && !stock(item)) return starters;
+    return templates.get(item.key)?.group || "Other foods";
+  }
+
+  function groups(items) {
+    const result = new Map(catalog.map(f => [f.group, []]));
+    result.set("Other foods", []);
+    result.set(starters, []);
+    for (const item of items) result.get(groupName(item)).push(item);
+    return result;
+  }
+
+  function shoppingList(p, metric) {
+    const lines = [];
+    for (const [group, members] of groups(p.groceries.filter(buy))) {
+      if (!members.length) continue;
+      if (lines.length) lines.push("");
+      lines.push(group);
+      for (const f of members) {
+        const n = buy(f);
+        lines.push("☐ " + f.name + " — " + n + (f.size ? " × " : " ") + pack(f, metric, n));
+      }
+    }
+    return lines.join("\n");
   }
 
   function progress(items) {
@@ -179,5 +207,6 @@ window.StormlampFood = (function () {
     return lines;
   }
 
-  return {catalog, templates, units, maxCount, count, stock, buy, days, restore, pack, progress, plan, coverage, shortfall, missing, text};
+  return {catalog, templates, units, maxCount, count, stock, buy, days, restore, pack, groupName, groups,
+    progress, plan, coverage, shortfall, missing, text, shoppingList};
 })();

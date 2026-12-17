@@ -5,7 +5,6 @@ window.StormlampFoodEditor = function (setGoal, saveRows) {
   const food = window.StormlampFood;
   const $ = id => document.getElementById("food-" + id);
   const rows = new Map();
-  const starters = "Other starter foods";
   const closed = new Set();
   const sections = [];
   const range = $("mix");
@@ -47,11 +46,6 @@ window.StormlampFoodEditor = function (setGoal, saveRows) {
     plus.onclick = () => change(item[key] + 1);
   }
 
-  function groupName(item) {
-    if (!item.fixed && !food.stock(item)) return starters;
-    return food.templates.get(item.key)?.group || "Other foods";
-  }
-
   function addSection(name, members) {
     const heading = document.createElement("h3");
     const toggle = document.createElement("button");
@@ -85,11 +79,7 @@ window.StormlampFoodEditor = function (setGoal, saveRows) {
     $("list").replaceChildren();
     rows.clear();
     sections.length = 0;
-    const groups = new Map(food.catalog.map(f => [f.group, []]));
-    groups.set("Other foods", []);
-    groups.set(starters, []);
-    for (const item of items) groups.get(groupName(item)).push(item);
-    for (const [group, members] of groups) {
+    for (const [group, members] of food.groups(items)) {
       if (!members.length) continue;
       const panel = addSection(group, members);
       for (const item of members) {
@@ -299,7 +289,7 @@ window.StormlampFoodEditor = function (setGoal, saveRows) {
     if (editing) items[items.indexOf(editing)] = item;
     else items.splice(copyOf ? items.indexOf(copyOf) + 1 : items.length, 0, item);
     dialog.close();
-    closed.delete(groupName(item));
+    closed.delete(food.groupName(item));
     saveRows(items);
     const row = rows.get(item);
     row.querySelector(editing ? ".product" : ".plan input").focus({preventScroll: true});

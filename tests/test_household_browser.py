@@ -149,11 +149,15 @@ def test_food_goals_ignore_gear_and_sync_between_tabs(page: pw.Page) -> None:
     assert other.input_value("#food-mix") == "12"
 
 
-def test_regular_can_example_survives_copy_and_print(page: pw.Page) -> None:
+def capture_clipboard(page: pw.Page) -> None:
     page.add_init_script(
         "Object.defineProperty(navigator, 'clipboard', "
         "{value: {writeText: async text => {window.copied = text;}}});"
     )
+
+
+def test_regular_can_example_survives_copy_and_print(page: pw.Page) -> None:
+    capture_clipboard(page)
     page.goto(ORIGIN + "prep/")
     page.click("#food-mode-mix")
     example = page.locator('[data-item-id="can_opener"] .item-note')
@@ -206,11 +210,72 @@ def test_groceries_count_surplus_keep_edits_and_save_locally(page: pw.Page) -> N
     pw.expect(rice.locator(".pack")).to_have_text("9.07 kg bag")
 
 
-def test_food_groups_fold_independently_without_changing_the_list(page: pw.Page) -> None:
-    page.add_init_script(
-        "Object.defineProperty(navigator, 'clipboard', "
-        "{value: {writeText: async text => {window.copied = text;}}});"
+def test_shopping_list_copies_only_packages_still_needed(page: pw.Page) -> None:
+    capture_clipboard(page)
+    page.goto(ORIGIN + "prep/")
+    page.fill("#food-duration", "180")
+    for row in page.locator("#food-list .food-row").all():
+        row.locator(".have input").fill(row.locator(".plan input").input_value())
+    page.get_by_label("Rolled oats, Have", exact=True).fill("9")
+    page.get_by_label("White rice, Have", exact=True).fill("2")
+    page.get_by_label("Pasta, Have", exact=True).fill("22")
+    page.get_by_label("Canned beans, Have", exact=True).fill("51")
+    grains = page.get_by_role("button", name="Grains & pasta")
+    grains.click()
+    copy = page.get_by_role("button", name="Copy shopping list")
+    copy.click()
+    expected = (
+        "Grains & pasta\n☐ White rice — 4 \u00d7 20 lb bags\n☐ Pasta — 2 \u00d7 1 lb boxes\n\n"
+        "Beans, meat & fish\n☐ Canned beans — 1 \u00d7 15 oz can"
     )
+    assert page.evaluate("window.copied") == expected
+    status = page.locator(".food-copy-action > [role=status]")
+    pw.expect(status).to_have_text("List copied.")
+    pw.expect(copy).to_have_accessible_name("Copy shopping list")
+    pw.expect(grains).to_have_attribute("aria-expanded", "false")
+    page.click("#unit-metric")
+    copy.press("Enter")
+    assert "☐ White rice — 4 \u00d7 9.07 kg bags" in page.evaluate("window.copied")
+
+    grains.click()
+    page.get_by_label("White rice, Have", exact=True).fill("6")
+    page.get_by_label("Pasta, Have", exact=True).fill("24")
+    page.get_by_label("Canned beans, Have", exact=True).fill("52")
+    page.evaluate("window.copied = 'previous clipboard contents'")
+    copy.click()
+    pw.expect(status).to_have_text("Nothing to buy.")
+    assert page.evaluate("window.copied") == "previous clipboard contents"
+    page.emulate_media(media="print")
+    pw.expect(page.locator("#food-copy")).to_be_hidden()
+    pw.expect(status).to_be_hidden()
+
+
+def test_shopping_list_without_clipboard_api(page: pw.Page) -> None:
+    page.goto(ORIGIN + "prep/")
+    page.click("#food-add")
+    page.fill("#food-name", "Flatbread")
+    page.click("#food-save")
+    page.get_by_label("Flatbread, Plan", exact=True).fill("3")
+    page.evaluate("""() => {
+        Object.defineProperty(navigator, 'clipboard', {value: undefined});
+        document.execCommand = command => {
+            window.copied = document.activeElement.value;
+            return command === 'copy';
+        };
+    }""")
+    copy = page.locator("#food-copy")
+    copy.click()
+    assert page.evaluate("window.copied").endswith("\n\nOther foods\n☐ Flatbread — 3 packages")
+    pw.expect(copy).to_be_focused()
+    pw.expect(page.locator("#food-copy-status")).to_have_text("List copied.")
+    page.evaluate("document.execCommand = () => false")
+    copy.click()
+    pw.expect(page.locator("#food-copy-status")).to_have_text("Could not copy.")
+    pw.expect(copy).to_be_focused()
+
+
+def test_food_groups_fold_independently_without_changing_the_list(page: pw.Page) -> None:
+    capture_clipboard(page)
     page.goto(ORIGIN + "prep/")
     starters = page.get_by_role("button", name="Other starter foods")
     assert page.locator('#food-list [aria-expanded="false"]').count() == 0
@@ -247,10 +312,7 @@ def test_food_groups_fold_independently_without_changing_the_list(page: pw.Page)
 
 def test_food_editor_and_copy_work_on_a_phone(page: pw.Page) -> None:
     page.set_viewport_size({"width": 360, "height": 740})
-    page.add_init_script(
-        "Object.defineProperty(navigator, 'clipboard', "
-        "{value: {writeText: async text => {window.copied = text;}}});"
-    )
+    capture_clipboard(page)
     page.goto(ORIGIN + "prep/")
     page.locator("#food-list .product").filter(has_text="Canned fruit").click()
     page.fill("#food-name", "Peaches")
@@ -280,6 +342,10 @@ def test_food_editor_and_copy_work_on_a_phone(page: pw.Page) -> None:
     page.get_by_label("Stew <sample>, Plan", exact=True).fill("20")
     assert page.inner_text("#food-full") == before
     pw.expect(page.locator("#food-missing")).to_be_visible()
+    page.click("#food-copy")
+    shopping = page.evaluate("window.copied")
+    assert "☐ Pears — 8 \u00d7 15 oz cans" in shopping
+    assert "☐ Stew <sample> — 20 \u00d7 16 oz cans" in shopping
     page.reload()
     page.locator("#food-list .product").filter(has_text="Stew <sample>").click()
     page.fill("#food-energy", "420")
