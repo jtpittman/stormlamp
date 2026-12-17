@@ -196,6 +196,17 @@ _SOURCE_LABELS: dict[str, str] = {
     "aap-fever-dose-charts": "AAP dose charts",
     "aap-who-hbb-2e": "AAP / WHO Helping Babies Breathe",
     "dhs-nifog": "DHS NIFOG Radio Guide",
+    "cdc-make-water-safe": "CDC Safe Water",
+    "red-cross-family-plan": "Red Cross Family Disaster Plan",
+    "cdc-mold-cleanup": "CDC Mold Cleanup, p. 4",
+    "cpsc-generator-hazards": "CPSC Portable Generator Hazards",
+    "phmsa-gas-leaks": "PHMSA Pipeline Leaks",
+    "esfi-downed-lines": "ESFI Downed Power Lines & Car Crashes",
+    "cdc-chemical-shelter": "CDC Chemical Shelter Guidance",
+    "fema-nuclear-detonation-3e": "FEMA Nuclear Detonation Guide",
+    "avma-first-aid": "AVMA Pet First Aid",
+    "vce-drinking-water-advisories": "Virginia Extension Water Advisories",
+    "rdpo-emergency-toilets": "RDPO Emergency Toilet Guidebook",
     "epa-emergency-water": "EPA Emergency Water Disinfection",
     "fema-food-water-emergency": "FEMA Food & Water in an Emergency",
     "hesperian-midwives": "Hesperian A Book for Midwives",
@@ -312,7 +323,8 @@ _CARD_DIAGRAMS: dict[str, str] = {
         "</div>"
     ),
     "fire-gas-co": (
-        '<div class="card-diagram" role="img" aria-label="Gas meter valve: parallel to pipe is ON, '
+        '<div class="card-diagram" role="img" aria-label="Only at utility direction. '
+        'Gas meter valve: parallel to pipe is ON, '
         'turn 1/4 turn with wrench until flat bar is crosswise (+) to pipe for OFF">'
         '<div class="diag-box">'
         '<svg width="110" height="42" viewBox="0 0 110 42" aria-hidden="true">'
@@ -321,7 +333,7 @@ _CARD_DIAGRAMS: dict[str, str] = {
         '<rect x="52" y="7" width="6" height="28" fill="#000"/>'
         "</svg>"
         '<span class="diag-cap">GAS ON: Bar in line with pipe</span></div>'
-        '<div class="diag-mid">1/4 TURN<br>WITH WRENCH<br><span aria-hidden="true">&#8594;</span></div>'
+        '<div class="diag-mid">ONLY IF THE GAS<br>COMPANY TELLS YOU<br>1/4 TURN &#8594;</div>'
         '<div class="diag-box">'
         '<svg width="110" height="42" viewBox="0 0 110 42" aria-hidden="true">'
         '<rect x="48" y="3" width="14" height="36" fill="#fff" stroke="#000" stroke-width="2.2"/>'

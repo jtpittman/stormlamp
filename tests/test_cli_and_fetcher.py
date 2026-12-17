@@ -44,6 +44,12 @@ def test_starter_downloads_are_pinned_without_first_use_trust() -> None:
     ]
     assert downloads
     assert [a.doc_id for a in downloads if not a.sha256] == []
+    for pack_id in ("tier1_food_outages", "tier1_household_safety"):
+        assert pack_id in ids
+        for artifact in manifest.get_pack(pack_id).artifacts:
+            if artifact.url.startswith("local://"):
+                source = repo_root() / artifact.url.removeprefix("local://")
+                assert hashlib.sha256(source.read_bytes()).hexdigest() == artifact.sha256
 
 
 @pytest.mark.parametrize(
@@ -55,6 +61,11 @@ def test_starter_downloads_are_pinned_without_first_use_trust() -> None:
         "bands = [[100, 0, 0]]",
         "bands = [[100, 0, 105]]",
         "bands = [[100]]\nscan_only = [25, 10, 15, 90]",
+        'bands = [[100]]\nscan_label = "Missing rectangle"',
+        "bands = [[100]]\ntable_rows = [[80]]",
+        "bands = [[100, 0, 50]]\ntable_rows = [[55, 40]]",
+        "bands = [[60], [100, 0, 50]]\ntable_rows = [[], [55]]",
+        "bands = [[60], [100, 0, 50]]\ntable_rows = [[85]]",
     ],
 )
 def test_invalid_pdf_reading_order_is_rejected(tmp_path: Path, layout: str) -> None:
@@ -310,7 +321,7 @@ def test_safe_extract_archive_blocks_zip_slip_symlinks_and_zip_bombs(tmp_path: P
 
 
 def test_cli_subcommands_end_to_end(
-    sample_clinical_corpus: Path,
+    eval_corpus: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
@@ -318,7 +329,7 @@ def test_cli_subcommands_end_to_end(
     assert len(manifest.packs) >= 8
 
     # 1. `packs`
-    rc = main(["--corpus-root", str(sample_clinical_corpus), "packs"])
+    rc = main(["--corpus-root", str(eval_corpus), "packs"])
     assert rc == 0
     packs_out = json.loads(capsys.readouterr().out)
     assert packs_out["pack_count"] == len(manifest.select_packs())
@@ -330,7 +341,7 @@ def test_cli_subcommands_end_to_end(
     rc = main(
         [
             "--corpus-root",
-            str(sample_clinical_corpus),
+            str(eval_corpus),
             "fetch",
             "--pack",
             "tier0_golden_minute_binder",
@@ -343,7 +354,7 @@ def test_cli_subcommands_end_to_end(
     rc = main(
         [
             "--corpus-root",
-            str(sample_clinical_corpus),
+            str(eval_corpus),
             "ingest",
             "--parser",
             "poppler-xml",
@@ -354,13 +365,13 @@ def test_cli_subcommands_end_to_end(
     assert rc == 0
     ingest_out = json.loads(capsys.readouterr().out)
     indexed = [r for r in ingest_out["results"] if r["status"] == "indexed"]
-    assert len(indexed) == 4
+    assert len(indexed) == 10
 
     # 4. `search`
     rc = main(
         [
             "--corpus-root",
-            str(sample_clinical_corpus),
+            str(eval_corpus),
             "search",
             "how much amoxicillin for a 12 kg child",
         ]
@@ -370,19 +381,19 @@ def test_cli_subcommands_end_to_end(
     assert s_out["tier1_hits"][0]["doc_id"] == "msf-essential-drugs"
 
     # 5. `doctor`
-    rc = main(["--corpus-root", str(sample_clinical_corpus), "doctor"])
+    rc = main(["--corpus-root", str(eval_corpus), "doctor"])
     assert rc == 0
     doc_out = json.loads(capsys.readouterr().out)
     assert doc_out["ok"] is True
 
     # 6. `eval --mode retrieval`
-    rc = main(["--corpus-root", str(sample_clinical_corpus), "eval", "--mode", "retrieval"])
+    rc = main(["--corpus-root", str(eval_corpus), "eval", "--mode", "retrieval"])
     assert rc == 0
     eval_out = json.loads(capsys.readouterr().out)
     assert eval_out["gate_passed"] is True
 
     # 7. `fetch` returns clean exit code 1 (not uncaught traceback) on `httpx.HTTPError`
-    bad_manifest_toml = sample_clinical_corpus / "bad-http-manifest.toml"
+    bad_manifest_toml = eval_corpus / "bad-http-manifest.toml"
     bad_manifest_toml.write_text(
         'schema_version = 1\nprofile_name = "bad"\ndescription = "bad"\n'
         '[[packs]]\nid = "pack_err"\ntitle = "Err"\ntier = 1\nkind = "pdf"\n'
@@ -392,7 +403,7 @@ def test_cli_subcommands_end_to_end(
         'url = "https://127.0.0.1:1/unreachable.pdf"\nsha256 = ""\n',
         encoding="utf-8",
     )
-    bad_env = sample_clinical_corpus / ".env.badhttp"
+    bad_env = eval_corpus / ".env.badhttp"
     monkeypatch.delenv("STORMLAMP_MANIFEST")
     bad_env.write_text(f"STORMLAMP_MANIFEST={bad_manifest_toml}\n", encoding="utf-8")
 
@@ -407,7 +418,7 @@ def test_cli_subcommands_end_to_end(
             "--dotenv",
             str(bad_env),
             "--corpus-root",
-            str(sample_clinical_corpus),
+            str(eval_corpus),
             "fetch",
             "--trust-first-use",
         ]

@@ -1,0 +1,2 @@
+# Preserve the exact bytes of the printable guides pinned in manifest.toml.
+binder/*.pdf binary

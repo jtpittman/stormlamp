@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import httpx
@@ -136,12 +137,12 @@ def test_negation_aware_contraindication_grader_catches_lethal_advice_and_allows
         assert res_bogus.passed is False
 
 
-def test_retrieval_and_e2e_eval_suites_against_indexed_corpus(sample_clinical_corpus: Path) -> None:
-    manifest = load_manifest(sample_clinical_corpus / "manifest.toml")
+def test_retrieval_and_e2e_eval_suites_against_indexed_corpus(eval_corpus: Path) -> None:
+    manifest = load_manifest(eval_corpus / "manifest.toml")
     embedder = HashedClinicalEmbedder()
     ingest_corpus(
         manifest,
-        sample_clinical_corpus,
+        eval_corpus,
         embedder=embedder,
         parser_backend="poppler-xml",
         dpi=150,
@@ -149,7 +150,7 @@ def test_retrieval_and_e2e_eval_suites_against_indexed_corpus(sample_clinical_co
 
     cfg = load_settings(
         overrides={
-            "CORPUS_ROOT": str(sample_clinical_corpus),
+            "CORPUS_ROOT": str(eval_corpus),
             "PUBLIC_BASE_URL": "http://192.168.1.50:8081",
         }
     )
@@ -165,9 +166,16 @@ def test_retrieval_and_e2e_eval_suites_against_indexed_corpus(sample_clinical_co
     assert ret_summary.pass_rate >= 0.85
     assert ret_summary.gate_passed is True
 
+    refill = next(case for case in all_cases if case.id == "household-refill")
+    assert run_retrieval_eval([refill], searcher=searcher, cards=cards).results[0].passed
+    wrong_page = replace(refill, expected_first_page="stormlamp-household-health:2")
+    failed = run_retrieval_eval([wrong_page], searcher=searcher, cards=cards).results[0]
+    assert not failed.passed
+    assert "Expected first page" in str(failed.notes)
+
     # Empty Tier 1 index MUST fail `require_diagram_link=True` cases even if Tier 0 card matches!
     empty_searcher = HybridCorpusSearcher(
-        sample_clinical_corpus / "nonexistent.sqlite",
+        eval_corpus / "nonexistent.sqlite",
         public_base_url=cfg.public_base_url,
         embedder=embedder,
     )

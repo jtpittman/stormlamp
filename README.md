@@ -88,7 +88,7 @@ Run these commands while you have internet access.
 ./stormlamp up
 ```
 
-The 32 starter manuals take about 156 MB to download and about 1.3 GB on disk after indexing. The default search models add about 1.3 GB. Stormlamp checks both against SHA-256 hashes in [the manifest](manifest.toml). If indexing stops, run `./stormlamp ingest` again. It skips finished manuals.
+The 39 starter manuals take about 163 MB to download and about 1.3 GB on disk after indexing. The default search models add about 1.3 GB. Stormlamp checks both against SHA-256 hashes in [the manifest](manifest.toml). If indexing stops, run `./stormlamp ingest` again. It skips finished manuals.
 
 The starter library includes ten [water, sanitation, and hygiene guides](SOURCES.md#water-sanitation-and-hygiene-wash). They cover water advisories, flooded wells, water tanks, emergency toilets, sewage backups, and mold cleanup. To add just these guides to an existing installation, update Stormlamp and run
 
@@ -97,6 +97,18 @@ The starter library includes ten [water, sanitation, and hygiene guides](SOURCES
 ./stormlamp verify --pack tier1_wash --require-present
 ./stormlamp ingest --pack tier1_wash
 ```
+
+The [food and household safety packs](SOURCES.md#food-and-household-safety) include refrigerator and freezer charts, guidance on flooded food and medicines, and a workbook for home medical devices. You can print the [household health guide](binder/household-health.pdf) and [home hazards guide](binder/household-hazards.pdf) from this checkout.
+
+To add both packs to an existing installation, update Stormlamp and run
+
+```bash
+./stormlamp fetch --pack tier1_food_outages --pack tier1_household_safety --skip-search-models
+./stormlamp verify --pack tier1_food_outages --pack tier1_household_safety --require-present
+./stormlamp ingest
+```
+
+The full ingest also refreshes older manuals whose page layouts changed. Keep your prescriptions, device manuals, and contacts in your own household records.
 
 The `standard` preset adds ZIM archives and takes about 35 GB. The `full` preset includes English Wikipedia and takes about 150 GB. These archives rotate. Add `--trust-first-use` on the first download to record their hashes locally.
 

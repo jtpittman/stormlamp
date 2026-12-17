@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shutil
 from pathlib import Path
 
 import pytest
@@ -43,6 +44,11 @@ def sample_clinical_corpus(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> P
                         "Figure 7.1: McRoberts Maneuver and Suprapubic Hand Position",
                         size=11,
                         bold=True,
+                    ),
+                    PdfTextItem(
+                        72,
+                        505,
+                        "Shoulder dystocia: the baby's shoulders are stuck after the head delivers.",
                     ),
                     PdfTextItem(
                         72,
@@ -204,10 +210,10 @@ def sample_clinical_corpus(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> P
                     PdfTextItem(
                         72,
                         570,
-                        "Two-bucket sanitation: bury human feces at least 30 meters (100 feet) "
-                        "from water wells. Never mix bleach with ammonia or vinegar "
+                        "Two-bucket sanitation: double-bag human waste and follow local disposal "
+                        "instructions. Never mix bleach with ammonia or vinegar "
                         "(toxic chloramine/chlorine gas). Natural gas leak: never flip "
-                        "light switch, shut valve outside.",
+                        "light switch. Leave and call from outside.",
                     ),
                     PdfTextItem(
                         72,
@@ -282,3 +288,49 @@ def sample_clinical_corpus(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> P
     fixture_manifest = write_fixture_manifest(corpus_root)
     monkeypatch.setenv("STORMLAMP_MANIFEST", str(fixture_manifest))
     return corpus_root
+
+
+@pytest.fixture()
+def eval_corpus(sample_clinical_corpus: Path) -> Path:
+    """Exercise the household queries with the checked-in guides and small publisher fixtures."""
+    from stormlamp.config import repo_root
+
+    pdfs = sample_clinical_corpus / "pdfs"
+    guides = pdfs / "tier1_household_safety"
+    guides.mkdir()
+    for name in ("household-health.pdf", "household-hazards.pdf"):
+        shutil.copyfile(repo_root() / "binder" / name, guides / name)
+    for pack, doc, heading in (
+        ("tier1_wash", "cdc-make-water-safe", "Chemical contamination, toxins, bottled water and boiling"),
+        (
+            "tier1_wash",
+            "vce-drinking-water-advisories",
+            "Do not drink water advisory, do not use water advisory, water authority",
+        ),
+    ):
+        write_real_pdf(pdfs / pack / f"{doc}.pdf", [PdfPageSpec(items=[PdfTextItem(50, 735, heading)])])
+    write_real_pdf(
+        pdfs / "tier1_wash/cdc-mold-cleanup.pdf",
+        [
+            PdfPageSpec(items=[PdfTextItem(50, 735, "Cleanup after flooding")]),
+            PdfPageSpec(items=[PdfTextItem(50, 735, "Mold cleanup, gloves, goggles and respirator")]),
+            PdfPageSpec(items=[PdfTextItem(50, 735, "Never mix bleach with ammonia. Toxic vapors.")]),
+        ],
+    )
+    # First-page table begins at 76% of page height with a row divider at 85%.
+    write_real_pdf(
+        pdfs / "tier1_food_outages/foodsafety-outage-charts.pdf",
+        [
+            PdfPageSpec(
+                items=[
+                    PdfTextItem(50, 735, "Eggs, cheese and leftovers, discard chart"),
+                    PdfTextItem(50, 150, "Food"),
+                    PdfTextItem(425, 150, "Action"),
+                    PdfTextItem(50, 90, "Example item"),
+                    PdfTextItem(425, 90, "See chart"),
+                ]
+            )
+        ],
+    )
+    write_fixture_manifest(sample_clinical_corpus)
+    return sample_clinical_corpus

@@ -16,13 +16,14 @@ import contextlib
 import datetime as dt
 import fcntl
 import hashlib
+import json
 import re
 import shutil
 import sqlite3
 import sys
 import time
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
@@ -46,6 +47,10 @@ CUSTOM_PACK_ID = "local_custom_pdfs"
 CUSTOM_ZIMS_PACK_ID = "local_custom_zims"
 
 SCHEMA_SQL = """
+CREATE TABLE IF NOT EXISTS pdf_layouts (
+    doc_id TEXT PRIMARY KEY,
+    layout TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS documents (
     doc_id TEXT PRIMARY KEY,
     pack_id TEXT NOT NULL,
@@ -238,6 +243,7 @@ def custom_doc_id_for_path(doc_file: Path, *, used_ids: set[str] | None = None) 
 
 
 def _delete_doc_rows(conn: sqlite3.Connection, doc_id: str) -> None:
+    conn.execute("DELETE FROM pdf_layouts WHERE doc_id = ?", (doc_id,))
     existing_cids = [
         str(r["chunk_id"])
         for r in conn.execute("SELECT chunk_id FROM chunks WHERE doc_id = ?", (doc_id,)).fetchall()
@@ -324,8 +330,11 @@ def ingest_single_pdf(
         )
 
     page_img_dir = corpus_root / "pages" / doc_id
+    # A corrected table or scan boundary must invalidate even a byte-identical PDF.
+    layout_key = json.dumps({n: asdict(v) for n, v in (page_layout or {}).items()}, sort_keys=True)
     existing = conn.execute(
-        "SELECT sha256, title, page_count, parser_backend FROM documents WHERE doc_id = ?",
+        "SELECT sha256, title, pack_id, page_count, parser_backend, layout FROM documents "
+        "LEFT JOIN pdf_layouts USING (doc_id) WHERE doc_id = ?",
         (doc_id,),
     ).fetchone()
 
@@ -333,8 +342,13 @@ def ingest_single_pdf(
         not force
         and existing is not None
         and str(existing["sha256"]) == actual_sha
+        and existing["pack_id"] == pack_id
         and existing["title"] == title  # Included in both FTS and the embedded text.
-        and (parser_backend == "auto" or str(existing["parser_backend"]) == parser_backend)
+        and (existing["layout"] or "{}") == layout_key
+        and (
+            parser_backend == "auto"
+            or existing["parser_backend"] == ("poppler-xml" if page_layout else parser_backend)
+        )
     ):
         expected_pages = int(existing["page_count"])
         rendered_ok = all(
@@ -443,6 +457,8 @@ def ingest_single_pdf(
 
     with conn:
         _delete_doc_rows(conn, doc_id)
+        if page_layout:
+            conn.execute("INSERT INTO pdf_layouts (doc_id, layout) VALUES (?, ?)", (doc_id, layout_key))
         conn.execute(
             """
             INSERT INTO documents (

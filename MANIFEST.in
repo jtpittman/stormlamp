@@ -1,2 +1,3 @@
 include LICENSE THIRD_PARTY_NOTICES.md README.md SOURCES.md CUSTOMIZE_WITH_AI.md manifest.toml
+include binder/household-health.pdf binder/household-hazards.pdf scripts/build_household_guide.py
 recursive-include src/stormlamp/static *

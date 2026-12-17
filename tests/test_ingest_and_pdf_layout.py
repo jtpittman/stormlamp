@@ -507,3 +507,60 @@ def test_us_brand_names_search_for_the_drug_name() -> None:
     assert {"acetaminophen", "paracetamol"} <= set(extra)
     _, extra = expand_query_tokens("How much Motrin for a toddler?")
     assert "ibuprofen" in extra
+
+
+def test_outage_chart_keeps_wrapped_items_under_temperature_header() -> None:
+    span = pdf_layout.TextSpan
+    # Nonsynchronous lines in each cell. Both temperatures must stay in the same header.
+    spans = [
+        span(5, 5, 15, 3, "Item"),
+        span(3, 42, 16, 3, "Ice crystals"),
+        span(8, 42, 16, 3, "and cold"),
+        span(3, 66, 20, 3, "Above threshold"),
+        span(8, 66, 20, 3, "for two hours"),
+        span(15, 5, 10, 3, "Example"),
+        span(20, 5, 10, 3, "food"),
+        span(17, 42, 10, 3, "Keep"),
+        span(17, 66, 10, 3, "Discard"),
+        span(28, 5, 12, 3, "Last row"),
+        span(28, 42, 10, 3, "A"),
+        span(28, 66, 10, 3, "B"),
+        span(70, 10, 33, 3, "Unrelated footer"),
+    ]
+    md, table, _ = pdf_layout.reconstruct_page_markdown(
+        spans, 100, 100, ((50, 0, 41, 65), (100,)), ((12, 24), ())
+    )
+    assert table
+    assert md.splitlines()[:4] == [
+        "| Item | Ice crystals and cold | Above threshold for two hours |",
+        "| --- | --- | --- |",
+        "| Example food | Keep | Discard |",
+        "| Last row | A | B |",
+    ]
+    page = ParsedPage(1, md, True, False, "")
+    chunks = split_page_into_table_safe_chunks("food", page, max_prose_chars=20)
+    assert chunks[0][2] and "Last row" in chunks[0][1] and "footer" not in chunks[0][1]
+
+
+def test_changed_layout_refreshes_unchanged_file_and_removes_unsafe_excerpt(tmp_path: Path) -> None:
+    pdf = tmp_path / "pdfs/tier1_wash/indiana-sewer-backups.pdf"
+    write_real_pdf(pdf, [PdfPageSpec(items=[PdfTextItem(60, 710, "Unsafe orphan cell")])])
+    path = write_fixture_manifest(tmp_path)
+    before = load_manifest(path)
+    embedder = HashedClinicalEmbedder()
+    packs = ["tier1_wash"]
+    ingest_corpus(before, tmp_path, embedder=embedder, pack_ids=packs)
+    page = tmp_path / "tables/indiana-sewer-backups/page-0001.md"
+    assert "Unsafe orphan" in page.read_text()
+    path.write_text(path.read_text().replace(
+        'doc_id = "indiana-sewer-backups"',
+        'doc_id = "indiana-sewer-backups"\n'
+        'page_layout = { 1 = { bands = [[100]], scan_only = [0,0,100,100], scan_label = "See scan" } }',
+    ))
+    after = load_manifest(path)
+    ingest_corpus(after, tmp_path, embedder=embedder, pack_ids=packs)
+    assert page.read_text().strip() == "[See scan]"
+    again = ingest_corpus(after, tmp_path, embedder=embedder, pack_ids=packs)
+    assert any(r.doc_id == "indiana-sewer-backups" and r.status == "unchanged" for r in again)
+    ingest_corpus(before, tmp_path, embedder=embedder, pack_ids=packs)
+    assert "Unsafe orphan" in page.read_text()

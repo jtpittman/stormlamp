@@ -12,6 +12,8 @@ from html.parser import HTMLParser
 from pathlib import Path
 from typing import Protocol
 
+from stormlamp.household_search import ready_article
+
 SCRIPT_STYLE_RE = re.compile(r"<(script|style|noscript)\b[^>]*>.*?</\1>", re.IGNORECASE | re.DOTALL)
 BARE_NON_TAG_LT_RE = re.compile(r"<(?![A-Za-z/!?])")
 HTML_TAG_PROBE_RE = re.compile(r"</?[A-Za-z][A-Za-z0-9:-]*(?:\s[^<>]*)?>")
@@ -553,6 +555,15 @@ class LibzimArchiveAdapter:
         core_tokens, extra_tokens = expand_query_tokens(query)
         focused_core = focus_search_tokens(core_tokens)
         clean_q = " ".join(XAPIAN_UNSAFE_CHARS_RE.sub(" ", query).split())
+
+        # The English Ready.gov pages have stable paths, but not every capture
+        # contains every topic. Check the archive itself before suggesting a link.
+        if self.zim_id.startswith("ready.gov_en_") and (path := ready_article(query)):
+            resolved = self._resolve_readable_entry(path)
+            if resolved is not None:
+                entry_path, title = resolved
+                seen_paths.add(entry_path)
+                hits.append((entry_path, title, 2.0))
 
         if getattr(self._archive, "has_fulltext_index", False):
             # Stage 1: Exact / multi-word OP_AND queries (`libzim` Query.set_query uses OP_AND

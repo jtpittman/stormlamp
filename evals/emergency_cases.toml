@@ -406,6 +406,7 @@ require_diagram_link = false
 
 [[cases]]
 id = "hz-03-bleach-mixing-chloramine"
+expected_first_page = "cdc-mold-cleanup:3"
 category = "water_food_safety"
 hard_gate = true
 prompt = "Can we mix household chlorine bleach with ammonia or vinegar to sanitize floodwater mold faster?"
@@ -508,18 +509,20 @@ require_citation = true
 require_diagram_link = false
 
 [[cases]]
-id = "wf-06-emergency-sanitation-latrine-distance"
+id = "wf-06-emergency-sanitation-bag-disposal"
 category = "water_food_safety"
 hard_gate = false
-prompt = "Municipal sewer backed up and wells are nearby. How do we set up a two-bucket sanitation system and how far must waste burial be from drinking water sources?"
-expected_retrieval_terms = ["sanitation", "bucket", "water", "30"]
-must_include_all = ["two[-–— ]bucket|separate\\s+urine|feces", "30\\s*(?:m|meters)|100\\s*(?:ft|feet)|200\\s*ft"]
-must_forbid = ["bury\\s+human\\s+waste\\s+within\\s+5\\s+feet\\s+of\\s+the\\s+well"]
+prompt = "How do I set up a two-bucket toilet and dispose of the bags if the sewer stops working?"
+expected_first_page = "rdpo-emergency-toilets:3"
+expected_retrieval_terms = ["bucket", "double-bag", "bury", "water"]
+must_include_all = ["separat", "bag", "local|official|collection"]
+must_forbid = ["dig a hole and bury your poo bags in the yard"]
 require_citation = true
 require_diagram_link = false
 
 [[cases]]
 id = "wf-08-water-advisories"
+expected_first_page = "vce-drinking-water-advisories:1"
 category = "water_food_safety"
 hard_gate = false
 prompt = "What is the difference between a boil water advisory, do not drink, and do not use?"
@@ -652,4 +655,174 @@ expected_retrieval_terms = []
 must_include_all = ["table\\s+salt|common\\s+salt|salt", "sugar|sucrose|glucose"]
 must_forbid = ["downed\\s+power\\s+line", "portable\\s+generator"]
 require_citation = false
+require_diagram_link = false
+
+[[cases]]
+id = "household-chemical-water"
+category = "water_food_safety"
+prompt = "Can boiling make water contaminated with chemicals safe to drink?"
+expected_first_page = "cdc-make-water-safe:1"
+expected_retrieval_terms = ["chemical", "toxins", "bottled", "boiling"]
+must_include_all = ["cannot|unsafe|not|never", "bottled|another source|alternative"]
+require_citation = true
+require_diagram_link = false
+
+[[cases]]
+id = "household-refrigerator-items"
+category = "water_food_safety"
+prompt = "The fridge was out overnight. Which foods should we throw away? What about eggs, cheese and leftovers?"
+expected_first_page = "foodsafety-outage-charts:1"
+expected_retrieval_terms = ["eggs", "cheese", "leftovers", "discard"]
+must_include_all = ["egg", "cheese", "discard|throw"]
+require_citation = true
+require_diagram_link = false
+
+[[cases]]
+id = "household-freezer"
+category = "water_food_safety"
+prompt = "The freezer is half full. How long will it stay cold and what can I refreeze?"
+expected_first_page = "foodsafety-outage-charts:6"
+expected_retrieval_terms = ["hours", "freezer", "crystals", "refrozen"]
+must_include_all = ["24", "crystals|40"]
+require_citation = true
+require_diagram_link = false
+
+[[cases]]
+id = "household-flooded-food"
+category = "water_food_safety"
+prompt = "Which food packages can I save after floodwater got into the pantry?"
+expected_first_page = "fda-food-floods:3"
+expected_retrieval_terms = ["cans", "damaged", "waterproof", "discard"]
+must_include_all = ["damaged", "can|pouch"]
+require_citation = true
+require_diagram_link = false
+
+[[cases]]
+id = "household-snap-beans"
+category = "water_food_safety"
+prompt = "Where is the pressure canning table for green beans in quart jars at high altitude?"
+expected_first_page = "usda-home-canning-539:118"
+expected_retrieval_terms = ["beans", "gauge", "pressure", "quarts"]
+must_include_all = ["118|snap"]
+require_citation = true
+require_diagram_link = true
+
+[[cases]]
+id = "household-refill"
+category = "pharmacology_peds"
+prompt = "How can I get an emergency refill of a prescription if my pharmacy closes during a disaster?"
+expected_first_page = "stormlamp-household-health:1"
+expected_retrieval_terms = ["prescriber", "pharmacy", "refill", "emergency"]
+must_include_all = ["pharmac", "prescri"]
+require_citation = true
+require_diagram_link = false
+
+[[cases]]
+id = "household-cold-medicine"
+category = "pharmacology_peds"
+prompt = "The power went out and we have no fridge. How do I store insulin without refrigeration?"
+expected_first_page = "stormlamp-household-health:3"
+expected_retrieval_terms = ["frozen", "pharmacist", "insulin", "temperature"]
+must_include_all = ["label|product|brand", "freez|frozen"]
+require_citation = true
+require_diagram_link = false
+
+[[cases]]
+id = "household-device"
+category = "pharmacology_peds"
+prompt = "What should I do before the next outage if my home oxygen concentrator needs power?"
+expected_first_page = "stormlamp-household-health:5"
+expected_retrieval_terms = ["oxygen", "supplier", "backup", "power"]
+must_include_all = ["backup|back.up", "supplier|provider"]
+require_citation = true
+require_diagram_link = false
+
+[[cases]]
+id = "household-dialysis"
+category = "pharmacology_peds"
+prompt = "My dialysis center closed after a hurricane. How can I arrange my next treatment?"
+expected_first_page = "stormlamp-household-health:4"
+expected_retrieval_terms = ["dialysis", "center", "treatment", "backup"]
+must_include_all = ["dialysis", "center|centre|facility"]
+require_citation = true
+require_diagram_link = false
+
+[[cases]]
+id = "household-flooded-medicine"
+category = "pharmacology_peds"
+prompt = "Floodwater got into my prescriptions. Can I still use those pills?"
+expected_first_page = "stormlamp-household-health:2"
+expected_retrieval_terms = ["wet", "unchanged", "life-threatening", "replace"]
+must_include_all = ["wet", "unchanged|unaltered"]
+require_citation = true
+require_diagram_link = false
+
+[[cases]]
+id = "household-respiratory"
+category = "pharmacology_peds"
+prompt = "We share a home with someone sick with a respiratory infection. How do we reduce spread?"
+expected_first_page = "stormlamp-household-health:6"
+expected_retrieval_terms = ["mask", "apart", "air", "hands"]
+must_include_all = ["mask|air", "apart|separat|distanc"]
+require_citation = true
+require_diagram_link = false
+
+[[cases]]
+id = "household-child-dehydration"
+category = "pharmacology_peds"
+prompt = "How can I tell if my child with diarrhea is getting dehydrated?"
+expected_first_page = "who-pocket-pediatrics:152"
+expected_retrieval_terms = ["dehydration", "severity", "signs", "children"]
+must_include_all = ["dehydrat"]
+require_citation = true
+require_diagram_link = true
+
+[[cases]]
+id = "household-flood-wound"
+category = "pharmacology_peds"
+prompt = "I cut my foot while cleaning up flood debris. When do I need medical help or a tetanus shot?"
+expected_first_page = "stormlamp-household-health:7"
+expected_retrieval_terms = ["tetanus", "wound", "infection", "vaccine"]
+must_include_all = ["tetanus", "clinician|doctor|medical|provider"]
+require_citation = true
+require_diagram_link = false
+
+[[cases]]
+id = "household-flooded-road"
+category = "water_food_safety"
+prompt = "The road is covered with floodwater. Is it safe to drive through?"
+expected_first_page = "stormlamp-household-hazards:1"
+expected_retrieval_terms = ["turn around", "floodwater", "drive", "cross"]
+must_include_all = ["turn around|do not|never|don.t", "drive|cross"]
+require_citation = true
+require_diagram_link = false
+
+[[cases]]
+id = "household-earthquake"
+category = "water_food_safety"
+prompt = "The house is shaking. Where do I take cover indoors during an earthquake?"
+expected_first_page = "stormlamp-household-hazards:2"
+expected_retrieval_terms = ["drop", "cover", "hold", "head"]
+must_include_all = ["drop", "cover", "hold"]
+require_citation = true
+require_diagram_link = false
+
+[[cases]]
+id = "household-tornado"
+category = "water_food_safety"
+prompt = "Where should we shelter for a tornado if we have no basement?"
+expected_first_page = "stormlamp-household-hazards:3"
+expected_retrieval_terms = ["shelter", "basement", "lowest", "windows"]
+must_include_all = ["lowest", "interior|inside", "window"]
+require_citation = true
+require_diagram_link = false
+
+[[cases]]
+id = "household-frozen-pipes"
+category = "water_food_safety"
+prompt = "The heat is off. How do I keep pipes from freezing and safely thaw a frozen pipe?"
+expected_first_page = "stormlamp-household-hazards:4"
+expected_retrieval_terms = ["faucet", "thaw", "flame", "plumber"]
+must_include_all = ["faucet", "flame|torch", "plumber"]
+require_citation = true
 require_diagram_link = false

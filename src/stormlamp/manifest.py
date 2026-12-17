@@ -31,6 +31,9 @@ PageBands = tuple[tuple[float, ...], ...]
 class PageLayout:
     bands: PageBands
     scan_only: tuple[float, float, float, float] | None = None
+    scan_label: str = ""
+    # One list per band. Nonempty lists give internal row boundaries (% of page height).
+    table_rows: PageBands = ()
 
 
 def _page_layout(raw: object, doc_id: str) -> dict[int, PageLayout]:
@@ -41,10 +44,13 @@ def _page_layout(raw: object, doc_id: str) -> dict[int, PageLayout]:
         if not re.fullmatch(r"[1-9][0-9]*", key) or not isinstance(layout, dict):
             raise ValueError(f"Invalid page_layout for {doc_id}, page {key}")
         bands = layout.get("bands")
-        if not isinstance(bands, list) or set(layout) - {"bands", "scan_only"}:
+        if not isinstance(bands, list) or set(layout) - {"bands", "scan_only", "scan_label", "table_rows"}:
             raise ValueError(f"Invalid page_layout for {doc_id}, page {key}")
+        rows = layout.get("table_rows", [])
+        if not isinstance(rows, list) or (rows and len(rows) != len(bands)):
+            raise ValueError(f"Invalid table_rows for {doc_id}, page {key}")
         top = 0.0
-        for band in bands:
+        for i, band in enumerate(bands):
             if (
                 not isinstance(band, list)
                 or not band
@@ -55,6 +61,17 @@ def _page_layout(raw: object, doc_id: str) -> dict[int, PageLayout]:
                 or any(not 0 <= x < 100 for x in band[1:])
             ):
                 raise ValueError(f"Invalid page band for {doc_id}, page {key}: {band!r}")
+            cuts = rows[i] if rows else []
+            if not isinstance(cuts, list) or (
+                cuts
+                and (
+                    len(band) < 3
+                    or band[1:] != sorted(band[1:])
+                    or any(type(y) not in (int, float) or not top < y < band[0] for y in cuts)
+                    or cuts != sorted(set(cuts))
+                )
+            ):
+                raise ValueError(f"Invalid table_rows for {doc_id}, page {key}")
             top = band[0]
         if top != 100:
             raise ValueError(f"Page bands must end at 100 for {doc_id}, page {key}")
@@ -67,8 +84,14 @@ def _page_layout(raw: object, doc_id: str) -> dict[int, PageLayout]:
             or not 0 <= box[1] < box[3] <= 100
         ):
             raise ValueError(f"Invalid scan_only box for {doc_id}, page {key}")
+        label = layout.get("scan_label", "")
+        if not isinstance(label, str) or (label and (not box or "\n" in label)):
+            raise ValueError(f"Invalid scan_label for {doc_id}, page {key}")
         pages[int(key)] = PageLayout(
-            tuple(tuple(band) for band in bands), tuple(box) if box else None
+            tuple(tuple(band) for band in bands),
+            tuple(box) if box else None,
+            label,
+            tuple(tuple(row) for row in rows),
         )
     return pages
 

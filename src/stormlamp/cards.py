@@ -10,6 +10,7 @@ from stormlamp.binder import (
     render_card_steps_items_html,
     render_card_table_html,
 )
+from stormlamp.household_search import household_pages
 from stormlamp.manifest import GoldenMinuteCard
 from stormlamp.search import (
     detect_patient_species,
@@ -198,6 +199,11 @@ _NON_SPECIFIC_CARD_TOKENS = frozenset(
     }
 )
 
+_PAGE_CARDS = {
+    ("dhs-nifog", 44): "blackout-radio-distress",
+    ("cdc-mold-cleanup", 4): "generator-battery-safety",
+}
+
 _CARD_SUPPLEMENTAL_TERMS: dict[str, str] = {
     "air-radiation-shelter": (
         "airborne pandemic respirator n95 p100 elastomeric hepa merv corsi "
@@ -267,7 +273,7 @@ _ACUTE_CHAT_CARD_TRIGGERS: tuple[tuple[str, re.Pattern[str]], ...] = (
         "fire-gas-co",
         re.compile(
             r"\b(smell\s+(?:natural\s+)?gas|rotten[- ]egg\s+(?:gas|smell|odor)|"
-            r"co\s+alarm\s+(?:beeping|going\s+off|sounding)|carbon\s+monoxide\s+poison\w*|"
+            r"co\s+alarm\s+(?:beeping|going\s+off|sounding)|(?<!prevent\s)carbon\s+monoxide\s+poison\w*|"
             r"lithium\s+battery\s+fire|grease\s+fire)\b",
             re.IGNORECASE,
         ),
@@ -406,6 +412,12 @@ def _match_golden_cards(
     extra_stems = {_stem_lite(t) for t in extra_only}
     species = detect_patient_species(query)
     preferred = _breathing_card(query) if species == "human" else None
+    # "Pressure" in a canning chart and "chemical" in drinking water do not
+    # identify injuries. Keep explicit emergencies and household additions.
+    pages = household_pages(query)
+    manual_topic = bool(pages) and not re.search(r"\b(?:n95|respirators?|fallout)\b", query, re.I)
+    acute = _match_acute_chat_quick_cards(cards, query) if manual_topic else []
+    companion = _PAGE_CARDS.get(pages[0]) if pages else None
     first: list[GoldenMinuteCard] = []
     scored: list[tuple[tuple[int, int, int, int, int], GoldenMinuteCard]] = []
     for card in cards:
@@ -420,8 +432,10 @@ def _match_golden_cards(
             and not (species == "pet" and card_is_pet and categories == MEDICAL_CATEGORIES)
         ):
             continue
-        if card.id == preferred:
+        if card.id in (preferred, companion) or card in acute:
             first.append(card)
+            continue
+        if manual_topic and not card.id.startswith("local-"):
             continue
         supp = _CARD_SUPPLEMENTAL_TERMS.get(card.id, "")
         title_raw, title_stems = _token_forms(card.title)

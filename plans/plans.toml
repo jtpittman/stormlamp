@@ -170,13 +170,13 @@ id = "treat-water"
 group = "Water"
 kind = "check"
 title = "A way to treat water"
-target = "Boil 1 full minute (3 minutes above 5,000 ft), or add unscented household bleach and wait 30 minutes."
+target = "Follow local water notices. If you suspect fuel or toxic chemicals, use bottled water. Boiling and bleach won't make it safe. For germs, filter cloudy water through a clean cloth, then bring it to a rolling boil for 1 minute (3 minutes above 5,000 ft)."
 why = "Most filters don't remove bacteria or viruses. When 12 of Khartoum's 13 water stations were destroyed in Sudan's war, people drank straight from the Nile. By late May 2025, a doctors' union had counted more than 1,000 cholera deaths in Sudan, most of them in Khartoum State."
 links = [{ text = "Bleach calculator", href = "calc/" }]
 sources = [
   { label = "Atar Network: Khartoum water and cholera (2025)", url = "https://atarnetwork.com/?p=11552" },
   { label = "MSF: cholera spreading in Khartoum (2025)", url = "https://www.doctorswithoutborders.org/latest/sudan-cholera-spreading-widely-khartoum" },
-  { label = "CDC: Making Water Safe in an Emergency", url = "https://www.cdc.gov/water-emergency/about/index.html" },
+  { label = "EPA: Emergency Disinfection of Drinking Water", url = "https://www.epa.gov/ground-water-and-drinking-water/emergency-disinfection-drinking-water" },
 ]
 
 [[stay.parts.items]]
@@ -225,11 +225,12 @@ id = "toilet"
 group = "Toilets and washing"
 kind = "check"
 title = "A bucket toilet: bags, cat litter or sawdust, and a lid"
-target = "Line a 5-gallon bucket with heavy trash bags, add cat litter or sawdust after each use, and keep a tight lid."
+target = "For a single-bucket toilet, line a 5-gallon bucket with heavy trash bags, add cat litter or sawdust after each use, and keep the lid on. Double-bag waste and store it away from food, water, children, and pets. Don't bury bags. Follow local collection instructions."
 why = "Plan for this to last months. After the February 2011 earthquake in Christchurch, New Zealand, 30,000 homes had to use chemical toilets or porta-potties on the street, and sewer repairs ran until about the end of August. In Sendai after the 2011 earthquake, half the residents surveyed said water for the toilet and bath was hard to get."
 sources = [
   { label = "RNZ: Christchurch chemical toilets (2011)", url = "https://www.rnz.co.nz/news/emergencies_national/83524/relief-in-sight-for-eastern-suburbs-residents" },
   { label = "Sendai city post-quake residents survey (2011)", url = "https://www.city.sendai.jp/kekaku/kurashi/anzen/saigaitaisaku/kanren/documents/houkokusyo3.pdf" },
+  { label = "RDPO Emergency Toilet Guidebook, bag storage and collection", url = "https://rdpo.net/emergency-toilet" },
 ]
 
 [[stay.parts.items]]

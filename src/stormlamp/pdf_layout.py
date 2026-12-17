@@ -350,11 +350,31 @@ def _reconstruct_single_column_blocks(
     return out_blocks, has_table
 
 
+def _grid_table(columns: list[list[TextSpan]], dividers: list[float]) -> str:
+    """Join wrapped lines within each cell before emitting the complete table."""
+    cells: list[list[list[TextSpan]]] = [[[] for _ in columns] for _ in range(len(dividers) + 1)]
+    for i, column in enumerate(columns):
+        for span in column:
+            cells[bisect_right(dividers, span.top + span.height / 2)][i].append(span)
+    lines: list[str] = []
+    for row in cells:
+        values = [
+            _escape_pipe(" ".join(s.text for s in sorted(cell, key=lambda s: (s.top, s.left))))
+            for cell in row
+        ]
+        if not values[0] or (not lines and not all(values)):
+            raise ValueError("Missing table label or header. Check the pinned PDF layout.")
+        lines.append("| " + " | ".join(values) + " |")
+    lines.insert(1, "| " + " | ".join(["---"] * len(columns)) + " |")
+    return "\n".join(lines)
+
+
 def reconstruct_page_markdown(
     spans: list[TextSpan],
     page_width: float,
     page_height: float,
     bands: PageBands = (),
+    table_rows: PageBands = (),
 ) -> tuple[str, bool, str]:
     """Convert coordinate spans on one page into structured Markdown + (has_table, heading)."""
     rows = _cluster_visual_rows(spans)
@@ -387,7 +407,7 @@ def reconstruct_page_markdown(
         remaining = list(spans)
         blocks: list[str] = []
         has_table = False
-        for bottom, *starts in bands:
+        for index, (bottom, *starts) in enumerate(bands):
             starts = starts or [0.0]
             edges = [page_width * x / 100 for x in sorted(starts)] + [page_width]
             cuts = edges[1:-1]
@@ -399,6 +419,10 @@ def reconstruct_page_markdown(
                 else:
                     columns[bisect_right(cuts, sp.left + sp.width / 2)].append(sp)
             remaining = below
+            if table_rows and table_rows[index]:
+                blocks.append(_grid_table(columns, [page_height * y / 100 for y in table_rows[index]]))
+                has_table = True
+                continue
             for start in starts:
                 i = bisect_right(cuts, page_width * start / 100)
                 parts, table = _reconstruct_single_column_blocks(
@@ -674,8 +698,11 @@ def parse_pdf_poppler_xml(
                         and top <= sp.top + sp.height / 2 < bottom
                     )
                 ]
-                spans.append(TextSpan(top, left, right - left, 10, "[See diagram on the original page.]"))
-            markdown, has_table, heading = reconstruct_page_markdown(spans, pwidth, pheight, bands)
+                note = layout.scan_label or "See diagram on the original page."
+                spans.append(TextSpan(top, left, right - left, 10, f"[{note}]"))
+            markdown, has_table, heading = reconstruct_page_markdown(
+                spans, pwidth, pheight, bands, layout.table_rows if layout else ()
+            )
             if heading:
                 last_heading = heading
             elif last_heading:
@@ -767,7 +794,7 @@ def parse_pdf_document(
     """Parse PDF with requested backend ('auto', 'docling', or 'poppler-xml')."""
     if backend not in {"auto", "docling", "poppler-xml"}:
         raise ValueError(f"Unsupported PDF parser backend {backend!r}")
-    if backend == "docling":
+    if backend == "docling" and not page_layout:
         return parse_pdf_docling(pdf_path, progress)
     if backend == "auto" and not page_layout:
         try:

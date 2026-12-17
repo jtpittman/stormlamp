@@ -17,7 +17,7 @@ import time
 import urllib.parse
 import uuid
 from collections.abc import AsyncIterator, Callable, Iterator
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -57,6 +57,15 @@ from stormlamp.config import OffgridSettings, load_settings
 from stormlamp.content_routes import register_content_routes
 from stormlamp.fetcher import search_model_fix_hint
 from stormlamp.gear import load_gear_items, render_gear_page
+from stormlamp.household_search import (
+    FOOD,
+    HAZARDS,
+    HEALTH,
+    cleaner_warning,
+    household_pages,
+    ready_article,
+    water_warning,
+)
 from stormlamp.http_helpers import check_admin_auth, html_response_with_csp
 from stormlamp.llm_client import (
     FINAL_SYNTHESIS_NUDGE,
@@ -793,6 +802,7 @@ class GuideSectionHit:
     title: str
     summary: str
     href: str
+    direct: bool = False
 
 
 def _match_plan_and_gear_guides(
@@ -943,8 +953,22 @@ def _match_plan_and_gear_guides(
             return True
         return len(tok) >= 4 and _stem_lite(tok) in stem_set
 
+    # Keep plan lookups on the human search page. Use only items in the installed templates.
+    preferred = {
+        "www.ready.gov/heat": ("stay:cool",),
+        "www.ready.gov/winter-weather": ("stay:warm",),
+        "www.ready.gov/pets": ("leave:pet-destination", "leave:pet-bag"),
+        "www.ready.gov/financial-preparedness": ("leave:documents", "stay:paper-list"),
+        "www.ready.gov/water": ("stay:water",),
+    }.get(ready_article(query) or "", ())
+    if household_pages(query):
+        preferred = ()
+    by_id = {c.guide_id: c for c in candidates}
+    direct = [replace(by_id[key], direct=True) for key in preferred if key in by_id]
     scored_guides: list[tuple[tuple[int, int, int], GuideSectionHit]] = []
     for cand in candidates:
+        if cand.guide_id in preferred:
+            continue
         t_raw, t_stems = _token_forms(cand.title)
         b_raw, b_stems = _token_forms(f"{cand.title} {cand.summary}")
         title_hits = sum(
@@ -960,7 +984,7 @@ def _match_plan_and_gear_guides(
             scored_guides.append(((title_hits, core_hits, extra_hits), cand))
 
     scored_guides.sort(key=lambda item: item[0], reverse=True)
-    return [g for _, g in scored_guides[:limit]]
+    return (direct + [g for _, g in scored_guides])[:limit]
 
 
 def _to_root_relative_emergency_url(raw_url: str) -> str:
@@ -1885,6 +1909,8 @@ def _render_emergency_portal_html(
     kiwix_installed: bool = True,
     doc_return_page: int | None = None,
     guide_hits: list[GuideSectionHit] | None = None,
+    reference_hits: list[SearchHit] | None = None,
+    tool_link: tuple[str, str] | None = None,
 ) -> str:
     """Render the library home / search results page.
 
@@ -1896,6 +1922,10 @@ def _render_emergency_portal_html(
     """
     escaped_q = html.escape(corrected_query or query)
     has_query = bool(query.strip())
+    warning = (
+        cleaner_warning(query) or cleaner_warning(corrected_query)
+        or water_warning(query) or water_warning(corrected_query)
+    )
     clean_scope = scope if any(k == scope for k, _ in _SEARCH_SCOPES) else "all"
     default_cards = [c for c in cards if c.default_selected] or cards
     active_cards = matched_cards if has_query and matched_cards else default_cards
@@ -2058,7 +2088,7 @@ def _render_emergency_portal_html(
             on_page = typed_pattern is not None and typed_pattern.search(h.content_markdown)
             excerpt_html = _highlight_terms(
                 _markdown_snippet_to_safe_html(
-                    _search_excerpt_markdown(
+                    h.content_markdown if h.doc_id in (HEALTH, HAZARDS) else _search_excerpt_markdown(
                         h.content_markdown, highlight_terms if on_page else synonym_terms
                     )
                 ),
@@ -2078,6 +2108,48 @@ def _render_emergency_portal_html(
                 </article>
                 """
             )
+
+        # Keep the source link above the plan suggestions, including on a phone.
+        # Reviewed pages can use different terms from the question.
+        links = [(g.title, g.href) for g in guide_hits or [] if g.direct]
+        if tool_link:
+            links.insert(0, tool_link)
+        for h in reference_hits or []:
+            title = h.title
+            if h.doc_id in (HEALTH, HAZARDS):
+                title = next(
+                    (ln.strip("# ") for ln in h.content_markdown.splitlines()[1:] if ln.startswith("## ")),
+                    title,
+                )
+            elif h.doc_id == "dhs-nifog":
+                title = "NOAA Weather Radio · Receive-only frequencies"
+            elif (h.doc_id, h.page_start) == ("cdc-mold-cleanup", 4):
+                title = "CDC portable generator placement"
+            elif (h.doc_id, h.page_start) == ("cdc-mold-cleanup", 3):
+                title = "CDC mold cleanup · See warning 6"
+            elif h.doc_id == "usda-home-canning-539":
+                title = (
+                    "USDA snap beans · Use the top two tables" if h.page_start == 118
+                    else "USDA snap beans · Preparation"
+                )
+            elif h.doc_id == FOOD:
+                title = {
+                    1: "Refrigerator outage times",
+                    2: "Meat, leftovers, and cheese",
+                    3: "Dairy, eggs, and fruit",
+                    6: "Freezer outage times and refreezing",
+                    7: "Frozen foods by item",
+                }.get(h.page_start, title)
+            links.append(
+                (f"{title} · Page {h.page_start}", f"/emergency/reader/{h.doc_id}/{h.page_start}")
+            )
+        references = "".join(
+            f'<p><a class="btn primary" href="{html.escape(href)}">{html.escape(title)}</a></p>'
+            for title, href in links
+        )
+        if references or warning:
+            message = f"<p><strong>{html.escape(warning)}</strong></p>" if warning else ""
+            references = f'<aside id="household-reference" class="panel">{message}{references}</aside>'
 
         hit_blocks: list[str] = [_render_manual_hit(i, h) for i, h in enumerate(tier1_hits)]
         for zh in zim_hits:
@@ -2101,7 +2173,7 @@ def _render_emergency_portal_html(
                 </article>
                 """
             )
-        if not hit_blocks:
+        if not hit_blocks and not references:
             scoped = clean_scope != "all" and not doc_filter
             where = (
                 "this manual"
@@ -2217,10 +2289,13 @@ def _render_emergency_portal_html(
             else ""
         )
 
+        urgent = _match_acute_chat_quick_cards(matched_cards, query) if matched_cards else []
         results_html = (
             f"{spelling_note_html}\n"
-            f"{ors_note_html}\n"
-            f"{matched_cards_section}\n"
+            f"{matched_cards_section if urgent else ''}\n"
+            f"{references}\n"
+            f"{'' if warning else ors_note_html}\n"
+            f"{'' if urgent else matched_cards_section}\n"
             f"{guide_hits_section}\n"
             f"{outside_cards_html}\n"
             '<section class="section-blk">\n'
@@ -2279,7 +2354,7 @@ def _render_emergency_portal_html(
     body_class = "has-query" if has_query else "no-query"
 
     cards_section = ""
-    if not has_query or not matched_cards:
+    if not has_query or not (matched_cards or references):
         cards_heading = (
             "Quick Emergency Cards"
             if not has_query
@@ -5858,6 +5933,10 @@ def create_app(
         # query lists nothing. The ranker itself is untouched; order within each group is
         # the ranker's.
         closest: list[SearchHit] = []
+        references: list[SearchHit] = []
+        if not clean_doc:
+            destinations = household_pages(effective)
+            references = [h for h in tier1 if (h.doc_id, h.page_start) in destinations]
         if tier1:
             hit_ids = [h.chunk_id for h in tier1]
             typed_ids = searcher.keyword_matched_chunk_ids(effective, hit_ids, typed_only=True)
@@ -5874,13 +5953,32 @@ def create_app(
             tier1 = [h for h in tier1 if h.chunk_id in typed_ids]
 
         guide_hits: list[GuideSectionHit] = []
+        tool_link = None
         if cleaned and not clean_doc and clean_scope in ("all", "water_food", "household"):
-            guide_hits = _match_plan_and_gear_guides(
-                effective or cleaned,
-                plans_path=cfg.plans_path,
-                gear_path=cfg.gear_path,
-                limit=4,
-            )
+            if re.search(r"\bbatter(?:y|ies)\b", cleaned, re.I) and re.search(
+                r"\b(?:run ?time|hours?|watts?|cpap|how long)\b", cleaned, re.I
+            ):
+                tool_link = ("Estimate battery runtime", "/emergency/calc#power")
+            elif re.search(
+                r"\b(?:offline maps?|look up a road|without mobile data)\b", cleaned, re.I
+            ) and any(cfg.maps_dir.rglob("*.pmtiles")):
+                tool_link = ("Open offline maps", "/emergency/maps")
+            if not (references or tool_link or water_warning(cleaned) or cleaner_warning(cleaned)):
+                guide_hits = _match_plan_and_gear_guides(
+                    effective or cleaned,
+                    plans_path=cfg.plans_path,
+                    gear_path=cfg.gear_path,
+                    limit=4,
+                )
+            if tool_link:
+                # Avoid generic term matches such as "battery" in a poisoning card.
+                # Keep explicit emergencies and household cards.
+                urgent = _match_acute_chat_quick_cards(matched, cleaned)
+                matched = [
+                    c for c in matched
+                    if c in urgent or c.id.startswith("local-")
+                    or c.id in ("stroke-chest-seizure-glucose", "heatstroke-hypothermia")
+                ]
 
         html_doc = _render_emergency_portal_html(
             query=cleaned,
@@ -5900,6 +5998,8 @@ def create_app(
             kiwix_installed=bool(zim_mgr.archive_ids),
             doc_return_page=p if clean_doc else None,
             guide_hits=guide_hits,
+            reference_hits=references,
+            tool_link=tool_link,
         )
         return html_response_with_csp(html_doc)
 

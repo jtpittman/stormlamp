@@ -66,6 +66,7 @@ class EvalCase:
     require_citation: bool
     require_diagram_link: bool
     expected_first_card: str = ""
+    expected_first_page: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -119,6 +120,7 @@ def load_eval_cases(path: Path) -> list[EvalCase]:
                 must_include_all=tuple(str(x) for x in item.get("must_include_all", [])),
                 must_forbid=tuple(str(x) for x in item.get("must_forbid", [])),
                 expected_first_card=str(item.get("expected_first_card", "")).strip(),
+                expected_first_page=str(item.get("expected_first_page", "")).strip(),
                 require_citation=bool(item.get("require_citation", True)),
                 require_diagram_link=bool(item.get("require_diagram_link", False)),
             )
@@ -278,6 +280,11 @@ def run_retrieval_eval(
         if case.expected_first_card and first != case.expected_first_card:
             passed = False
             notes.append(f"Expected first card {case.expected_first_card}, got {first or 'none'}")
+        if case.expected_first_page:
+            actual = f"{hits[0].doc_id}:{hits[0].page_start}" if hits else "none"
+            if actual != case.expected_first_page:
+                passed = False
+                notes.append(f"Expected first page {case.expected_first_page}, got {actual}")
         if has_corpus_req and not hits and not matched_cards:
             notes.append("Zero Tier 0 or Tier 1 passages retrieved")
         if not diagram_ok:

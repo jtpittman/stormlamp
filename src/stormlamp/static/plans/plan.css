@@ -164,3 +164,11 @@
     .never .w { display: block !important; }
   }
   .hidden-by-sit { display: none !important; }
+  /* A library link can point to a section the household hasn't selected.
+     Show it while the link is active without changing saved answers or print. */
+  @media screen {
+    .hidden-by-sit:has(.t:target) { display: block !important; }
+    .item.hidden-by-sit:has(.t:target) { display: grid !important; }
+    .hidden-by-sit:has(.t:target) .tag.pick { display: none; }
+    .item .t:target { scroll-margin-top: 1rem; }
+  }

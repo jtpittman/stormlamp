@@ -103,7 +103,7 @@ fill_in_fields = [
     "First-Aid & Tourniquet Kit Location",
     "Family Meeting Spot & Radio Channel",
 ]
-sources = ["fema-food-water-emergency"]
+sources = ["red-cross-family-plan"]
 deeper_refs = ["Offline maps & hospitals: http://stormlamp.local:8081/maps"]
 
 [[cards]]
@@ -114,29 +114,29 @@ category = "water_food_safety"
 urgency = "immediate"
 default_selected = true
 placement = "Kitchen / Pantry"
-title = "Safe Drinking Water (Boil / Bleach) & Oral Rehydration (ORS)"
-use_when = "Tap water is unsafe or off, or someone is dehydrated from diarrhea or vomiting."
-first_action = "FILTER CLOUDY WATER through clean cloth/coffee filter FIRST, then boil or chlorinate."
-summary = "Exact EPA boiling times, plain unscented bleach drop counts, and WHO 1-liter sugar-salt ORS recipe."
-table_headers = ["Method / Bleach % on Label", "Per 1 Liter / Quart", "Per 1 US Gallon (4 L)", "Wait Time"]
+title = "Drinking Water & Oral Rehydration (ORS)"
+use_when = "Follow local notices. For germs, filter cloudy water through clean cloth before boiling or disinfecting."
+first_action = "Boiling and bleach can't remove toxic chemicals. Use bottled water. Under a do-not-use order, avoid all tap water contact."
+summary = "Boil or disinfect water for germs only. Use safe water for oral rehydration."
+table_headers = ["Method / Bleach % on Label", "Per 1 Quart or Liter", "Per 1 US Gallon (3.8 L)", "Wait Time"]
 table_rows = [
     ["Rolling Boil (safest)", "Boil 1 full min (3 min above 5,000 ft / 1,500 m)", "Cool before drinking"],
-    ["7.5%–8.25% Plain Bleach (most US Clorox)", "2 drops", "6 drops (1/8 tsp)", "30 min"],
-    ["5%–6% Plain Bleach", "2 drops", "8 drops (scant 1/8 tsp)", "30 min"],
-    ["Cloudy OR Cold Water (<50°F / 10°C)", "4 drops (filter cloth first)", "12–16 drops (2x dose)", "60 min"],
+    ["8.25% plain bleach (EPA)", "2 drops", "6 drops", "30 min"],
+    ["Other plain bleach from 5% to 9%, including 6% (CDC)", "2 drops", "8 drops", "30 min"],
+    ["Cloudy or cold water (<50°F / 10°C)", "4 drops (filter cloudy water first)", "Double your row above once", "60 min"],
     ["Dehydration Drink (ORS)", "1 Liter safe water + 6 level tsp sugar + 1/2 level tsp salt", "Sip after each stool"],
 ]
 steps = [
-    "BLEACH SMELL CHECK: Check bottle label for Sodium Hypochlorite % (plain unscented liquid bleach only). Stir and wait 30 min (60 min if <50°F / 10°C); water should smell faintly of chlorine.",
+    "Use only plain, unscented liquid bleach. Follow the label's drinking water instructions if given. Otherwise check the sodium hypochlorite percentage above. Stir and wait. Water should smell faintly of chlorine.",
     "ORS TASTE CHECK: Taste before giving; it must be NO saltier than tears.",
-    "NO-WATER TOILET (2 BUCKETS): Keep urine and solid waste separate; cover solids with cat litter, sawdust, or ash. Apartments / frozen ground: double-bag in heavy trash bags and store in a covered outdoor bin. Yard: bury >=100 ft (30 m) downhill from water.",
+    "TWO-BUCKET TOILET: Collect urine separately. Cover solids with sawdust and double-bag in heavy trash bags. Keep bags away from food, water, children, and pets. Don't bury bags. Follow local collection instructions. Wash your hands.",
 ]
 never_do = [
     "DO NOT use scented, splashless, or color-safe bleach, and NEVER mix bleach with ammonia/vinegar.",
     "DO NOT exceed 1/2 level tsp salt per Liter in ORS, and NEVER give honey to infants <12 months.",
 ]
 fill_in_fields = ["Stored Water & Unscented Bleach Location"]
-sources = ["epa-emergency-water", "fema-food-water-emergency", "who-pocket-pediatrics"]
+sources = ["cdc-make-water-safe", "vce-drinking-water-advisories", "epa-emergency-water", "rdpo-emergency-toilets", "who-pocket-pediatrics"]
 
 [[cards]]
 id = "fire-gas-co"
@@ -151,7 +151,7 @@ use_when = "Smoke/fire, rotten-egg gas odor or hissing pipe, CO alarm beeping, o
 first_action = "GET EVERYONE OUTDOORS TO FRESH AIR IMMEDIATELY — do not stop for belongings."
 summary = "Zero-spark gas evacuation, outdoor generator standoff, grease/battery fire rules, and gas shutoff."
 steps = [
-    "ROTTEN-EGG GAS SMELL: Walk straight outside WITHOUT touching light switches, phones, garage openers, or appliances. Only if meter is safely outdoors, turn main gas valve 1/4 turn with wrench until the flat valve bar crosses the pipe (+ shape, see diagram below).",
+    "ROTTEN-EGG GAS SMELL: Walk straight outside WITHOUT touching light switches, phones, garage openers, or appliances. Call 911 and the gas company from a safe distance. Do not search for the leak or return until cleared.",
     "CARBON MONOXIDE (CO): Move everyone to fresh air if alarm sounds or multiple people feel dizzy/nauseated. Place portable generators >=20 feet (6 m) outdoors with exhaust pointed away from all windows/eaves.",
     "SMOKE / HOUSE FIRE: Crawl low under smoke, feel closed doors with back of hand before opening, close doors behind you, meet at outdoor rally spot.",
     "GREASE OR LITHIUM BATTERY FIRE: Grease pan -> slide metal lid over pan & turn burner off (NEVER throw water!). Swelling/smoking lithium battery -> evacuate room immediately, close door, call fire dept.",
@@ -161,8 +161,7 @@ never_do = [
     "DO NOT run a generator in a house, basement, or garage — even with garage door wide open.",
 ]
 fill_in_fields = ["Gas Meter & Wrench Location", "Outdoor Family Meeting Point"]
-sources = ["fema-food-water-emergency"]
-deeper_refs = ["Post-disaster utility safety: [fema-food-water-emergency]"]
+sources = ["cdc-mold-cleanup", "cpsc-generator-hazards", "phmsa-gas-leaks"]
 
 [[cards]]
 id = "downed-lines-electrical"
@@ -178,7 +177,7 @@ first_action = "DO NOT TOUCH PERSON OR WIRE — keep everyone >=35 ft (10 m) bac
 summary = "35-foot downed-wire standoff, jumping clear of a burning energized car, and breaker shutoff."
 steps = [
     "DOWNED OUTDOOR POWER LINE: Stay >=35 feet (10 meters) away — farther on wet ground or if sparking. Assume EVERY fallen wire (even silent) is energized and lethal.",
-    "WIRE ON YOUR VEHICLE: STAY INSIDE CAR and warn others to stay 35 ft back. ONLY if vehicle catches fire: open door without touching metal frame, JUMP CLEAR with BOTH feet landing together (never touch car and ground at once), and SHUFFLE away keeping feet pressed together.",
+    "WIRE ON YOUR VEHICLE: STAY INSIDE CAR, call 911, and warn others to stay at least 35 ft back. If you see smoke or fire: open door without touching metal frame, JUMP CLEAR with BOTH feet landing together (never touch car and ground at once), and SHUFFLE away keeping feet pressed together.",
     "INDOOR ELECTRICAL SHOCK: Shut off main breaker or unplug cord FIRST before touching victim. Once power is confirmed off, check breathing and start CPR + AED (Card C1) if needed.",
 ]
 never_do = [
@@ -186,8 +185,7 @@ never_do = [
     "DO NOT step out of a wire-contacted vehicle with one foot on the ground and hand on the door.",
 ]
 fill_in_fields = ["Main Electrical Breaker Location", "Electric Utility Emergency #"]
-sources = ["fema-food-water-emergency"]
-deeper_refs = ["Storm electrical hazards: [fema-food-water-emergency]"]
+sources = ["esfi-downed-lines"]
 
 [[cards]]
 id = "evacuation-grab-and-go"
@@ -668,7 +666,7 @@ use_when = "Starting backup power, charging solar/LiFePO4 batteries in cold weat
 first_action = "PLACE FUEL GENERATORS >=20 FT OUTDOORS & verify LiFePO4 battery temp is ABOVE 32°F (0°C) before charging."
 summary = "Anti-backfeed, hot-refuel fire prevention, freezing LiFePO4 protection, and LAN URLs for Stormlamp."
 steps = [
-    "GENERATOR RULES: Run >=20 ft (6 m) outdoors away from windows; use heavy-duty outdoor extension cords OR an installed transfer switch/interlock. Let engine cool >=5 min before refueling.",
+    "GENERATOR RULES: Run >=20 ft (6 m) outdoors away from windows; use heavy-duty outdoor extension cords OR an installed transfer switch/interlock. Turn off the engine and let it cool before refueling.",
     "SUB-ZERO LiFePO4 RULE: Discharging works below freezing, but NEVER bulk-charge bare LiFePO4 cells (wall AC, generator, or solar) below 32°F (0°C) (causes metallic lithium plating & internal short fire); warm battery above 41°F (5°C) first.",
     "SOLAR INPUT `Voc` LIMIT: Never wire solar panels in series above your inverter/power-station max open-circuit voltage (`Voc` rises ~15% in freezing morning sun!).",
     "OPEN STORMLAMP ON ANY PHONE/LAPTOP: Connect to local Wi-Fi -> open plain HTTP `:8081` (`/emergency`, `/maps`, `/kiwix/`; AI chat is linked from there). Suspend server when done to save battery.",
@@ -681,7 +679,7 @@ fill_in_fields = [
     "Local Wi-Fi SSID & Stormlamp URL (e.g. http://192.168.1.50:8081)",
     "Inverter Max Solar Voc Limit",
 ]
-sources = ["fema-food-water-emergency"]
+sources = ["cpsc-generator-hazards", "cdc-mold-cleanup"]
 deeper_refs = ["Custom inverter & battery manuals: /emergency/manuals"]
 
 [[cards]]
@@ -694,11 +692,11 @@ default_selected = false
 placement = "Radio Pouch / Go-Bag"
 title = "No Phone Service: Emergency Radio Channels & Mayday Script"
 use_when = "Cell towers and internet are down and you need weather alerts, local relays, or life-safety rescue."
-first_action = "LISTEN FIRST for 30 seconds before transmitting; hold mic 2 in from mouth & speak slowly."
+first_action = "Listen to local AM/FM news. For U.S. alerts, use a NOAA Weather Radio receiver. Never transmit on weather channels."
 summary = "AM/FM broadcast, regional handheld calling channels (US/EU/AU), phone satellite SOS, and 4-line Mayday script."
 table_headers = ["Band / Service", "Standard Calling / Alert Channel (Check Local Rules)"]
 table_rows = [
-    ["AM / FM & Weather Band", "Local news stations; NOAA 162.400–162.550 MHz (US/CA)"],
+    ["AM / FM & Weather Band", "Local news stations. Weather radio 162.400–162.550 MHz (U.S. and Canada), receive only."],
     ["License-Free Handhelds", "FRS/GMRS Ch 1/20 (US/CA) · PMR446 Ch 1/8 (EU/UK) · UHF CB Ch 5 (AU/NZ)"],
     ["VHF 2m Amateur Simplex", "146.520 MHz (North America) · 145.500 MHz (EU/UK/AU)"],
     ["Marine VHF (Coastal)", "Channel 16 (156.800 MHz — international distress)"],
@@ -766,8 +764,7 @@ never_do = [
     "DO NOT take potassium iodide (KI) unless public health confirms radioactive iodine release (never substitute liquid iodine cleaner!).",
 ]
 fill_in_fields = ["Designated Shelter Room in Our Home", "Battery AM/FM/NOAA Radio Location"]
-sources = ["fema-food-water-emergency"]
-deeper_refs = ["Shelter & water protection: [fema-food-water-emergency]"]
+sources = ["fema-nuclear-detonation-3e", "cdc-chemical-shelter"]
 
 [[cards]]
 id = "pet-emergency"
@@ -791,5 +788,5 @@ never_do = [
     "DO NOT induce pet vomiting without vet instruction, and NEVER give cats Tylenol (1 pill is fatal).",
 ]
 fill_in_fields = ["24/7 Emergency Vet Hospital & Phone #", "ASPCA Animal Poison # (888-426-4435)"]
-sources = ["fema-food-water-emergency"]
+sources = ["avma-first-aid"]
 deeper_refs = ["Veterinary references in Kiwix: /kiwix/ (wikivet)"]

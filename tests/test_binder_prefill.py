@@ -249,7 +249,11 @@ def test_infant_2025_guidelines_water_table_and_diagrams() -> None:
     b1 = by_id["water-ors"]
     assert len(b1.table_headers) == 4
     b1_table = " ".join(" ".join(r) for r in b1.table_rows)
-    assert "7.5%\u20138.25%" in b1_table and "5,000 ft" in b1_table and "<50\u00b0F / 10\u00b0C" in b1_table
+    assert "5,000 ft" in b1_table and "<50\u00b0F / 10\u00b0C" in b1_table
+    assert b1.table_rows[1][:3] == ("8.25% plain bleach (EPA)", "2 drops", "6 drops")
+    assert "including 6%" in b1.table_rows[2][0] and b1.table_rows[2][2] == "8 drops"
+    assert "toxic chemicals" in b1.first_action and "do-not-use" in b1.first_action
+    assert "Don't bury bags" in " ".join(b1.steps)
     assert "double-bag in heavy trash bags" in " ".join(b1.steps)
 
     # C2 and H1 carry monochrome inline SVG diagrams, hidden in compact 2-up mode.

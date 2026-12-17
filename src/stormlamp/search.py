@@ -22,6 +22,8 @@ from typing import Protocol, TypeVar
 import numpy as np
 from numpy.typing import NDArray
 
+from stormlamp.household_search import PASSAGE_ANCHORS, household_pages, water_warning
+
 TOKEN_RE = re.compile(r"[A-Za-z0-9]+")
 STOPWORDS = frozenset(
     {
@@ -248,11 +250,6 @@ def focus_search_tokens(tokens: list[str]) -> list[str]:
 
 _WATER_TREATMENT_RE = re.compile(
     r"\b(purify\s+water|disinfect\s+water|bleach\s+water|boil\s+water)\b", re.IGNORECASE
-)
-_WATER_ADVISORY_RE = re.compile(
-    r"\b(?:water[- ](?:advisory|advisories|notice|order)|"
-    r"do[- ]not[- ](?:drink|use)[- ](?:advisory|notice))\b",
-    re.IGNORECASE,
 )
 
 
@@ -1218,7 +1215,7 @@ def _clinical_terms(query: str) -> list[str]:
     # A question about a boil-water notice can also ask about a do-not-use
     # order. Keep the advisory phrases intact instead of adding bleach doses.
     expanded: list[str] = []
-    if _WATER_ADVISORY_RE.search(query):
+    if water_warning(query):
         expanded.extend(["drinking water advisories", "water authority", "water advisory"])
         for action in re.findall(r"\bdo[- ]not[- ](drink|use)\b", query, re.IGNORECASE):
             expanded.append(f"do not {action.lower()} water advisory")
@@ -1652,10 +1649,25 @@ class HybridCorpusSearcher:
                         cid = cids[int(idx)]
                         rrf_scores[cid] = rrf_scores.get(cid, 0.0) + (1.0 / (rrf_k + rank + 1))
 
+            # Include the reviewed passage even when the user's vocabulary differs
+            # from the title. Respect the same pack/category filters as FTS and vectors.
+            preferred: list[str] = []
+            for page in (() if doc_id else household_pages(query)):
+                row = conn.execute(
+                    "SELECT c.chunk_id FROM chunks c JOIN documents d ON d.doc_id = c.doc_id "
+                    "WHERE c.doc_id = ? AND c.page_start = ? AND instr(lower(c.content_markdown), ?) "
+                    + filter_sql + " ORDER BY c.chunk_id LIMIT 1",
+                    [*page, PASSAGE_ANCHORS.get(page, ""), *filter_params],
+                ).fetchone()
+                if row:
+                    preferred.append(str(row[0]))
+                    rrf_scores.setdefault(str(row[0]), 0.0)
             if not rrf_scores:
                 return []
 
-            ranked_cids = sorted(rrf_scores.keys(), key=lambda c: -rrf_scores[c])[:candidate_pool]
+            ranked_cids = sorted(
+                rrf_scores, key=lambda c: (c not in preferred, -rrf_scores[c])
+            )[:candidate_pool]
             placeholders = ",".join("?" for _ in ranked_cids)
             detail_rows = conn.execute(
                 f"""
@@ -1774,6 +1786,11 @@ class HybridCorpusSearcher:
                     rrf_scores[cid] + trust_boost + head_boost + dom_adj + table_boost + spec_boost
                 )
 
+        # Apply the same priority after either reranker. This also keeps scores
+        # ordered for callers that merge results from several searches.
+        ceiling = max(final_scores.values(), default=0.0)
+        for i, cid in enumerate(reversed(preferred), 1):
+            final_scores[cid] = ceiling + i
         ordered_rows.sort(key=lambda r: -final_scores[str(r["chunk_id"])])
 
         # Trim weak single-word fallback noise when a specific multi-word query has exact AND matches.
@@ -1786,7 +1803,7 @@ class HybridCorpusSearcher:
             filtered_rows: list[sqlite3.Row] = []
             for r in ordered_rows:
                 cid = str(r["chunk_id"])
-                if cid in strict_matched_cids:
+                if cid in strict_matched_cids or cid in preferred:
                     filtered_rows.append(r)
                     continue
                 if rrf_scores.get(cid, 0.0) >= top_strict_rrf * 0.55:
@@ -1828,7 +1845,9 @@ class HybridCorpusSearcher:
             doc_counts: dict[str, int] = {}
             for r in primary_rows:
                 d_key = str(r["doc_id"])
-                if doc_counts.get(d_key, 0) < effective_cap:
+                if doc_counts.get(d_key, 0) < effective_cap or (
+                    max_per_doc is None and r["chunk_id"] in preferred
+                ):
                     doc_counts[d_key] = doc_counts.get(d_key, 0) + 1
                     selected_rows.append(r)
                 else:

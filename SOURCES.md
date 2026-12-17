@@ -23,6 +23,21 @@
 
 ---
 
+The printable cards cite the following guidance. The links open the publishers' sites. Print the cards before an outage.
+
+| Card | References |
+| --- | --- |
+| B1, drinking water and sanitation | [CDC water notices](https://www.cdc.gov/water-emergency/about/drinking-water-advisories-an-overview.html), [CDC emergency water](https://www.cdc.gov/water-emergency/about/index.html), [EPA disinfection table](https://www.epa.gov/ground-water-and-drinking-water/emergency-disinfection-drinking-water), and [RDPO emergency toilets](https://rdpo.net/emergency-toilet) |
+| C0, household contacts | [American Red Cross family plan](https://www.redcross.org/get-help/how-to-prepare-for-emergencies/make-a-plan.html) |
+| H1 and O1, gas leaks and generator exhaust | [PHMSA gas leaks](https://www.phmsa.dot.gov/safety-awareness/pipeline/pipeline-leak-recognition-and-what-do) and [CPSC generator hazards](https://www.cpsc.gov/s3fs-public/5123_SafetyAlert_PortableGenerators_102021_0.pdf) |
+| H2, electrical hazards | ESFI on [downed lines](https://www.esfi.org/downed-power-lines/) and [lines touching a vehicle](https://www.esfi.org/overhead-power-line-car-crash/) |
+| K2, chemical releases | [CDC shelter instructions](https://www.cdc.gov/chemical-emergencies/response/shelter-in-place.html) |
+| P1, pets | [AVMA first aid](https://ebusiness.avma.org/files/productdownloads/LR_COM_ClientBroch_FirstAid_010816.pdf) |
+
+B1 uses the EPA's 5,000-foot threshold for longer boiling. CDC uses 6,500 feet. For bleach, B1 gives the EPA's specific row for 8.25% and uses CDC's table for other strengths from 5% through 9%. Follow the product's drinking water directions when provided.
+
+Search also checks for [bleach mixed with other cleaners](https://doh.wa.gov/community-and-environment/contaminants/bleach-mixing-dangers) and displays the [CDC guidance for getting away from fumes](https://www.cdc.gov/chemical-emergencies/chemical-fact-sheets/chlorine.html) before the cleanup manual.
+
 ## Tier 1: Layout-Aware Hybrid RAG + Full PDFs & 200-DPI Page WebPs
 
 | Pack ID | Document ID | Publisher & Title | License / Terms | Key Safety Content Preserved |
@@ -43,7 +58,7 @@
 | `tier1_clinical_pharmacology_peds_dental` | `hesperian-dentist` | Hesperian — *Where There Is No Dentist* | Hesperian Open Copyright (Non-Commercial) | Avulsed teeth, temporary fillings, abscess drainage, extraction red flags. |
 | `tier1_clinical_pharmacology_peds_dental` | `usphs-ships-medicine-chest` | USPHS — *The Ship's Medicine Chest and Medical Aid at Sea* | US Gov Public Domain | Isolated non-hospital trauma, orthopedic splinting, and acute illness care. |
 | `tier1_water_food_canning_comms` | `usda-home-canning-539` | USDA — *Complete Guide to Home Canning (Bull. 539)* | US Gov Public Domain | Exact dial-gauge & weighted-gauge PSI/altitude/minute tables preventing *C. botulinum*. |
-| `tier1_water_food_canning_comms` | `fema-food-water-emergency` | FEMA — *Food and Water in an Emergency* | US Gov Public Domain | Which foods to use first in an outage, freezer storage, and household water storage. |
+| `tier1_water_food_canning_comms` | `fema-food-water-emergency` | FEMA — *Food and Water in an Emergency* (1994) | US Gov Public Domain | Household water and food storage. See the newer FoodSafety.gov charts for outage times. |
 | `tier1_water_food_canning_comms` | `epa-emergency-water` | US EPA — *Emergency Disinfection of Drinking Water* | US Gov Public Domain | `5%–6%` vs `8.25%` sodium hypochlorite bleach drop tables & boiling altitudes. |
 | `tier1_water_food_canning_comms` | `dhs-nifog` | DHS CISA — *National Interoperability Field Operations Guide* | US Gov Public Domain | Nationwide VHF/UHF/HF emergency interoperability channels & CTCSS tones. |
 
@@ -77,6 +92,28 @@ For a new edition, compare each page with its extracted text before updating the
 
 ---
 
+### Food and household safety
+
+Two starter packs add seven PDFs (6.7 MB, 48 pages). The U.S. agency publications download from government sites. The two Stormlamp guides ship with this project under its license. Both have printable space for local information and link to their sources on each page.
+
+| Pack | Publication | What to open |
+| --- | --- | --- |
+| `tier1_food_outages` | [FoodSafety.gov charts, 2024 copy hosted by Porter County, Indiana](https://www.in.gov/localhealth/portercounty/files/Food-Safety-During-Power-Outage-_-FoodSafety.gov.pdf) | Refrigerator on pp. 1–6 and freezer on pp. 6–8. Compare new editions with the [publisher's charts](https://www.foodsafety.gov/food-safety-charts/food-safety-during-power-outage). |
+| | [FDA food and water safety during outages and floods](https://www.fda.gov/media/72124/download) | Flooded packages and damaged cans on pp. 3–4 |
+| | [CPSC portable generator hazards](https://www.cpsc.gov/s3fs-public/5123_SafetyAlert_PortableGenerators_102021_0.pdf) | Placement and exhaust on p. 1 |
+| `tier1_household_safety` | [Stormlamp household health](binder/household-health.pdf) | U.S. prescription access, medicine damage, insulin storage, dialysis, and home oxygen on pp. 1–5. Respiratory illness and flood wounds on pp. 6–7. |
+| | [Medicare disaster coverage, May 2026](https://www.medicare.gov/publications/11377-getting-care-and-drugs-in-a-disaster-or-emergency.pdf) | Medicare rules for refills on pp. 1–2 and dialysis on p. 3 |
+| | [FDA home use devices and power outages](https://www.fda.gov/media/80782/download) | Equipment and supplier workbook with backup power on p. 9 |
+| | [Stormlamp home hazards](binder/household-hazards.pdf) | Flooded roads on p. 1, earthquakes on p. 2, tornadoes on p. 3, and frozen pipes on p. 4 |
+
+The household health guide preserves the [FDA's exceptions for lifesaving medicines](https://www.fda.gov/drugs/emergency-preparedness-drugs/safe-drug-use-after-natural-disaster). The two insulin examples are for pens already in use. Check the exact label for your product. Keep personal labels and equipment instructions outside Git.
+
+During Hurricane Florence in North Carolina in 2018, 58 of 185 hurricane-related emergency department visits during the storm involved medication refills. [CDC investigation](https://www.cdc.gov/mmwr/volumes/68/wr/mm6828a3.htm). During the 2003 blackout, one Manhattan emergency department recorded 23 visits for home device failure among 255 patients in the first 24 hours studied. [Hospital study](https://virtualcare.weill.cornell.edu/research/publications/emergency-department-visits-home-medical-device-failure-during-2003-north-america-blackout).
+
+To regenerate the two local PDFs, run `uv run --extra dev python scripts/build_household_guide.py`. Review the pages and links, then update the hashes in [the manifest](manifest.toml). Check the destinations in [household search](src/stormlamp/household_search.py) and run the [retrieval cases](evals/emergency_cases.toml) against the indexed editions.
+
+When the manifest specifies a page layout, Stormlamp uses Poppler XML for that PDF even if Docling was selected. The chart's `table_rows` boundaries keep wrapped food names together with their decisions. When text extraction would split a table or mix up headings, search points to the scan. Check USDA p. 118, WHO Pocket Book p. 152, and MSF Clinical Guidelines p. 228 when changing editions. The original PDFs and page images remain intact.
+
 ## Tier 2: Bulk `.ZIM` Archives (`kiwix-serve` + Direct `python-libzim` Xapian Search)
 
 Queried natively via Xapian full-text/title search in `python-libzim` and served with full images via `kiwix-serve` (never dumped into vector DBs). Retrieved passages are tagged `trust="community_zim"` inside `<retrieved_reference>` wrappers so Tier 1 clinical guidelines always take precedence on medical/dosing conflicts.
@@ -98,7 +135,7 @@ Queried natively via Xapian full-text/title search in `python-libzim` and served
 
 ## Checksum Verification & Lockfile Policy
 
-`./stormlamp fetch --preset starter` checks all 32 PDFs and the configured search models against SHA-256 hashes in [the manifest](manifest.toml). On December 11, 2026, we checked the original 22 PDFs’ title pages and page counts and compared their digests with four previous installations. On December 16, we checked the ten WASH guides against fresh downloads and verified all 30 pages in the offline reader. The binder comes from this checkout.
+`./stormlamp fetch --preset starter` checks all 39 PDFs and the configured search models against SHA-256 hashes in [the manifest](manifest.toml). On December 11, 2026, we checked the original 22 PDFs’ title pages and page counts and compared their digests with four previous installations. On December 16, we checked the ten WASH guides against fresh downloads and verified all 30 pages in the offline reader. On December 17, we verified a clean install of both new packs and indexed all 39 manuals. The binder comes from this checkout.
 
 Kiwix rotates its ZIM archives. For downloads without a manifest hash, `--trust-first-use` records the initial digest in `$CORPUS_ROOT/corpus-lock.json`. A manifest hash takes precedence over that record, even with `--trust-first-use`.
 

@@ -138,6 +138,9 @@ title = "MSF Clinical Guidelines — Diagnosis and Treatment Manual"
 filename = "msf-clinical-guidelines-diagnosis-and-treatment.pdf"
 url = "https://medicalguidelines.msf.org/sites/default/files/2026-05/guideline-170-en.pdf"
 sha256 = "2064d79c7491079091caf6018fa957eabc5ef087e382081a65cde23aebf8a988"
+[packs.artifacts.page_layout]
+# The nested header spans three columns. Keep the indications with the table.
+228 = { bands = [[100]], scan_only = [0, 0, 100, 100], scan_label = "Tetanus prevention after a wound. Read the vaccination history and wound type together on the original page." }
 
 [[packs.artifacts]]
 doc_id = "msf-essential-drugs"
@@ -152,6 +155,8 @@ title = "WHO Pocket Book of Hospital Care for Children (2nd Ed.)"
 filename = "who-pocket-book-hospital-care-for-children-2e.pdf"
 url = "https://www.kenyapaediatric.org/wp-content/uploads/2020/08/WHO-pocket-book-of-hospital-care-for-children-2nd-edition_2013.pdf"
 sha256 = "e33a87efb135415d841b3b90038316f595852ed0fda4301044f3bf8af96d8123"
+[packs.artifacts.page_layout]
+152 = { bands = [[100]], scan_only = [0, 0, 100, 100], scan_label = "Table 12. Signs of dehydration in children with diarrhea. Read each severity category and its signs on the original page." }
 
 [[packs.artifacts]]
 doc_id = "hesperian-wtind"
@@ -183,7 +188,7 @@ sha256 = "b8a39e306204754614b0fc09177d5740f959fb60e53260b3b87423185ae9441c"
 
 [[packs.artifacts]]
 doc_id = "who-home-care-respiratory"
-title = "WHO Home Care for Patients with Suspected or Confirmed COVID-19 and Management of Their Contacts (2020)"
+title = "WHO COVID-19 home care and contacts (interim guidance, August 2020)"
 filename = "who-home-care-respiratory-patients-and-contacts.pdf"
 url = "https://iris.who.int/server/api/core/bitstreams/1eec8f07-9f39-4dcb-a417-06df6fdf2a75/content"
 sha256 = "5913d73f824bd05999342fb69961cd61c30908b84f87df8b953965bbd58296e5"
@@ -207,13 +212,21 @@ title = "USDA Complete Guide to Home Canning (Agriculture Information Bulletin 5
 filename = "usda-complete-guide-to-home-canning-539.pdf"
 url = "https://www.healthycanning.com/wp-content/uploads/USDA-Complete-Guide-to-Home-Canning-2015-revision.pdf"
 sha256 = "82014af73d1d5283ed1a711f7d0940e72a7ea9a10d0c0c4551bc79a1f4092028"
+[packs.artifacts.page_layout]
+# Damaged font encoding and merged rows. The beet tables below are a different recipe.
+118 = { bands = [[100]], scan_only = [0, 0, 100, 100], scan_label = "Pressure canning green beans (snap and Italian beans). Use the TOP two tables on the original page for pints or quarts, altitude, and dial or weighted gauge. The bottom tables are for beets." }
 
 [[packs.artifacts]]
 doc_id = "fema-food-water-emergency"
-title = "FEMA / Red Cross Food and Water in an Emergency"
+title = "FEMA / Red Cross Food and Water in an Emergency (1994)"
 filename = "fema-food-and-water-in-an-emergency.pdf"
 url = "https://archive.org/download/food-and-water-in-an-emergency-1994/Food_and_Water_in_an_emergency_1994.pdf"
 sha256 = "af0fcc9c19582585cab9f744299be0637e7524f1e90fc425397a1b3278f75b35"
+[packs.artifacts.page_layout]
+1 = { bands = [[23], [100, 33, 0]] }
+2 = { bands = [[100, 33, 0]] }
+3 = { bands = [[100, 0, 66]] }
+4 = { bands = [[8], [55, 0, 66], [100]], scan_only = [0, 39, 66, 55], scan_label = "Historical advice from 1994. For current freezer and refrigerator outage times use the FoodSafety.gov charts." }
 
 [[packs.artifacts]]
 doc_id = "epa-emergency-water"
@@ -344,6 +357,99 @@ url = "https://www.cdc.gov/mold/pdfs/Homeowners_and_Renters_Guide.pdf"
 sha256 = "fe2c2ea74919d7abcb3f37da2a1552aee64d2a4f29310cf7480635c36c517845"
 [packs.artifacts.page_layout]
 2 = { bands = [[38], [59, 50, 0], [100]] }
+
+[[packs]]
+id = "tier1_food_outages"
+title = "Food and generator safety during outages and floods"
+tier = 1
+kind = "pdf"
+category = "water_food_safety"
+trust_level = "official_agency"
+default_enabled = true
+estimated_size_mb = 2
+publisher = "FoodSafety.gov / FDA / CPSC"
+license = "U.S. government publications, downloaded from government sites"
+description = "Check refrigerator and freezer foods, decide what to discard after a flood, and use a generator safely."
+
+[[packs.artifacts]]
+doc_id = "foodsafety-outage-charts"
+title = "FoodSafety.gov refrigerator and freezer charts for power outages (2024)"
+filename = "foodsafety-outage-charts.pdf"
+url = "https://www.in.gov/localhealth/portercounty/files/Food-Safety-During-Power-Outage-_-FoodSafety.gov.pdf"
+sha256 = "f27357e85ccf05478482571ead22547e82f0c0d0cd7ec5580f37b797e36c547b"
+# Each nonempty table_rows list gives the row dividers for that band, in
+# percent of the page height. Page 6 switches from refrigerator to freezer.
+[packs.artifacts.page_layout]
+1 = { bands = [[76], [100, 0, 64]], table_rows = [[], [85]] }
+2 = { bands = [[100, 0, 64]], table_rows = [[12, 20, 26, 31, 36, 41, 46, 52, 57, 62, 67, 78, 83, 89]] }
+3 = { bands = [[100, 0, 64]], table_rows = [[12, 17, 22, 27, 32, 38, 43, 47, 53, 58, 63, 68, 73, 78, 83, 89]] }
+4 = { bands = [[100, 0, 64]], table_rows = [[12, 17, 25, 30, 36, 41, 46, 51, 56, 62, 67, 72, 77, 82, 87]] }
+5 = { bands = [[100, 0, 64]], table_rows = [[12, 17, 22, 27, 33, 41, 46, 51, 56, 61, 67, 72, 77, 82, 87]] }
+6 = { bands = [[30, 0, 64], [61], [100, 0, 41, 65]], table_rows = [[12, 17, 22], [], [71, 75, 81, 86]] }
+7 = { bands = [[100, 0, 41, 65]], table_rows = [[12, 20, 26, 31, 36, 41, 46, 52, 56, 65, 73, 78, 86]] }
+8 = { bands = [[75, 0, 41, 65], [100]], table_rows = [[12, 17, 25, 34, 42, 47, 52, 57, 62], []] }
+
+[[packs.artifacts]]
+doc_id = "fda-food-floods"
+title = "FDA Food and Water Safety During Power Outages and Floods"
+filename = "fda-food-floods.pdf"
+url = "https://www.fda.gov/media/72124/download"
+sha256 = "17c43b5520d829966a51f5ae36ede8e24817876f94e0ec27809d1eb27834583d"
+[packs.artifacts.page_layout]
+2 = { bands = [[13], [57, 0, 52], [64], [100, 0, 45]] }
+3 = { bands = [[18], [36, 0, 38], [42], [100, 0, 48]] }
+4 = { bands = [[18], [50, 0, 51], [100]] }
+
+[[packs.artifacts]]
+doc_id = "cpsc-generator-hazards"
+title = "CPSC Portable Generator Hazards"
+filename = "cpsc-generator-hazards.pdf"
+url = "https://www.cpsc.gov/s3fs-public/5123_SafetyAlert_PortableGenerators_102021_0.pdf"
+sha256 = "b382062e22eaad55a455d5452daba0c71cf2f11cf87520ce7361509d436aea99"
+[packs.artifacts.page_layout]
+1 = { bands = [[13], [93, 0, 50], [100]], scan_only = [18, 42, 50, 59], scan_label = "Read the generator warning label in the original diagram." }
+
+[[packs]]
+id = "tier1_household_safety"
+title = "Medicines, medical equipment, and household safety"
+tier = 1
+kind = "pdf"
+category = "pharmacology_peds"
+trust_level = "curated_clinical"
+default_enabled = true
+estimated_size_mb = 6
+publisher = "Stormlamp / FDA / Centers for Medicare & Medicaid Services"
+license = "Stormlamp project license for the two household guides. U.S. government publications for offline reference."
+description = "Find a refill, check medicine storage, arrange dialysis, and plan backup power with a device supplier. Look up flooded roads, earthquakes, tornadoes, and frozen pipes."
+
+[[packs.artifacts]]
+doc_id = "stormlamp-household-health"
+title = "Stormlamp household health during outages and floods (U.S., December 2026)"
+filename = "household-health.pdf"
+url = "local://binder/household-health.pdf"
+sha256 = "2072df89ea8d0e29e990a8aa80ecf924f76db602e255b55ba4000bf85a1d9d32"
+
+[[packs.artifacts]]
+doc_id = "stormlamp-household-hazards"
+title = "Stormlamp household safety during floods, earthquakes, tornadoes, and freezes (U.S., December 2026)"
+filename = "household-hazards.pdf"
+category = "water_food_safety"
+url = "local://binder/household-hazards.pdf"
+sha256 = "137ee8e102c017925128341f16b8599666185aa4bc18337189d0c99feed66073"
+
+[[packs.artifacts]]
+doc_id = "cms-disaster-care"
+title = "Medicare Getting Care and Drugs in a Disaster or Emergency (May 2026)"
+filename = "medicare-disaster-care.pdf"
+url = "https://www.medicare.gov/publications/11377-getting-care-and-drugs-in-a-disaster-or-emergency.pdf"
+sha256 = "f67ea1d95a71eeea5fd1091c3970c7bf6787c7b1aa030e429dcad28375e8a1bb"
+
+[[packs.artifacts]]
+doc_id = "fda-home-devices"
+title = "FDA Home Use Devices and Power Outages"
+filename = "fda-home-devices.pdf"
+url = "https://www.fda.gov/media/80782/download"
+sha256 = "4d3e36fb91df472750ca7a2993fdf8e8501363d90c9bdf61b30ef9fbec8c55da"
 
 # ==============================================================================
 # TIER 2: Core Kiwix .ZIM Archives (Served natively by kiwix-serve + python-libzim)
