@@ -119,17 +119,26 @@ When the manifest specifies a page layout, Stormlamp uses Poppler XML for that P
 Queried natively via Xapian full-text/title search in `python-libzim` and served with full images via `kiwix-serve` (never dumped into vector DBs). Retrieved passages are tagged `trust="community_zim"` inside `<retrieved_reference>` wrappers so Tier 1 clinical guidelines always take precedence on medical/dosing conflicts.
 
 * **`tier2_zim_wikimed`**: `mdwiki_en_all_maxi` (CC BY-SA 4.0, ~2.1 GB)
-* **`tier2_zim_survival_collections`**: `zimgit-medicine`, `zimgit-post-disaster`, `zimgit-water`, `zimgit-food-preparation` (~3.8 GB)
+* **`tier2_zim_survival_collections`**: `zimgit-medicine`, `zimgit-post-disaster`, `zimgit-water`, `zimgit-food-preparation` (~834 MB)
 * **`tier2_zim_repair_and_stackexchange`**: `ifixit_en_all` (CC BY-NC-SA 3.0), `wikibooks_en_all_maxi`, and StackExchange dumps (`medicalsciences`, `ham`, `electronics`, `diy`, `outdoors`, `gardening`, `cooking`) (~24.5 GB)
 * **Optional additive packs (`default_enabled = false`)**:
   * `opt_wikipedia_en_all_maxi` (~109 GB, CC BY-SA 4.0)
   * `opt_zim_veterinary_pets` (~140 MB — `wikivet.net_en_all_maxi`, `pets.stackexchange`)
   * `opt_zim_clinical_civil_defense` (~3.9 GB — `medlineplus.gov_en_all`, `ready.gov_en_all`, `irp.fas.org_en_military-medicine`)
   * `opt_zim_appropedia_field_engineering` (~2.4 GB — `appropedia_en_all_maxi`, plus `bicycles`, `engineering`, `biology`, `chemistry`, `woodworking`, `sustainability`, `earthscience`, and `lifehacks` StackExchange)
+  * `opt_zim_gardenology` ([Gardenology](https://www.gardenology.org/wiki/Copyright), 113 MB, CC BY-SA for text with exceptions)
+  * `opt_zim_energypedia` ([Energypedia](https://energypedia.info/wiki/Terms_of_Use), 800 MB, CC BY-SA 3.0 with exceptions)
+  * `opt_zim_vikidia` ([Vikidia](https://en.vikidia.org/), 78 MB, CC BY-SA 3.0 with exceptions)
   * `opt_zim_linux_sysadmin_dev` (~5.5 GB — `archlinux_en_all_maxi`, `unix.stackexchange`, `askubuntu.com`, `serverfault.com`, `devdocs_en_python`, `devdocs_en_bash`)
   * `local_custom_pdfs` (operator-supplied hardware/radio/solar/firearms/foraging manuals in `pdfs/local_custom_pdfs/`)
 
-**Maps:** No pack downloads a map. Each household cuts out its own region from the Protomaps world map (OpenStreetMap data, ODbL 1.0) with the steps in [`CUSTOMIZE_WITH_AI.md`](CUSTOMIZE_WITH_AI.md), section 3A; `/maps` serves any `.pmtiles` file in `$CORPUS_ROOT/maps/`.
+The [offline reference guide](docs/offline-reference.md) lists search examples and coverage gaps. For supported Zimgit archives the library and encyclopedia pages also read PDF titles from the local `database.js` catalog. These links open the files in Kiwix. Stormlamp doesn't index the embedded PDF text or use the title list to answer AI questions.
+
+## Offline maps
+
+The app includes a 959 KB compressed [Natural Earth](https://www.naturalearthdata.com/about/terms-of-use/) world overview in the public domain. [The build script](scripts/build_world_map.py) checks the SHA-256 digests of five source layers from [version 5.1.2](https://github.com/nvkelso/natural-earth-vector/tree/v5.1.2/geojson) and writes `src/stormlamp/static/maps/world.geojson.gz`. Run `python scripts/build_world_map.py` from the checkout to reproduce it.
+
+For streets, [extract a region](CUSTOMIZE_WITH_AI.md#maps) from Protomaps (OpenStreetMap contributors, ODbL 1.0). The viewer reads local `.pmtiles` files under `$CORPUS_ROOT/maps/`. The overview stays available with every preset.
 
 ---
 

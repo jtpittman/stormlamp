@@ -10,6 +10,9 @@
 
 ### Library and chat
 
+- Every installation includes a world overview at `/maps`. Existing regional maps still open first. [Add a North America map, streets, or terrain](CUSTOMIZE_WITH_AI.md#maps).
+- Search titles of PDFs inside installed Zimgit collections in the library or encyclopedia. Open **Browse 107 PDFs** in the May 2024 Post Disaster collection to see the list.
+- [Download Gardenology, Energypedia, or Vikidia](docs/offline-reference.md) individually or with `full`. Together they add about 990 MB. The `starter` and `standard` downloads are unchanged.
 - The starter library now includes ten water, sanitation, and hygiene guides. Search for water advisories, flooded wells, emergency toilets, sewer backups, or mold cleanup. [Existing installations can add just this pack](README.md#set-up-the-library).
 - Search the starter library for refrigerator and freezer charts, flood damage, emergency refills, dialysis, and backup power for medical devices. The [two new packs](SOURCES.md#food-and-household-safety) also cover flooded roads, earthquakes, tornadoes, and frozen pipes.
 - Search shows water warnings before treatment instructions and opens the USDA snap bean tables for green beans. The printed water card and Stay plan now explain how to store bagged waste until local collection.

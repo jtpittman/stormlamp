@@ -35,9 +35,9 @@ Ask the user concise, grouped questions (skipping anything they already stated):
 
 1. **Operating Mode & Storage Preset:**
    - Disk preset for `./stormlamp fetch --preset`:
-     - `starter` (`~1.3 GB` on disk, `~150 MB` download): Printable binder and 22 clinical and survival PDFs. Download maps and gear manuals separately.
+     - `starter` includes the printable binder and 39 PDFs (about 163 MB before indexing). Every installation includes a world overview, even before the first fetch.
      - `standard` (`~35 GB`): Adds core WikiMed, iFixit, survival, and StackExchange ZIMs.
-     - `full` (`~150 GB`): Adds full illustrated English Wikipedia (`opt_wikipedia_en_all_maxi`) and the other optional ZIMs. No preset includes maps; Step 4 cuts out the household's region.
+     - `full` (about 150 GB or more) adds illustrated English Wikipedia and all the other ZIMs. For a smaller library, [choose individual packs](../../../docs/offline-reference.md) such as Gardenology, Energypedia, and Vikidia.
      - Every preset also downloads the library search models named in `.env` (`~1.3 GB` with the defaults; nothing with `EMBED_MODEL_NAME=hashed` and `RERANK_MODEL_NAME=none`).
    - Which AI mode (`LLM_MODE` in `.env`) fits their hardware and trust preference?
      - `none`: Read-only 3-container Lite mode (`~73 MiB` RAM with `EMBED_MODEL_NAME=hashed`, `RERANK_MODEL_NAME=none`), zero LLM.
@@ -66,7 +66,7 @@ Run `./stormlamp init` to prepare `.env` and the data directories without starti
 
 ## Step 4: Extract Regional Offline Vector Maps (`maps/*.pmtiles` & `maps/landmarks.json`)
 
-1. **Extract Regional `.pmtiles` Basemap(s):**
+1. **Choose regional maps.** Open `/maps` for the built-in world overview. Offer [regional downloads and specialized map instructions](../../../CUSTOMIZE_WITH_AI.md#maps) for more detail. Only extract `.pmtiles` files for the requested regions. Check the size with `--dry-run` first.
    Protomaps removes older daily builds, so look up the newest one instead of hard-coding a date. Use the Docker image when the `pmtiles` binary is not installed.
    ```bash
    BUILD="$(curl -fsSL https://build-metadata.protomaps.dev/builds.json | grep -o '[0-9]\{8\}\.pmtiles' | sort | tail -1)"

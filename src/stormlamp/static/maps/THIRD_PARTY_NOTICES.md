@@ -4,6 +4,13 @@ Stormlamp vendors zero-CDN static map viewer assets under `src/stormlamp/static/
 
 ---
 
+## World overview (`world.geojson.gz`)
+
+Made with [Natural Earth](https://www.naturalearthdata.com/about/terms-of-use/) public-domain data.
+Stormlamp uses [release 5.1.2](https://github.com/nvkelso/natural-earth-vector/tree/v5.1.2/geojson)
+at 1:50 million scale. It rounds coordinates and selects attributes from the countries,
+state and province boundaries, populated places, rivers, and lakes layers.
+
 ## 1. MapLibre GL JS (`maplibre-gl.js`, `maplibre-gl.css`)
 
 - **Upstream:** <https://github.com/maplibre/maplibre-gl-js> (v4.7.1)

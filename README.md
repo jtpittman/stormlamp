@@ -34,7 +34,8 @@ You can also [print emergency cards](https://jtpittman.github.io/stormlamp/binde
 
 - **Plans and supplies.** Open `/emergency/plan`. Choose your weather and household, fill out your Stay and Leave plans, and use `/emergency/prep` to estimate supplies. The Stay plan’s water example covers 14 days. Changing the example inputs leaves your written answers intact.
 - **Manuals.** Search `/emergency` and open the original page scan to check a diagram or table. `./stormlamp ingest` keeps the PDFs and creates searchable text, tables, and page images. In a writable installation, add and manage your own files in [Add Manuals](http://127.0.0.1:8081/emergency/upload) and manage packs under Settings & Admin.
-- **Maps and encyclopedias.** Open `/maps` for local PMTiles and pins or `/kiwix/` for downloaded ZIM archives. [Set up your region](CUSTOMIZE_WITH_AI.md) separately. The download presets don’t include maps.
+- **Maps.** Every installation includes a [world overview](CUSTOMIZE_WITH_AI.md#maps) under `/maps`. Choose **Directory → North America** to zoom in. [Add regional streets, local pins, and specialized maps](CUSTOMIZE_WITH_AI.md#maps) before going offline.
+- **Encyclopedias.** Open `/kiwix/` to search downloaded archives. With the Post Disaster collection installed, you can also browse its PDFs by title. [Choose reference packs](docs/offline-reference.md) for gardening, repairs, power, or school.
 - **Emergency cards.** Pick the cards that fit your household at `/emergency/binder`. Print full pages or half sheets. You can also open the [standalone binder](binder/golden-minute-binder.html) in a browser.
 - **Chat.** The server includes its own chat page at `/emergency/chat`. Household profiles and chat history are stored on the server. In cloud modes, messages go to the configured provider.
 
@@ -110,7 +111,7 @@ To add both packs to an existing installation, update Stormlamp and run
 
 The full ingest also refreshes older manuals whose page layouts changed. Keep your prescriptions, device manuals, and contacts in your own household records.
 
-The `standard` preset adds ZIM archives and takes about 35 GB. The `full` preset includes English Wikipedia and takes about 150 GB. These archives rotate. Add `--trust-first-use` on the first download to record their hashes locally.
+The `standard` preset adds ZIM archives and takes about 35 GB. The `full` preset includes illustrated English Wikipedia and all the [reference packs](docs/offline-reference.md). Allow about 150 GB or more as archives grow. Add `--trust-first-use` on the first download to record their hashes locally. Regional street maps are separate in every preset.
 
 Open [your household plans](http://127.0.0.1:8081/emergency/plan) and [the library](http://127.0.0.1:8081/emergency) on the host. To use a phone on your home network, set `BIND_IP` to the host’s LAN address in `.env`, run `./stormlamp up` again, and use that address in place of `127.0.0.1`.
 

@@ -115,11 +115,9 @@
       border: 1px solid #64748b; background: transparent; color: #e2e8f0; cursor: pointer;
       font-size: 1.15rem; line-height: 1;
     }
-    #empty-banner {
-      display: none; position: absolute; top: 0.65rem; left: 50%; transform: translateX(-50%);
-      z-index: 12; background: rgba(127, 29, 29, 0.95); border: 1px solid #fca5a5;
-      color: #fff; padding: 0.55rem 0.85rem; border-radius: 6px; font-size: 0.83rem;
-      max-width: 90%;
+    #statusbar.world::before {
+      content: "World overview · No streets"; display: block;
+      font: 600 0.8rem system-ui, sans-serif; margin-bottom: 0.15rem;
     }
     .maplibregl-popup-content {
       background: #0f172a !important; color: #f8fafc !important;
@@ -247,7 +245,6 @@
     </aside>
 
     <div id="map-wrap">
-      <div id="empty-banner"></div>
       <div id="gps-note" role="status" hidden>
         <div id="gps-note-body">
           <span id="gps-note-text"></span>
@@ -284,6 +281,8 @@
 
   const protocol = new pmtiles.Protocol();
   maplibregl.addProtocol("pmtiles", protocol.tile);
+  // Allow space above and below the map so a portrait screen can fit all longitudes.
+  const worldExtent = [[-179.999999, -89.95], [179.999999, 89.95]];
 
   let archives = [];
   let landmarks = [];
@@ -326,17 +325,53 @@
     }
   }
 
+  function worldStyle(url, dark) {
+    const water = dark ? "#101f34" : "#c3e2f1";
+    const land = dark ? "#354f52" : "#f6f3e6";
+    const ink = dark ? "#f5f4f0" : "#193632";
+    const border = dark ? "#9ab2ad" : "#77857a";
+    const layer = (kind, type, paint, minzoom = 0) => ({
+      id: kind, source: "world", type, paint, minzoom,
+      filter: ["==", ["get", "kind"], kind]
+    });
+    const label = (kind, size, start) => ({
+      ...layer(kind, "symbol", {
+        "text-color": ink, "text-halo-color": land, "text-halo-width": 1.5
+      }, start),
+      filter: ["all", ["==", ["get", "kind"], kind],
+        ["<=", ["get", "rank"], ["+", ["zoom"], kind === "country" ? 2 : 0.5]]],
+      layout: {
+        "text-field": ["get", "name"], "text-font": ["Noto Sans Medium"],
+        "text-size": size, "text-padding": 3, "symbol-sort-key": ["get", "rank"],
+        "text-anchor": kind === "city" ? "top" : "center",
+        "text-offset": kind === "city" ? [0, 0.35] : [0, 0]
+      }
+    });
+    return {
+      version: 8,
+      glyphs: window.location.origin + "/emergency/maps/fonts/{fontstack}/{range}.pbf",
+      sources: {
+        world: { type: "geojson", data: url, maxzoom: 6, attribution: "Natural Earth" }
+      },
+      layers: [
+        { id: "ocean", type: "background", paint: { "background-color": water } },
+        layer("land", "fill", { "fill-color": land, "fill-outline-color": border }),
+        layer("state", "line", { "line-color": border, "line-width": 0.8, "line-dasharray": [3, 2] }, 2),
+        { ...layer("river", "line", { "line-color": dark ? "#71afd2" : "#6ea9c8", "line-width": 0.8 }, 2),
+          filter: ["all", ["==", ["get", "kind"], "river"], ["<=", ["get", "rank"], ["zoom"]]] },
+        layer("lake", "fill", { "fill-color": water }),
+        { ...layer("city", "circle", { "circle-radius": 2, "circle-color": ink }, 2),
+          id: "city-dot", filter: ["all", ["==", ["get", "kind"], "city"],
+            ["<=", ["get", "rank"], ["+", ["zoom"], 0.5]]] },
+        label("city", 12, 2),
+        label("country", 14, 0)
+      ]
+    };
+  }
+
   function buildStyle(archive, themeName) {
+    if (archive.world) return worldStyle(archive.world, themeName === "dark");
     const origin = window.location.origin;
-    const bg = themeName === "dark" ? "#0b1120" : "#f8fafc";
-    if (!archive) {
-      return {
-        version: 8,
-        glyphs: origin + "/emergency/maps/fonts/{fontstack}/{range}.pbf",
-        sources: {},
-        layers: [{ id: "background", type: "background", paint: { "background-color": bg } }]
-      };
-    }
     const flavor = basemaps.namedFlavor(themeName);
     const layers = basemaps.layers("protomaps", flavor, { lang: "en" });
     return {
@@ -426,6 +461,7 @@
   // A regional extract (a city, a state, a corridor) should open on its own area. Bounds
   // wider than a continent mean a planet or continental file: keep the configured view.
   function regionalBounds(archive) {
+    if (archive.world) return [[-179, -56], [179, 78]];
     const b = archive && archive.bounds;
     if (!b) return null;
     const w = Number(b.west), s = Number(b.south), e = Number(b.east), n = Number(b.north);
@@ -451,30 +487,39 @@
     return false;
   }
 
-  function renderJumpAndCategoryControls(quickJumps) {
+  function renderJumps(quickJumps) {
     const jumpRow = document.getElementById("jump-row");
     jumpRow.innerHTML = "";
-    const jumps = Array.isArray(quickJumps) && quickJumps.length > 0
-      ? quickJumps
-      : [{ label: "Overview", lat: 39.5, lon: -98.35, zoom: 3.8, overview: true }];
+    const jumps = [...quickJumps];
+    if (activeArchive.world) {
+      jumps.unshift({ label: "World", overview: true },
+        { label: "North America", bounds: [[-168, 7], [-52, 73]] });
+    } else if (!jumps.length) {
+      jumps.push({ label: "Overview", lat: 39.5, lon: -98.35, zoom: 3.8, overview: true });
+    }
     jumps.forEach((j) => {
       const btn = document.createElement("button");
       btn.className = "chip";
       btn.type = "button";
       btn.textContent = String(j.label || "Jump");
       btn.addEventListener("click", () => {
-        if (map && !(j.overview && showArchiveArea(activeArchive))) {
+        if (map && j.bounds) {
+          map.fitBounds(j.bounds, { padding: 16 });
+        } else if (map && !(j.overview && showArchiveArea(activeArchive))) {
           map.flyTo({ center: [Number(j.lon), Number(j.lat)], zoom: Number(j.zoom || 11) });
         }
         closeSidebarOnMobile();
       });
       jumpRow.appendChild(btn);
     });
+  }
 
+  function renderCategories() {
     const catRow = document.getElementById("cat-filters");
     catRow.innerHTML = "";
+    if (!landmarks.length) return;
     const usedCats = new Set(landmarks.map((lm) => lm.category));
-    const catKeys = usedCats.size > 0 ? Array.from(usedCats) : Object.keys(categories);
+    const catKeys = Array.from(usedCats);
 
     const allBtn = document.createElement("button");
     allBtn.className = "chip active";
@@ -541,10 +586,10 @@
       const emptyEl = document.createElement("div");
       emptyEl.className = "poi-empty";
       emptyEl.innerHTML =
-        "<strong>No regional landmarks configured yet.</strong><br>" +
-        "Add <code>maps/landmarks.json</code> inside your <code>CORPUS_ROOT</code> " +
-        "(see <code>examples/landmarks.example.json</code> or run the AI household onboarding in " +
-        "<code>CUSTOMIZE_WITH_AI.md</code> to populate local trauma/OB hospitals, 24/7 vets, refuges, and repeaters).";
+        "<strong>No saved places yet.</strong><br>" +
+        "Add <code>maps/landmarks.json</code> to your library folder. " +
+        "For streets, add a regional Protomaps file to <code>maps/</code>. " +
+        "See section 3A of <code>CUSTOMIZE_WITH_AI.md</code>.";
       listEl.appendChild(emptyEl);
       return;
     }
@@ -674,6 +719,7 @@
   }
 
   function formatArchiveLabel(archive) {
+    if (archive.world) return "World overview";
     const raw = String(archive.filename || archive.id || "Map").replace(/\.pmtiles$/i, "");
     const nice = raw
       .split(/[-_]+/)
@@ -713,7 +759,10 @@
     if (aiNav && data.show_ai_chat === false) {
       aiNav.style.display = "none";
     }
-    archives = data.available_pmtiles || [];
+    // Keep every installed map and its configured priority ahead of the bundled overview.
+    archives = [...data.available_pmtiles, { world: data.world_overview }];
+    activeArchive = archives[0];
+    document.getElementById("statusbar").classList.toggle("world", !!activeArchive.world);
     const selEl = document.getElementById("archive-select");
     const brandEl = document.querySelector(".brand");
     if (selEl) selEl.classList.toggle("single-archive", archives.length <= 1);
@@ -722,28 +771,12 @@
     if (data.categories && typeof data.categories === "object") {
       categories = Object.assign({}, FALLBACK_CATEGORIES, data.categories);
     }
-    renderJumpAndCategoryControls(data.quick_jumps || []);
+    renderJumps(data.quick_jumps || []);
+    renderCategories();
 
     const sel = document.getElementById("archive-select");
-    if (archives.length === 0) {
-      sel.style.display = "none";
-      const banner = document.getElementById("empty-banner");
-      banner.style.display = "block";
-      banner.textContent =
-        "No offline basemap installed yet. Saved pins and the distance ruler still work; " +
-        "place a regional .pmtiles file in your corpus maps/ folder (or run ./stormlamp fetch --preset full) to add streets and terrain.";
-    } else {
-      archives.forEach((a, idx) => {
-        const opt = document.createElement("option");
-        opt.value = String(idx);
-        opt.textContent = formatArchiveLabel(a);
-        sel.appendChild(opt);
-      });
-      activeArchive = archives[0];
-      if (archives.length === 1) {
-        sel.style.display = "none";
-      }
-    }
+    archives.forEach((a, idx) => sel.add(new Option(formatArchiveLabel(a), String(idx))));
+    if (archives.length === 1) sel.style.display = "none";
 
     const dv = data.default_view || { lat: 39.5, lon: -98.35, zoom: 3.8 };
     let initCenter = [Number(dv.lon), Number(dv.lat)];
@@ -752,7 +785,7 @@
     if (activeArchive && activeArchive.view) {
       initCenter = [Number(activeArchive.view.lon), Number(activeArchive.view.lat)];
       initZoom = Number(activeArchive.view.zoom || initZoom);
-    } else {
+    } else if (!(activeArchive.world && landmarks.length)) {
       initBounds = regionalBounds(activeArchive);
     }
 
@@ -763,6 +796,9 @@
       center: initCenter,
       zoom: initZoom,
       hash: true,
+      minZoom: activeArchive.world ? -2 : 0,
+      renderWorldCopies: !activeArchive.world,
+      maxBounds: activeArchive.world ? worldExtent : null,
       maxZoom: 18
     };
     if (initBounds) {
@@ -804,8 +840,15 @@
       const idx = parseInt(sel.value, 10);
       if (!Number.isNaN(idx) && archives[idx]) {
         activeArchive = archives[idx];
+        document.getElementById("statusbar").classList.toggle("world", !!activeArchive.world);
+        renderJumps(data.quick_jumps || []);
+        map.setMinZoom(activeArchive.world ? -2 : 0);
+        map.setRenderWorldCopies(!activeArchive.world);
+        map.setMaxBounds(activeArchive.world ? worldExtent : null);
         map.setStyle(buildStyle(activeArchive, currentTheme));
-        showArchiveArea(activeArchive);
+        if (!showArchiveArea(activeArchive)) {
+          map.flyTo({ center: [dv.lon, dv.lat], zoom: dv.zoom });
+        }
       }
     });
 

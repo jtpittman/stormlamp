@@ -4,7 +4,7 @@ Out of the box, Stormlamp ships **universal clinical, obstetric, trauma, water/f
 
 What makes an outage appliance genuinely indispensable in a real emergency is the **last 10% specific to your household and neighborhood**—all stored cleanly inside `$CORPUS_ROOT` (outside Git):
 
-- **Your exact regional vector basemap** (`$CORPUS_ROOT/maps/<region>.pmtiles`) so street-level maps load in 0 ms with zero internet or CDN.
+- **Regional street maps** (`$CORPUS_ROOT/maps/<region>.pmtiles`) to use alongside the built-in world overview.
 - **Your local emergency directory** (`$CORPUS_ROOT/maps/landmarks.json`): nearest Level 1/2 Trauma Centers, 24/7 Labor & Delivery / NICU hospitals, 24/7 emergency vets, wildfire/flood refuges, and local VHF/UHF/GMRS radio repeaters with exact PL/DCS tones.
 - **Your exact equipment manuals** (`$CORPUS_ROOT/pdfs/local_custom_pdfs/`): solar generators & inverters (max solar `Voc` & parallel/series wiring rules!), LiFePO4 batteries, water filters, radios, vehicles, and household medical/pet guides—parsed with full tables, 200-DPI page scans, and exact `/emergency/reader/<doc>/<page>` links.
 - **Optional custom printable prep cards** (`$CORPUS_ROOT/binder/custom_cards.toml`): household-specific shutoff or equipment cards merged automatically into `/emergency/binder` without touching tracked files.
@@ -20,7 +20,7 @@ You do **not** need an AI agent to customize Stormlamp:
 
 1. **Printable 0-Watt Prep Cards (`/emergency/binder`):** Click one or more household presets to add their cards (`Family w/ Infant & Kids`, `Expecting / Birth`, `Apartment / High-Rise`, `Rural / Off-Grid Power`, `Household w/ Pets`; `Reset to Default Core` starts over), toggle individual modules or cards, pre-fill your address/shutoffs/hospital numbers directly in the browser, choose **Full-Page** or **Compact** (2 cards per landscape sheet, smaller text), and print.
 2. **Drag-and-Drop Manual Upload (`/emergency/upload`):** Open `http://127.0.0.1:8083/emergency/upload` (or `http://127.0.0.1:8084/emergency/upload`) and drop any `.pdf`, `.md`, or `.txt` manual from your computer or phone.
-3. **Disk-Budget Presets (`./stormlamp fetch --preset {starter,standard,full}`):** Pick `starter` (`~1 GB`), `standard` (`~35 GB`), or `full` (`~150 GB`) with only Docker installed. No preset includes maps; section 3A below cuts out your region.
+3. **Library size.** Choose `starter`, `standard`, or `full` with `./stormlamp fetch --preset`. Every installation includes the world overview. [Add your own region](#maps) or [download individual reference packs](docs/offline-reference.md).
 
 ---
 
@@ -43,23 +43,48 @@ The agent will:
 
 ## 3. Manual Customization Reference
 
-### A. Slice a Regional Offline Vector Map (`.pmtiles`)
+<a id="maps"></a>
 
-Extract any city, state, or evacuation corridor into `$CORPUS_ROOT/maps/` with the [`go-pmtiles`](https://docs.protomaps.com/pmtiles/cli) tool. Protomaps publishes a new world map most days and removes older ones, so look up the newest build first. You need only Docker:
+### A. Choose offline maps
+
+Open [Maps](http://127.0.0.1:8081/maps) on the host. The **World overview** shows countries, selected cities, major rivers, and lakes. On a phone, open **Directory** to jump to North America. The overview comes with the app, even on Lite. It has no streets or routing. If you add a regional map, Stormlamp opens it first. Use the map selector to switch back.
+
+#### Add streets or more detail across North America
+
+Choose an area large enough to cover your route, a detour, and your destination. Download it while you have internet. Protomaps [rotates world builds](https://docs.protomaps.com/basemaps/downloads). These commands look up the latest one and estimate the size before saving a file. Run them in Bash in the Stormlamp folder with Docker and curl. Set `MAPS` to the `maps` directory under your configured `CORPUS_ROOT` if you changed it.
 
 ```bash
-# Run from the Stormlamp folder. Bounding box format: --bbox=WEST_LON,SOUTH_LAT,EAST_LON,NORTH_LAT
+MAPS="$PWD/stormlamp-data/corpus/maps"
+mkdir -p "$MAPS"
 BUILD="$(curl -fsSL https://build-metadata.protomaps.dev/builds.json | grep -o '[0-9]\{8\}\.pmtiles' | sort | tail -1)"
-docker run --rm --user "$(id -u):$(id -g)" \
-  -v "$PWD/stormlamp-data/corpus/maps:/maps" \
-  protomaps/go-pmtiles extract "https://build.protomaps.com/$BUILD" \
-  /maps/regional-metro.pmtiles \
-  --bbox="-105.35,39.50,-104.60,40.05"
+stormlamp_region() {
+  [[ -n "$BUILD" ]] || { echo "No Protomaps build found. Check your connection." >&2; return 1; }
+  docker run --rm --user "$(id -u):$(id -g)" -v "$MAPS:/maps" \
+    protomaps/go-pmtiles extract "https://build.protomaps.com/$BUILD" "$@"
+}
+
+# Street detail for Denver. Replace the four limits with west, south, east, north.
+stormlamp_region /maps/denver.pmtiles --bbox="-105.35,39.50,-104.60,40.05" --dry-run
+
+# More detail across most of North America, without street-level zoom.
+stormlamp_region /maps/north-america.pmtiles --bbox="-179,7,-50,84" --maxzoom=8 --dry-run
 ```
 
-The Denver box above downloads 83 MB in about 10 seconds on a fast connection. All of Colorado is about 520 MB and all of California about 1.5 GB; add `--dry-run` to see the size before downloading. If you have the `pmtiles` binary installed ([releases](https://github.com/protomaps/go-pmtiles/releases)), replace the `docker run … protomaps/go-pmtiles` part with `pmtiles` and write to `./stormlamp-data/corpus/maps/regional-metro.pmtiles`.
+**Run the line you want again without `--dry-run`.** Keep `--maxzoom=8` on the continental map. On December 17, 2026, the estimates were 83 MB for Denver and 148 MB for the continental map. The latter includes mainland Alaska, Canada, Mexico, Central America, and the contiguous U.S. The box cuts off parts of Greenland and the Aleutians. See the [PMTiles extraction options](https://docs.protomaps.com/pmtiles/cli) for other areas and zoom levels.
 
-Drop one or more `.pmtiles` files into `$CORPUS_ROOT/maps/`; Stormlamp discovers them automatically and serves byte-range tiles at `/maps` with zero container restart.
+Reload `/maps` and select the new file. Disconnect the host from the internet, keep your phone on the local network, and check the route at several zoom levels. Save or print directions before leaving the network. The ruler measures a straight line.
+
+#### Get terrain, water, and route maps
+
+Use the following sources while online. Save the files on the device you'll carry. Open PDFs in a PDF reader and GIS data in a mapping app such as QGIS. Stormlamp's map selector reads Protomaps vector `.pmtiles` files. It doesn't import these other formats or give turn-by-turn directions.
+
+| What you need | What to save |
+| --- | --- |
+| Topographic maps, contours, and elevation | In [USGS National Map](https://www.usgs.gov/the-national-map-data-delivery), zoom to your U.S. route and download the US Topo sheets on both sides of any sheet boundary. For elevation data, choose a 3DEP digital elevation model. On a phone, [OsmAnd terrain maps](https://osmand.net/docs/user/plugins/topography/) include contour and hillshade options. |
+| Rivers and watersheds | In the same National Map download tool, select hydrography for streams and rivers. Download [Watershed Boundary Dataset](https://www.usgs.gov/national-hydrography/watershed-boundary-dataset) files for the drainage areas. Save a PDF of the view you need from your GIS app. |
+| Flood zones | Enter the address at the [FEMA Map Service Center](https://msc.fema.gov/portal/home). Choose **Print Map/FIRMette** for a PDF or download the full map panel. Keep the effective date and legend. These are mapped flood hazards. They don't show current flooding or road closures. [FEMA instructions](https://msc.fema.gov/msccontent/FEMA_How_to_Find_Your_FIRM_and_Make_a_FIRMette_03_2021.pdf) |
+| Public land and hiking trails | Find the local office or recreation area in [BLM maps](https://www.blm.gov/maps) and [Forest Service maps](https://www.fs.usda.gov/visit/maps). Download the area's visitor or trail map and check local access restrictions before leaving. |
+| Driving and walking directions | In [OsmAnd](https://osmand.net/docs/user/start-with/download-maps/), open **Menu → Maps & Resources** and download the standard maps for each region along the route. Try both car and walking [navigation](https://osmand.net/docs/user/navigation/) in airplane mode. [Organic Maps](https://organicmaps.app/) also offers offline routing. |
 
 ### B. Configure Regional Landmarks & Quick-Jumps (`maps/landmarks.json`)
 

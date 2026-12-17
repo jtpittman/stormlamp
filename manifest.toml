@@ -484,10 +484,10 @@ kind = "zim"
 category = "survival_repair"
 trust_level = "community_zim"
 default_enabled = true
-estimated_size_mb = 3800
+estimated_size_mb = 834
 publisher = "Zimgit / Kiwix"
 license = "Public Domain / CC BY-SA"
-description = "Curated post-disaster recovery, field sanitation, water treatment, and food preservation reference ZIMs."
+description = "Search PDF titles and categories for disaster recovery, water treatment, food preservation, and first aid. Some guides appear in more than one collection."
 
 [[packs.artifacts]]
 doc_id = "zimgit-medicine"
@@ -754,6 +754,66 @@ doc_id = "se-lifehacks"
 title = "Lifehacks & Field Improvisation StackExchange"
 filename = "lifehacks.stackexchange.com_en_all.zim"
 url = "https://download.kiwix.org/zim/stack_exchange/lifehacks.stackexchange.com_en_all_2026-10.zim"
+sha256 = ""
+
+[[packs]]
+id = "opt_zim_gardenology"
+title = "Gardenology"
+tier = 2
+kind = "zim"
+category = "survival_repair"
+trust_level = "community_zim"
+default_enabled = false
+estimated_size_mb = 113
+publisher = "Gardenology / Kiwix"
+license = "CC BY-SA for text unless otherwise noted. Media licenses vary."
+description = "Plant and gardening encyclopedia covering seed saving, composting, pruning, and crop diseases."
+
+[[packs.artifacts]]
+doc_id = "gardenology-en-all"
+title = "Gardenology plant and garden encyclopedia"
+filename = "gardenology.org_en_all.zim"
+url = "https://download.kiwix.org/zim/other/gardenology.org_en_all_2026-09.zim"
+sha256 = ""
+
+[[packs]]
+id = "opt_zim_energypedia"
+title = "Energypedia"
+tier = 2
+kind = "zim"
+category = "survival_repair"
+trust_level = "community_zim"
+default_enabled = false
+estimated_size_mb = 800
+publisher = "Energypedia / Kiwix"
+license = "CC BY-SA 3.0 unless otherwise noted"
+description = "Renewable energy reference covering solar charge controllers, batteries, and water pumping. Keep your equipment manuals for model-specific instructions."
+
+[[packs.artifacts]]
+doc_id = "energypedia-en-all-maxi"
+title = "Energypedia renewable energy reference"
+filename = "energypedia_en_all_maxi.zim"
+url = "https://download.kiwix.org/zim/other/energypedia_en_all_maxi_2026-06.zim"
+sha256 = ""
+
+[[packs]]
+id = "opt_zim_vikidia"
+title = "Vikidia"
+tier = 2
+kind = "zim"
+category = "education"
+trust_level = "community_zim"
+default_enabled = false
+estimated_size_mb = 78
+publisher = "Vikidia / Kiwix"
+license = "CC BY-SA 3.0 unless otherwise noted"
+description = "Illustrated English encyclopedia for children. Look up fractions, multiplication, photosynthesis, and other school topics."
+
+[[packs.artifacts]]
+doc_id = "vikidia-en-all-maxi"
+title = "Vikidia English children's encyclopedia"
+filename = "vikidia_en_all_maxi.zim"
+url = "https://download.kiwix.org/zim/vikidia/vikidia_en_all_maxi_2026-09.zim"
 sha256 = ""
 
 [[packs]]

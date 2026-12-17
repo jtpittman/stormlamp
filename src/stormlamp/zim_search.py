@@ -8,6 +8,7 @@ import urllib.parse
 import uuid
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
+from functools import cached_property
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import Protocol
@@ -149,14 +150,14 @@ def classify_zim_domain(zim_id: str) -> str:
         return "bicycles"
     if any(
         k in low
-        for k in ("ifixit", "ham.", "electronics.", "engineering.", "diy.", "woodworking.")
+        for k in ("ifixit", "ham.", "electronics.", "engineering.", "diy.", "woodworking.", "energypedia")
     ):
         return "repair_radio"
-    if any(k in low for k in ("cooking.", "gardening.")):
+    if any(k in low for k in ("cooking.", "gardening.", "gardenology.")):
         return "food_garden"
     if any(k in low for k in ("biology.", "chemistry.", "earthscience.")):
         return "science"
-    if any(k in low for k in ("wikipedia", "wikibooks", "wiktionary", "lifehacks")):
+    if any(k in low for k in ("wikipedia", "wikibooks", "wiktionary", "lifehacks", "vikidia")):
         return "general"
     return "other"
 
@@ -321,6 +322,48 @@ class ZimArchiveInfo:
     domain: str
     article_count: int
     browse_url: str
+    pdf_count: int = 0
+
+
+@dataclass(frozen=True, slots=True)
+class ArchivePdf:
+    title: str
+    category: str
+    path: str
+    size: int
+    url: str
+
+
+# In these ZIMs Xapian sees just the landing page. Read only the literal catalog
+# rows used by the offline viewer. Never execute JavaScript from an archive.
+_PDF_ROW = re.compile(
+    r"\{'_id': '\d+', 'ti': '([^']{1,240})', 'dsc': '([^']{0,512})', 'aut': '[^']{0,180}', "
+    r"'fp': \['([a-zA-Z0-9 -]{1,80}) \((\d{1,5})\)\.pdf'\]\},?"
+)
+
+# The May 2024 Post Disaster catalog uses filenames for some titles. These
+# labels come from the covers. Match the original label, never a row number.
+_COVER_TITLES = {
+    "checklist_1_72_hr._kit": "Emergency Supply List",
+    "family list1": "Family Supply List",
+    "GUIDE06_HomeCan_rev0715": "Home Canning Guide 6, Fermented Foods and Pickled Vegetables",
+    "MoreJerky": "More Jerky Recipes",
+    "almanac-start-a-garden": "How to Start a Vegetable Garden",
+    "seed_saving_guide": "A Seed Saving Guide for Gardeners and Farmers",
+    "Student_manual_2005": "Trapper Education Manual",
+    "wdfw01803": "The Basics of Turkey Hunting in Washington",
+    "wdfw01807": "The Basics of Elk Hunting in Washington",
+    "_173165": "Nuclear Winter: The Anthropology of Human Survival",
+    "MP-15.fam_.1959": "The Family Fallout Shelter (1959)",
+}
+
+
+def _distinct_pdfs(pdfs: list[ArchivePdf]) -> list[ArchivePdf]:
+    # The smaller collections reuse numbered files from Post Disaster. One
+    # guide there also appears in two categories with the same title.
+    by_title = {(pdf.size, pdf.title): pdf for pdf in pdfs}
+    by_path = {(pdf.size, pdf.path): pdf for pdf in by_title.values()}
+    return sorted(by_path.values(), key=lambda pdf: pdf.title.casefold())
 
 
 _DOMAIN_LISTING_ORDER: dict[str, int] = {
@@ -532,6 +575,40 @@ class LibzimArchiveAdapter:
     @property
     def article_count(self) -> int:
         return self._article_count
+
+    @cached_property
+    def pdf_catalog(self) -> list[ArchivePdf]:
+        if not self.zim_id.startswith("zimgit-"):
+            return []
+        try:
+            catalog = self._archive.get_entry_by_path("database.js").get_item()
+            if catalog.size > 256 * 1024:
+                return []
+            lines = bytes(catalog.content).decode("utf-8").splitlines()
+        except (KeyError, RuntimeError, UnicodeError):
+            return []
+        pdfs = []
+        for line in lines:
+            match = _PDF_ROW.fullmatch(line.strip())
+            if not match:
+                continue
+            raw, description, category, number = match.groups()
+            path = f"files/{category} ({number}).pdf"
+            try:
+                item = self._archive.get_entry_by_path(path).get_item()
+            except (KeyError, RuntimeError):
+                continue
+            if item.mimetype != "application/pdf" or not item.size:
+                continue
+            # Three food sections share the "Food Preparation" filename prefix.
+            section = description.partition("_")[0]
+            if category == "Food Preparation" and section in {"Food Preservation", "Food Production"}:
+                category = section
+            title = _COVER_TITLES.get(raw) or re.sub(r"[-_\s]+", " ", raw).strip() or path
+            pdfs.append(
+                ArchivePdf(title, category, path, item.size, build_kiwix_url("", self.filename, path))
+            )
+        return pdfs
 
     def _resolve_readable_entry(self, path: str) -> tuple[str, str] | None:
         try:
@@ -784,10 +861,27 @@ class ZimCorpusManager:
                     domain=domain,
                     article_count=count,
                     browse_url=build_kiwix_url(self._public_base_url, arch.filename, ""),
+                    pdf_count=len(_distinct_pdfs(getattr(arch, "pdf_catalog", []))),
                 )
             )
         infos.sort(key=lambda info: (_DOMAIN_LISTING_ORDER.get(info.domain, 99), info.title.lower()))
         return infos
+
+    def find_pdfs(self, query: str, *, zim_id: str = "") -> list[ArchivePdf]:
+        """Title and category links for readers only. Never return PDF bytes as article text."""
+        self._discover()
+        words = set(_TITLE_TOKEN_RE.findall(query.casefold()))
+        if query and not words:
+            return []
+        matches = []
+        for key, arch in self._archives.items():
+            if zim_id and key != zim_id:
+                continue
+            for pdf in getattr(arch, "pdf_catalog", []):
+                tokens = _TITLE_TOKEN_RE.findall(f"{pdf.title} {pdf.category}".casefold())
+                if all(w in tokens or w + "s" in tokens or w.removesuffix("s") in tokens for w in words):
+                    matches.append(pdf)
+        return _distinct_pdfs(matches)
 
     def search_all(
         self,

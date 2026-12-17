@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import concurrent.futures
 import contextlib
+import gzip
 import hashlib
 import hmac
 import html
@@ -132,6 +133,7 @@ from stormlamp.web_agent import (
     save_document_to_custom_library,
 )
 from stormlamp.zim_search import (
+    ArchivePdf,
     ZimArchiveBackend,
     ZimArchiveInfo,
     ZimCorpusManager,
@@ -1364,12 +1366,46 @@ _READER_TRIM_JS = r"""
 """
 
 
+_ARCHIVE_PDF_CSS = """
+  .archive-pdfs h2 { margin: 0; font-size: 1.1rem; }
+  .archive-pdfs p, .archive-pdfs li { font-size: 0.92rem; color: var(--muted); }
+  .archive-pdfs ul { margin: 0.5rem 0; padding-left: 1.15rem; }
+  .archive-pdfs li { margin: 0.45rem 0; overflow-wrap: anywhere; }
+  .archive-pdfs a { color: var(--accent); text-decoration: underline; }
+  .archive-pdfs summary { color: var(--accent); cursor: pointer; }
+"""
+
+
+def _archive_pdf_links(pdfs: list[ArchivePdf], *, browse: bool = False) -> str:
+    if not pdfs:
+        return ""
+    links = [
+        f'<li><a href="{html.escape(pdf.url, quote=True)}">{html.escape(pdf.title)}</a>'
+        f" · {html.escape(pdf.category)}</li>"
+        for pdf in pdfs
+    ]
+    more = ""
+    if not browse and len(links) > 4:
+        more = (
+            f"<details><summary>Show {len(links) - 4} more</summary>"
+            f"<ul>{''.join(links[4:])}</ul></details>"
+        )
+        links = links[:4]
+    return (
+        '<section class="panel archive-pdfs">'
+        f"<h2>PDFs in the encyclopedia ({len(pdfs)})</h2>"
+        "<p>Search matches titles and categories only. These archived guides may be out of date.</p>"
+        f"<ul>{''.join(links)}</ul>{more}</section>"
+    )
+
+
 def _render_encyclopedia_directory_html(
     *,
     archives: list[ZimArchiveInfo],
     query: str,
     selected_zim: str,
     hits: list[ZimHit],
+    pdfs: list[ArchivePdf],
     show_ai_chat: bool,
 ) -> str:
     archive_count = len(archives)
@@ -1466,7 +1502,7 @@ def _render_encyclopedia_directory_html(
                 + "".join(cards_out)
                 + "</section>"
             )
-        else:
+        elif not pdfs:
             widen = (
                 f' Try <a href="/kiwix/?{urllib.parse.urlencode({"q": clean_q})}">'
                 f"searching all {archive_count} encyclopedias</a>, or "
@@ -1499,6 +1535,11 @@ def _render_encyclopedia_directory_html(
             count_txt = (
                 f"{a.article_count:,} articles" if a.article_count > 0 else "Offline archive"
             )
+            count_html = html.escape(count_txt)
+            if a.pdf_count:
+                pdf_url = "/kiwix/?" + urllib.parse.urlencode({"zim": a.zim_id})
+                label = "PDF" if a.pdf_count == 1 else "PDFs"
+                count_html = f'<a href="{pdf_url}">Browse {a.pdf_count} {label}</a>'
             desc_html = (
                 f'<p class="enc-desc">{html.escape(a.description)}</p>' if a.description else ""
             )
@@ -1508,7 +1549,7 @@ def _render_encyclopedia_directory_html(
                 f'<h3><a href="{html.escape(framed_browse, quote=True)}">'
                 f"{html.escape(a.title)}</a></h3>"
                 f"{desc_html}"
-                f'<span class="enc-count">{html.escape(count_txt)}</span>'
+                f'<span class="enc-count">{count_html}</span>'
                 "</div>"
                 '<div class="enc-card-act">'
                 f'<a class="btn" href="{html.escape(framed_browse, quote=True)}">Open</a>'
@@ -1521,7 +1562,7 @@ def _render_encyclopedia_directory_html(
         )
 
     directory_html = "".join(group_sections)
-    if clean_q:
+    if clean_q or pdfs:
         directory_block = (
             '<details class="panel enc-dir-fold">'
             f"<summary>Browse all {archive_count} installed encyclopedias</summary>"
@@ -1540,6 +1581,7 @@ def _render_encyclopedia_directory_html(
   <title>Offline Encyclopedia — Stormlamp</title>
   <style>
 {BASE_THEME_CSS}
+{_ARCHIVE_PDF_CSS}
   .enc-search {{
     display: flex;
     flex-wrap: wrap;
@@ -1673,6 +1715,7 @@ def _render_encyclopedia_directory_html(
       <button type="submit" class="btn btn-primary">Search</button>
     </form>
   </section>
+  {_archive_pdf_links(pdfs, browse=not clean_q)}
   {results_html}
   {directory_block}
 </div>
@@ -1898,6 +1941,7 @@ def _render_emergency_portal_html(
     tier1_hits: list[SearchHit],
     zim_hits: list[ZimHit],
     stats: dict[str, int],
+    pdfs: list[ArchivePdf] | None = None,
     show_ai_chat: bool = True,
     scope: str = "all",
     doc_filter: str = "",
@@ -2152,6 +2196,8 @@ def _render_emergency_portal_html(
             references = f'<aside id="household-reference" class="panel">{message}{references}</aside>'
 
         hit_blocks: list[str] = [_render_manual_hit(i, h) for i, h in enumerate(tier1_hits)]
+        if pdfs:
+            hit_blocks.append(_archive_pdf_links(pdfs))
         for zh in zim_hits:
             kurl = html.escape(zh.kiwix_url)
             framed_url = html.escape(
@@ -2238,6 +2284,8 @@ def _render_emergency_portal_html(
             )
 
         counts_parts: list[str] = []
+        if pdfs:
+            counts_parts.append(f"{len(pdfs)} archived PDF{'s' if len(pdfs) != 1 else ''}")
         if tier1_hits:
             counts_parts.append(f"{len(tier1_hits)} manual {'page' if len(tier1_hits) == 1 else 'pages'}")
         if zim_hits:
@@ -2250,7 +2298,7 @@ def _render_emergency_portal_html(
             counts_txt = "No manual pages" if matched_cards_section else "No matches"
         results_title = (
             "Manual and encyclopedia pages that mention your words"
-            if zim_hits or clean_scope == "kiwix"
+            if zim_hits or pdfs or clean_scope == "kiwix"
             else "Manual pages that mention your words"
         )
         guide_hits_section = ""
@@ -2381,6 +2429,7 @@ def _render_emergency_portal_html(
   <title>Emergency Library</title>
   <style>
 {BASE_THEME_CSS}
+{_ARCHIVE_PDF_CSS}
   .search-panel {{
     background: var(--card);
     border: 1px solid var(--line);
@@ -5959,9 +6008,10 @@ def create_app(
                 r"\b(?:run ?time|hours?|watts?|cpap|how long)\b", cleaned, re.I
             ):
                 tool_link = ("Estimate battery runtime", "/emergency/calc#power")
-            elif re.search(
-                r"\b(?:offline maps?|look up a road|without mobile data)\b", cleaned, re.I
-            ) and any(cfg.maps_dir.rglob("*.pmtiles")):
+            elif re.search(r"\b(?:offline|world) maps?\b", cleaned, re.I) or (
+                re.search(r"\b(?:look up a road|without mobile data)\b", cleaned, re.I)
+                and discover_pmtiles_archives(cfg.maps_dir)
+            ):
                 tool_link = ("Open offline maps", "/emergency/maps")
             if not (references or tool_link or water_warning(cleaned) or cleaner_warning(cleaned)):
                 guide_hits = _match_plan_and_gear_guides(
@@ -5986,6 +6036,11 @@ def create_app(
             matched_cards=matched,
             tier1_hits=tier1,
             zim_hits=zims,
+            pdfs=(
+                zim_mgr.find_pdfs(cleaned)
+                if cleaned and not clean_doc and clean_scope in ("all", "kiwix")
+                else []
+            ),
             stats=searcher.stats(),
             show_ai_chat=_has_ai_chat_route(request),
             scope=clean_scope,
@@ -6155,6 +6210,9 @@ def create_app(
             query=clean_q,
             selected_zim=clean_zim,
             hits=hits,
+            pdfs=(
+                zim_mgr.find_pdfs(clean_q, zim_id=clean_zim) if clean_q or clean_zim else []
+            ),
             show_ai_chat=show_chat,
         )
         return html_response_with_csp(dir_doc)
@@ -6689,7 +6747,20 @@ def create_app(
             limit=200,
         )
         payload["show_ai_chat"] = _has_ai_chat_route(request)
+        payload["world_overview"] = "/emergency/maps/world.geojson"
         return payload
+
+    @app.get("/emergency/maps/world.geojson", include_in_schema=False)
+    def emergency_world_map(request: Request) -> Response:
+        path = _safe_static_file(bundled_maps_dir, "world.geojson.gz", {".gz"})
+        headers = {"Vary": "Accept-Encoding", "Cache-Control": "max-age=86400"}
+        encodings = request.headers.get("accept-encoding", "").lower().split(",")
+        if any(token.strip() == "gzip" for token in encodings):
+            headers["Content-Encoding"] = "gzip"
+            return FileResponse(path, headers=headers, media_type="application/geo+json")
+        return Response(
+            gzip.decompress(path.read_bytes()), headers=headers, media_type="application/geo+json"
+        )
 
     @app.get("/emergency/maps/vendor/{asset_name}", include_in_schema=False)
     def emergency_maps_vendor(asset_name: str) -> FileResponse:
