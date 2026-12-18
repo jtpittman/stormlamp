@@ -225,7 +225,9 @@ def test_shopping_list_copies_only_packages_still_needed(page: pw.Page) -> None:
     copy = page.get_by_role("button", name="Copy shopping list")
     copy.click()
     expected = (
-        "Grains & pasta\n☐ White rice — 4 \u00d7 20 lb bags\n☐ Pasta — 2 \u00d7 1 lb boxes\n\n"
+        "Grains & pasta\n"
+        "☐ White rice — 80 lb (4 \u00d7 20 lb bags)\n"
+        "☐ Pasta — 2 lb (2 \u00d7 1 lb boxes)\n\n"
         "Beans, meat & fish\n☐ Canned beans — 1 \u00d7 15 oz can"
     )
     assert page.evaluate("window.copied") == expected
@@ -235,7 +237,7 @@ def test_shopping_list_copies_only_packages_still_needed(page: pw.Page) -> None:
     pw.expect(grains).to_have_attribute("aria-expanded", "false")
     page.click("#unit-metric")
     copy.press("Enter")
-    assert "☐ White rice — 4 \u00d7 9.07 kg bags" in page.evaluate("window.copied")
+    assert "☐ White rice — 36.29 kg (4 \u00d7 9.07 kg bags)" in page.evaluate("window.copied")
 
     grains.click()
     page.get_by_label("White rice, Have", exact=True).fill("6")
@@ -344,8 +346,8 @@ def test_food_editor_and_copy_work_on_a_phone(page: pw.Page) -> None:
     pw.expect(page.locator("#food-missing")).to_be_visible()
     page.click("#food-copy")
     shopping = page.evaluate("window.copied")
-    assert "☐ Pears — 8 \u00d7 15 oz cans" in shopping
-    assert "☐ Stew <sample> — 20 \u00d7 16 oz cans" in shopping
+    assert "☐ Pears — 7.5 lb (8 \u00d7 15 oz cans)" in shopping
+    assert "☐ Stew <sample> — 20 lb (20 \u00d7 16 oz cans)" in shopping
     page.reload()
     page.locator("#food-list .product").filter(has_text="Stew <sample>").click()
     page.fill("#food-energy", "420")

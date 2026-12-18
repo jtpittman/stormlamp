@@ -97,13 +97,16 @@ window.StormlampFood = (function () {
     return Number(match[1]) * {oz: 1/16, lb: 1, lbs: 1, g: 1/453.59237, kg: 1000/453.59237, qt: 872/453.59237}[unit];
   }
 
+  function metricWeight(lb) {
+    const kg = lb * 0.45359237;
+    return kg < 1 ? Math.round(kg * 1000) + " g" : Number(kg.toFixed(2)) + " kg";
+  }
+
   function pack(f, metric, quantity = 1) {
     const lb = pounds(f);
     let size = f.size;
     if (metric && lb !== null && /(?:lb|lbs|oz|qt)$/i.test(size)) {
-      const kg = lb * 0.45359237;
-      size = /qt$/i.test(size) ? (parseFloat(size) * 0.946).toFixed(2) + " L" :
-        kg < 1 ? Math.round(kg * 1000) + " g" : Number(kg.toFixed(2)) + " kg";
+      size = /qt$/i.test(size) ? (parseFloat(size) * 0.946).toFixed(2) + " L" : metricWeight(lb);
     }
     return [size, quantity === 1 ? f.unit : units[f.unit]].filter(Boolean).join(" ");
   }
@@ -122,6 +125,17 @@ window.StormlampFood = (function () {
     return result;
   }
 
+  function shoppingQuantity(f, metric) {
+    const n = buy(f);
+    const packages = n + (f.size ? " × " : " ") + pack(f, metric, n);
+    const lb = pounds(f);
+    if (n === 1 || lb === null || /qt$/i.test(f.size)) return packages;
+    const total = n * lb;
+    const weight = metric || /g$/i.test(f.size) ? metricWeight(total) :
+      total < 1 ? Number((total * 16).toFixed(2)) + " oz" : Number(total.toFixed(2)) + " lb";
+    return weight + " (" + packages + ")";
+  }
+
   function shoppingList(p, metric) {
     const lines = [];
     for (const [group, members] of groups(p.groceries.filter(buy))) {
@@ -129,8 +143,7 @@ window.StormlampFood = (function () {
       if (lines.length) lines.push("");
       lines.push(group);
       for (const f of members) {
-        const n = buy(f);
-        lines.push("☐ " + f.name + " — " + n + (f.size ? " × " : " ") + pack(f, metric, n));
+        lines.push("☐ " + f.name + " — " + shoppingQuantity(f, metric));
       }
     }
     return lines.join("\n");
