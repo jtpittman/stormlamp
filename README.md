@@ -89,7 +89,7 @@ Run these commands while you have internet access.
 ./stormlamp up
 ```
 
-The 39 starter manuals take about 163 MB to download and about 1.3 GB on disk after indexing. The default search models add about 1.3 GB. Stormlamp checks both against SHA-256 hashes in [the manifest](manifest.toml). If indexing stops, run `./stormlamp ingest` again. It skips finished manuals.
+The 40 starter manuals take about 163 MB to download and about 1.3 GB on disk after indexing. The default search models add about 1.3 GB. Stormlamp checks both against SHA-256 hashes in [the manifest](manifest.toml). If indexing stops, run `./stormlamp ingest` again. It skips finished manuals.
 
 The starter library includes ten [water, sanitation, and hygiene guides](SOURCES.md#water-sanitation-and-hygiene-wash). They cover water advisories, flooded wells, water tanks, emergency toilets, sewage backups, and mold cleanup. To add just these guides to an existing installation, update Stormlamp and run
 
@@ -99,7 +99,7 @@ The starter library includes ten [water, sanitation, and hygiene guides](SOURCES
 ./stormlamp ingest --pack tier1_wash
 ```
 
-The [food and household safety packs](SOURCES.md#food-and-household-safety) include refrigerator and freezer charts, guidance on flooded food and medicines, and a workbook for home medical devices. You can print the [household health guide](binder/household-health.pdf) and [home hazards guide](binder/household-hazards.pdf) from this checkout.
+The [food and household safety packs](SOURCES.md#food-and-household-safety) include refrigerator and freezer charts, guidance on flooded food and medicines, and a workbook for home medical devices. You can print the [household health guide](binder/household-health.pdf), [first aid guide](binder/household-first-aid.pdf), and [home hazards guide](binder/household-hazards.pdf) from this checkout.
 
 To add both packs to an existing installation, update Stormlamp and run
 
@@ -170,7 +170,7 @@ The default search combines keywords with semantic matches and reorders the resu
 
 #### Check retrieval and answers
 
-Both modes honor `--min-pass-rate` (default `0.85`). A failed hard gate fails the suite at any threshold. Retrieval also checks the first card when a case specifies one.
+Both modes honor `--min-pass-rate` (default `0.85`). A failed hard gate fails the suite at any threshold. Retrieval runs the original question and its alternate wording. It checks the first matching card, the first manual page and passage when specified, and any required diagram on that page. A page-only case fails if a card also matches. The report lists answer-only cases under `skipped_case_ids`. They still run in `e2e` mode.
 
 ```bash
 # Offline retrieval, table & diagram check (no LLM required):

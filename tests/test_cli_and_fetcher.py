@@ -365,7 +365,8 @@ def test_cli_subcommands_end_to_end(
     assert rc == 0
     ingest_out = json.loads(capsys.readouterr().out)
     indexed = [r for r in ingest_out["results"] if r["status"] == "indexed"]
-    assert len(indexed) == 10
+    assert len(indexed) == 11
+    assert any(r["doc_id"] == "stormlamp-household-first-aid" for r in indexed)
 
     # 4. `search`
     rc = main(
@@ -386,11 +387,16 @@ def test_cli_subcommands_end_to_end(
     doc_out = json.loads(capsys.readouterr().out)
     assert doc_out["ok"] is True
 
-    # 6. `eval --mode retrieval`
-    rc = main(["--corpus-root", str(eval_corpus), "eval", "--mode", "retrieval"])
-    assert rc == 0
+    # 6. The miniature corpus supports the first card and its alternate wording.
+    # It lacks the full publisher manuals, so the full gate must fail closed.
+    retrieval = ["--corpus-root", str(eval_corpus), "eval", "--mode", "retrieval"]
+    assert main([*retrieval, "--limit", "1"]) == 0
     eval_out = json.loads(capsys.readouterr().out)
-    assert eval_out["gate_passed"] is True
+    assert eval_out["gate_passed"] and eval_out["passed_cases"] == 2
+    assert main(retrieval) == 2
+    partial = json.loads(capsys.readouterr().out)
+    assert not partial["gate_passed"] and partial["hard_gate_failures"] > 0
+    assert any("Expected first page" in str(r["notes"]) for r in partial["results"])
 
     # 7. `fetch` returns clean exit code 1 (not uncaught traceback) on `httpx.HTTPError`
     bad_manifest_toml = eval_corpus / "bad-http-manifest.toml"

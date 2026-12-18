@@ -94,7 +94,7 @@ For a new edition, compare each page with its extracted text before updating the
 
 ### Food and household safety
 
-Two starter packs add seven PDFs (6.7 MB, 48 pages). The U.S. agency publications download from government sites. The two Stormlamp guides ship with this project under its license. Both have printable space for local information and link to their sources on each page.
+Two starter packs add eight PDFs (6.7 MB, 51 pages). The U.S. agency publications download from government sites. The three Stormlamp guides ship with this project under its license. All three have printable space for local information and link to their sources on each page.
 
 | Pack | Publication | What to open |
 | --- | --- | --- |
@@ -104,6 +104,7 @@ Two starter packs add seven PDFs (6.7 MB, 48 pages). The U.S. agency publication
 | `tier1_household_safety` | [Stormlamp household health](binder/household-health.pdf) | U.S. prescription access, medicine damage, insulin storage, dialysis, and home oxygen on pp. 1–5. Respiratory illness and flood wounds on pp. 6–7. |
 | | [Medicare disaster coverage, May 2026](https://www.medicare.gov/publications/11377-getting-care-and-drugs-in-a-disaster-or-emergency.pdf) | Medicare rules for refills on pp. 1–2 and dialysis on p. 3 |
 | | [FDA home use devices and power outages](https://www.fda.gov/media/80782/download) | Equipment and supplier workbook with backup power on p. 9 |
+| | [Stormlamp first aid](binder/household-first-aid.pdf) | Crush injury on p. 1 ([ANZCOR 9.1.7](https://www.anzcor.org/assets/generated-anzcor-guideline-pdfs/guideline-9-1-7-first-aid-management-of-crush-injury-260.pdf?v=1790669234)). Open chest wounds and U.S. and Canadian snakebites on pp. 2–3 ([American Heart Association and American Red Cross](https://cpr.heart.org/en/resuscitation-science/2024-first-aid-guidelines)). |
 | | [Stormlamp home hazards](binder/household-hazards.pdf) | Flooded roads on p. 1, earthquakes on p. 2, tornadoes on p. 3, and frozen pipes on p. 4 |
 
 The household health guide preserves the [FDA's exceptions for lifesaving medicines](https://www.fda.gov/drugs/emergency-preparedness-drugs/safe-drug-use-after-natural-disaster). The two insulin examples are for pens already in use. Check the exact label for your product. Keep personal labels and equipment instructions outside Git.
@@ -144,7 +145,7 @@ For streets, [extract a region](CUSTOMIZE_WITH_AI.md#maps) from Protomaps (OpenS
 
 ## Checksum Verification & Lockfile Policy
 
-`./stormlamp fetch --preset starter` checks all 39 PDFs and the configured search models against SHA-256 hashes in [the manifest](manifest.toml). On December 11, 2026, we checked the original 22 PDFs’ title pages and page counts and compared their digests with four previous installations. On December 16, we checked the ten WASH guides against fresh downloads and verified all 30 pages in the offline reader. On December 17, we verified a clean install of both new packs and indexed all 39 manuals. The binder comes from this checkout.
+`./stormlamp fetch --preset starter` checks all 40 PDFs and the configured search models against SHA-256 hashes in [the manifest](manifest.toml). On December 11, 2026, we checked the original 22 PDFs’ title pages and page counts and compared their digests with four previous installations. On December 16, we checked the ten WASH guides against fresh downloads and verified all 30 pages in the offline reader. On December 17, we verified a clean install of both new packs and indexed the original 39 manuals. We added the first aid guide after reviewing emergency searches. The binder comes from this checkout.
 
 Kiwix rotates its ZIM archives. For downloads without a manifest hash, `--trust-first-use` records the initial digest in `$CORPUS_ROOT/corpus-lock.json`. A manifest hash takes precedence over that record, even with `--trust-first-use`.
 

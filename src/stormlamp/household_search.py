@@ -8,10 +8,45 @@ Page = tuple[str, int]
 HEALTH = "stormlamp-household-health"
 HAZARDS = "stormlamp-household-hazards"
 FOOD = "foodsafety-outage-charts"
+FIRST_AID = "stormlamp-household-first-aid"
 
 # Pages with more than one passage or a scan-only table need a specific anchor.
 # Never promote the previous table on the same page, or stale, broken table text.
 PASSAGE_ANCHORS = {
+    ("hesperian-wwhnd", 102): "what to do for a breech birth",
+    ("jts-crush-syndrome", 2): "crush syndrome is a reperfusion injury",
+    ("jts-crush-syndrome", 3): "before extrication",
+    (FIRST_AID, 1): "remove the weight",
+    (FIRST_AID, 2): "vented chest seal",
+    (FIRST_AID, 3): "tourniquet",
+    ("hesperian-wwhnd", 96): "pull on the cord",
+    ("hesperian-wwhnd", 484): "do not use doxycycline",
+    ("hesperian-dentist", 107): "permanent tooth is worth saving",
+    ("who-impac-pregnancy", 194): "if eclampsia is diagnosed",
+    ("who-impac-pregnancy", 320): "kangaroo mother care",
+    ("msf-eonc", 176): "uterine massage",
+    ("jts-pcc-cpg-91", 18): "convert tourniquets",
+    ("jts-pcc-cpg-91", 11): "tourniquet conversion",
+    ("jts-burn-care", 10): "oral rehydration",
+    ("jts-burn-care", 30): "rule of tens",
+    ("epa-emergency-water", 1): "8 drops",
+    ("dhs-nifog", 112): "146.520",
+    ("msf-eonc", 217): "neonatal resuscitation",
+    ("who-impac-pregnancy", 243): "stuck shoulders",
+    ("msf-eonc", 125): "lovset",
+    ("msf-eonc", 128): "mauriceau",
+    ("msf-eonc", 242): "postpartum endometritis",
+    ("msf-essential-drugs", 37): "pneumonia with no signs",
+    ("msf-essential-drugs", 38): "penicillin-allergic",
+    ("msf-essential-drugs", 41): "penicillin-allergic",
+    ("msf-essential-drugs", 398): "administer undiluted solution",
+    ("msf-clinical-guidelines", 95): "signs of severity",
+    ("dod-sof-medical-obgyn", 126): "open fractures should be cleaned",
+    ("dod-sof-medical-obgyn", 282): "ludwig",
+    ("dod-sof-medical-obgyn", 539): "jaw thrust technique",
+    ("usphs-ships-medicine-chest", 53): "unlabeled bottles",
+    ("usda-home-canning-539", 37): "do not taste food",
+    ("usda-home-canning-539", 38): "all suspect containers",
     (FOOD, 6): "full freezer",
     ("usda-home-canning-539", 118): "top two tables",
     ("usda-home-canning-539", 117): "snap and italian",
@@ -113,6 +148,8 @@ def household_pages(query: str) -> tuple[Page, ...]:
         return ("rdpo-emergency-toilets", 3), ("rdpo-emergency-toilets", 5)
     if has(r"sewage|sewer") and has(r"back\w*|clean\w*|basement|spill\w*"):
         return (("indiana-sewer-backups", 1),)
+    if has(r"canned|canning|jars?") and has(r"bulg\w*|swollen|spurt\w*|spoiled|botulism"):
+        return ("usda-home-canning-539", 37), ("usda-home-canning-539", 38)
     if has(r"canning|canner|pressure can") and has(r"(?:snap|green|wax|italian|string) beans?"):
         return ("usda-home-canning-539", 118), ("usda-home-canning-539", 117)
 
@@ -137,7 +174,7 @@ def household_pages(query: str) -> tuple[Page, ...]:
         return ((HEALTH, 6),)
     if (
         has(r"dehydrat\w*")
-        and has(r"child\w*|kids?|baby|infant\w*")
+        and has(r"child\w*|kids?|baby|infant\w*|toddler|\d+ year old")
         and has(r"signs?|symptoms?|tell|recognize|assess\w*")
     ):
         return (("who-pocket-pediatrics", 152),)
@@ -163,6 +200,10 @@ def household_pages(query: str) -> tuple[Page, ...]:
         return ((HAZARDS, 4),)
     if has("generators?") and has(r"distance|how far|where|outdoors?|garage|placement"):
         return ("cdc-mold-cleanup", 4), ("cpsc-generator-hazards", 1)
+    if has("simplex") and has(r"ham|amateur|vhf|2 meter\w*|calling"):
+        return (("dhs-nifog", 112),)
+    if has("bleach") and has(r"drops?") and has(r"gallons?|liters?|litres?"):
+        return (("epa-emergency-water", 1),)
     if has("weather radio|noaa radio") or (
         has("emergency alerts?") and has(r"phones?|internet|cell|radio")
     ):

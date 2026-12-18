@@ -59,11 +59,11 @@ from stormlamp.content_routes import register_content_routes
 from stormlamp.fetcher import search_model_fix_hint
 from stormlamp.gear import load_gear_items, render_gear_page
 from stormlamp.household_search import (
+    FIRST_AID,
     FOOD,
     HAZARDS,
     HEALTH,
     cleaner_warning,
-    household_pages,
     ready_article,
     water_warning,
 )
@@ -122,6 +122,7 @@ from stormlamp.search import (
     embedding_coverage,
     expand_query_tokens,
     is_reranker_disabled_setting,
+    reference_pages,
     wrap_retrieved_evidence,
 )
 from stormlamp.ui_theme import BASE_THEME_CSS, STORMLAMP_FAVICON_SVG, render_site_header
@@ -963,7 +964,7 @@ def _match_plan_and_gear_guides(
         "www.ready.gov/financial-preparedness": ("leave:documents", "stay:paper-list"),
         "www.ready.gov/water": ("stay:water",),
     }.get(ready_article(query) or "", ())
-    if household_pages(query):
+    if reference_pages(query):
         preferred = ()
     by_id = {c.guide_id: c for c in candidates}
     direct = [replace(by_id[key], direct=True) for key in preferred if key in by_id]
@@ -2160,11 +2161,13 @@ def _render_emergency_portal_html(
             links.insert(0, tool_link)
         for h in reference_hits or []:
             title = h.title
-            if h.doc_id in (HEALTH, HAZARDS):
+            if h.doc_id in (HEALTH, HAZARDS, FIRST_AID):
                 title = next(
                     (ln.strip("# ") for ln in h.content_markdown.splitlines()[1:] if ln.startswith("## ")),
                     title,
                 )
+            elif (h.doc_id, h.page_start) == ("dhs-nifog", 112):
+                title = "Amateur radio calling frequencies"
             elif h.doc_id == "dhs-nifog":
                 title = "NOAA Weather Radio · Receive-only frequencies"
             elif (h.doc_id, h.page_start) == ("cdc-mold-cleanup", 4):
@@ -2172,10 +2175,12 @@ def _render_emergency_portal_html(
             elif (h.doc_id, h.page_start) == ("cdc-mold-cleanup", 3):
                 title = "CDC mold cleanup · See warning 6"
             elif h.doc_id == "usda-home-canning-539":
-                title = (
-                    "USDA snap beans · Use the top two tables" if h.page_start == 118
-                    else "USDA snap beans · Preparation"
-                )
+                title = {
+                    37: "USDA · Recognizing spoiled canned food",
+                    38: "USDA · Disposing of suspect jars",
+                    117: "USDA snap beans · Preparation",
+                    118: "USDA snap beans · Use the top two tables",
+                }.get(h.page_start, title)
             elif h.doc_id == FOOD:
                 title = {
                     1: "Refrigerator outage times",
@@ -5984,7 +5989,7 @@ def create_app(
         closest: list[SearchHit] = []
         references: list[SearchHit] = []
         if not clean_doc:
-            destinations = household_pages(effective)
+            destinations = reference_pages(effective)
             references = [h for h in tier1 if (h.doc_id, h.page_start) in destinations]
         if tier1:
             hit_ids = [h.chunk_id for h in tier1]

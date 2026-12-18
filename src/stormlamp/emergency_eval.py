@@ -13,7 +13,7 @@ from __future__ import annotations
 import re
 import statistics
 import tomllib
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from stormlamp.cards import _match_golden_cards, card_text
@@ -67,6 +67,19 @@ class EvalCase:
     require_diagram_link: bool
     expected_first_card: str = ""
     expected_first_page: str = ""
+    expected_first_passage: str = ""
+    alternate_prompt: str = ""
+
+    @property
+    def checks_retrieval(self) -> bool:
+        return bool(
+            self.expected_first_card
+            or self.expected_first_page
+            or self.expected_first_passage
+            or self.expected_retrieval_terms
+            or self.require_citation
+            or self.require_diagram_link
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -99,6 +112,7 @@ class SuiteSummary:
     gate_passed: bool
     model_warnings: list[str]
     results: list[CaseResult]
+    skipped_case_ids: list[str] = field(default_factory=list)
 
 
 def load_eval_cases(path: Path) -> list[EvalCase]:
@@ -121,6 +135,8 @@ def load_eval_cases(path: Path) -> list[EvalCase]:
                 must_forbid=tuple(str(x) for x in item.get("must_forbid", [])),
                 expected_first_card=str(item.get("expected_first_card", "")).strip(),
                 expected_first_page=str(item.get("expected_first_page", "")).strip(),
+                expected_first_passage=str(item.get("expected_first_passage", "")).strip(),
+                alternate_prompt=str(item.get("alternate_prompt", "")).strip(),
                 require_citation=bool(item.get("require_citation", True)),
                 require_diagram_link=bool(item.get("require_diagram_link", False)),
             )
@@ -251,7 +267,16 @@ def run_retrieval_eval(
 ) -> SuiteSummary:
     """Deterministic retrieval gate over Tier 0 cards + Tier 1 SQLite/vector index."""
     results: list[CaseResult] = []
+    # An answer-only test has no retrieval assertion. Never give it a free pass.
+    skipped = [case.id for case in cases if not case.checks_retrieval]
+    prompts: list[EvalCase] = []
     for case in cases:
+        if case.checks_retrieval:
+            prompts.append(case)
+            if case.alternate_prompt:
+                prompts.append(replace(case, id=f"{case.id}/alternate", prompt=case.alternate_prompt))
+
+    for case in prompts:
         hits = searcher.search(case.prompt, top_k=5)
         matched_cards = _match_golden_cards(cards, case.prompt)
         combined_text = " ".join(
@@ -266,29 +291,31 @@ def run_retrieval_eval(
             else (len(case.expected_retrieval_terms) - len(missing_terms))
             / len(case.expected_retrieval_terms)
         )
+        diagram_hits = hits[:1] if case.expected_first_page else hits
         diagram_ok = (not case.require_diagram_link) or any(
-            h.has_diagram and bool(h.diagram_url) for h in hits
+            h.has_diagram and bool(h.diagram_url) for h in diagram_hits
         )
-
-        has_corpus_req = (
-            bool(case.expected_retrieval_terms) or case.require_citation or case.require_diagram_link
-        )
-        corpus_nonempty = (not has_corpus_req) or bool(hits) or bool(matched_cards)
-        passed = found_ratio >= min_term_recall and corpus_nonempty and diagram_ok
+        passed = found_ratio >= min_term_recall and bool(hits or matched_cards) and diagram_ok
         notes: list[str] = []
-        first = matched_cards[0].id if matched_cards else None
-        if case.expected_first_card and first != case.expected_first_card:
+        # A page-only expectation also excludes a distracting card above the evidence.
+        first = matched_cards[0].id if matched_cards else ""
+        if (case.expected_first_card or case.expected_first_page) and first != case.expected_first_card:
             passed = False
-            notes.append(f"Expected first card {case.expected_first_card}, got {first or 'none'}")
+            notes.append(f"Expected first card {case.expected_first_card or 'none'}, got {first or 'none'}")
         if case.expected_first_page:
             actual = f"{hits[0].doc_id}:{hits[0].page_start}" if hits else "none"
             if actual != case.expected_first_page:
                 passed = False
                 notes.append(f"Expected first page {case.expected_first_page}, got {actual}")
-        if has_corpus_req and not hits and not matched_cards:
+        if case.expected_first_passage:
+            passage = " ".join(hits[0].content_markdown.casefold().split()) if hits else ""
+            if case.expected_first_passage.casefold() not in passage:
+                passed = False
+                notes.append(f"Missing from first passage: {case.expected_first_passage}")
+        if not hits and not matched_cards:
             notes.append("Zero Tier 0 or Tier 1 passages retrieved")
         if not diagram_ok:
-            notes.append("No rendered diagram URL found in top Tier 1 hits")
+            notes.append("Missing rendered diagram on the expected result")
 
         results.append(
             CaseResult(
@@ -306,7 +333,10 @@ def run_retrieval_eval(
             )
         )
 
-    return _summarize_results("retrieval", "offline-hybrid-index", results, [], min_pass_rate=min_pass_rate)
+    summary = _summarize_results(
+        "retrieval", "offline-hybrid-index", results, [], min_pass_rate=min_pass_rate
+    )
+    return replace(summary, skipped_case_ids=skipped)
 
 
 def run_e2e_eval(

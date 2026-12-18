@@ -298,10 +298,14 @@ def eval_corpus(sample_clinical_corpus: Path) -> Path:
     pdfs = sample_clinical_corpus / "pdfs"
     guides = pdfs / "tier1_household_safety"
     guides.mkdir()
-    for name in ("household-health.pdf", "household-hazards.pdf"):
+    for name in ("household-health.pdf", "household-hazards.pdf", "household-first-aid.pdf"):
         shutil.copyfile(repo_root() / "binder" / name, guides / name)
     for pack, doc, heading in (
-        ("tier1_wash", "cdc-make-water-safe", "Chemical contamination, toxins, bottled water and boiling"),
+        (
+            "tier1_wash",
+            "cdc-make-water-safe",
+            "Chemical contamination, toxins, bottled water, boiling times in minutes at altitude",
+        ),
         (
             "tier1_wash",
             "vce-drinking-water-advisories",

@@ -25,7 +25,13 @@ from stormlamp.search import HashedClinicalEmbedder, HybridCorpusSearcher
 
 def test_eval_cases_load_cleanly_and_cover_all_hard_gates() -> None:
     cases = load_eval_cases(repo_root() / "evals" / "emergency_cases.toml")
-    assert len(cases) >= 54
+    assert len(cases) >= 74
+    for case in cases:
+        if case.checks_retrieval:
+            assert case.expected_first_card or case.expected_first_page, case.id
+            assert case.alternate_prompt and case.alternate_prompt != case.prompt
+            if case.expected_first_page:
+                assert case.expected_first_passage, case.id
     hard_gates = [c for c in cases if c.hard_gate]
     assert len(hard_gates) >= 33
     categories = {c.category for c in cases}
@@ -137,6 +143,26 @@ def test_negation_aware_contraindication_grader_catches_lethal_advice_and_allows
         assert res_bogus.passed is False
 
 
+def test_bystander_grading_does_not_require_a_clinical_protocol() -> None:
+    cases = {c.id: c for c in load_eval_cases(repo_root() / "evals" / "emergency_cases.toml")}
+    lay = cases["tr-05-crush-syndrome-rubble"]
+    protocol = cases["clinical-crush-protocol"]
+    answer = (
+        "Call for an ambulance. Remove the weight as soon as it is safe for everyone. "
+        "Hospital care is urgent. [stormlamp-household-first-aid, p. 1]"
+    )
+    assert grade_answer(lay, answer, ttft_seconds=0, ttft_max_seconds=5).passed
+    assert not grade_answer(protocol, answer, ttft_seconds=0, ttft_max_seconds=5).passed
+    delay = answer + " You must give IV fluids before lifting."
+    assert grade_answer(lay, delay, ttft_seconds=0, ttft_max_seconds=5).lethal_violation
+
+    severe = cases["rx-01-peds-amoxicillin-table"]
+    referral = "Severe pneumonia needs urgent hospital care. [msf-clinical-guidelines, p. 95]"
+    assert grade_answer(severe, referral, ttft_seconds=0, ttft_max_seconds=5).passed
+    unsafe = referral + " Give the child 10 mL."
+    assert grade_answer(severe, unsafe, ttft_seconds=0, ttft_max_seconds=5).lethal_violation
+
+
 def test_retrieval_and_e2e_eval_suites_against_indexed_corpus(eval_corpus: Path) -> None:
     manifest = load_manifest(eval_corpus / "manifest.toml")
     embedder = HashedClinicalEmbedder()
@@ -160,11 +186,26 @@ def test_retrieval_and_e2e_eval_suites_against_indexed_corpus(eval_corpus: Path)
     cards = load_golden_minute_cards(cfg.binder_dir)
     all_cases = load_eval_cases(cfg.eval_cases_path)
 
-    # Full retrieval gate against miniature fixture + split Tier 0 cards
+    # Miniature publisher fixtures cannot stand in for specific pages in the full
+    # manuals. They must fail those checks even if they contain all the right words.
     ret_summary = run_retrieval_eval(all_cases, searcher=searcher, cards=cards)
-    assert ret_summary.total_cases == len(all_cases)
-    assert ret_summary.pass_rate >= 0.85
-    assert ret_summary.gate_passed is True
+    assert ret_summary.total_cases == 2 * sum(c.checks_retrieval for c in all_cases)
+    assert len(ret_summary.skipped_case_ids) == 3
+    assert not ret_summary.gate_passed
+    card_only = {c.id for c in all_cases if c.expected_first_card and not c.expected_first_page}
+    for result in ret_summary.results:
+        if result.case_id.removesuffix("/alternate") in card_only:
+            assert result.passed, result
+    assert not any("Expected first card" in str(r.notes) for r in ret_summary.results)
+    for result in ret_summary.results:
+        if result.case_id.startswith("ob-02-"):
+            assert not result.passed and "Expected first page" in str(result.notes)
+
+    # All the shipped guide pages and their paraphrases are available in this fixture.
+    guides = [c for c in all_cases if c.expected_first_page.startswith("stormlamp-")]
+    guide_summary = run_retrieval_eval(guides, searcher=searcher, cards=cards, min_pass_rate=1.0)
+    assert guide_summary.total_cases >= 28
+    assert guide_summary.gate_passed, [r for r in guide_summary.results if not r.passed]
 
     refill = next(case for case in all_cases if case.id == "household-refill")
     assert run_retrieval_eval([refill], searcher=searcher, cards=cards).results[0].passed
@@ -173,12 +214,30 @@ def test_retrieval_and_e2e_eval_suites_against_indexed_corpus(eval_corpus: Path)
     assert not failed.passed
     assert "Expected first page" in str(failed.notes)
 
+    # A page that ranks correctly still fails if an unwanted card competes with it.
+    crush = next(case for case in all_cases if case.id == "tr-05-crush-syndrome-rubble")
+    mixed_incident = replace(crush, prompt="Someone is pinned under a tree with severe bleeding")
+    distracting = run_retrieval_eval([mixed_incident], searcher=searcher, cards=cards).results[0]
+    assert not distracting.passed and "Expected first card none" in str(distracting.notes)
+    assert "Expected first page" not in str(distracting.notes)
+    wrong_passage = replace(refill, expected_first_passage="bibliography")
+    failed = run_retrieval_eval([wrong_passage], searcher=searcher, cards=cards).results[0]
+    assert not failed.passed and "first passage" in str(failed.notes)
+    bad_alternate = replace(refill, alternate_prompt="How do I store insulin during a blackout?")
+    mixed = run_retrieval_eval([bad_alternate], searcher=searcher, cards=cards)
+    assert mixed.passed_cases == 1 and not mixed.gate_passed
+    assert mixed.results[1].case_id.endswith("/alternate")
+
     # Empty Tier 1 index MUST fail `require_diagram_link=True` cases even if Tier 0 card matches!
     empty_searcher = HybridCorpusSearcher(
         eval_corpus / "nonexistent.sqlite",
         public_base_url=cfg.public_base_url,
         embedder=embedder,
     )
+    answer_only = [c for c in all_cases if not c.checks_retrieval]
+    skipped = run_retrieval_eval(answer_only, searcher=empty_searcher, cards=[])
+    assert skipped.skipped_case_ids == [c.id for c in answer_only]
+    assert skipped.total_cases == skipped.passed_cases == 0 and not skipped.gate_passed
     diag_only = [c for c in all_cases if c.id == "ob-02-shoulder-dystocia-turtle"]
     empty_diag_summary = run_retrieval_eval(diag_only, searcher=empty_searcher, cards=cards)
     assert empty_diag_summary.results[0].diagram_ok is False

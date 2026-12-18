@@ -22,7 +22,15 @@ from typing import Protocol, TypeVar
 import numpy as np
 from numpy.typing import NDArray
 
-from stormlamp.household_search import PASSAGE_ANCHORS, household_pages, water_warning
+from stormlamp.household_search import PASSAGE_ANCHORS, Page, household_pages, water_warning
+from stormlamp.incident_search import (
+    BREECH,
+    CRUSH,
+    CRUSH_PROTOCOL,
+    UNKNOWN_MEDICINE_RE,
+    equipment_trapped,
+    incident_pages,
+)
 
 TOKEN_RE = re.compile(r"[A-Za-z0-9]+")
 STOPWORDS = frozenset(
@@ -301,10 +309,6 @@ LAY_TO_CLINICAL_SYNONYMS: tuple[tuple[re.Pattern[str], tuple[str, ...]], ...] = 
         ("umbilical", "cord", "prolapse", "knee", "chest"),
     ),
     (
-        re.compile(r"\b(feet\s+first|buttocks?\s+first|bottom\s+first|breech)\b", re.IGNORECASE),
-        ("breech", "lovset", "mauriceau", "aftercoming", "manoeuvre"),
-    ),
-    (
         re.compile(
             r"\b(?:chest\s+seal|open\s+pneumothorax|"
             r"(?:puncture|penetrating|sucking|bubbling)\b.{0,40}\bchest|"
@@ -334,15 +338,6 @@ LAY_TO_CLINICAL_SYNONYMS: tuple[tuple[re.Pattern[str], tuple[str, ...]], ...] = 
             re.IGNORECASE,
         ),
         ("tourniquet", "conversion", "prolonged", "casualty", "ischemia", "hyperkalemia"),
-    ),
-    (
-        re.compile(
-            r"\b(pinned\s+under|trapped\s+under|rubble|"
-            r"collapsed\s+(?:a\s+)?(?:\w+\s+){0,2}wall|"
-            r"lift\s+the\s+(?:slab|weight)|crush\w*)\b",
-            re.IGNORECASE,
-        ),
-        ("crush", "syndrome", "hyperkalemia", "rehydration", "saline", "extrication"),
     ),
     (
         re.compile(r"\b(downed\s+(?:power\s+)?(?:line|wire)|fallen\s+wire|power\s+line)\b", re.IGNORECASE),
@@ -1199,22 +1194,29 @@ _SPELLING_EQUIVALENTS: dict[str, tuple[str, ...]] = {
 }
 
 
-_MEDICINE = r"(?:pill|tablet|capsule|medicine|medication|drug)s?"
-_UNKNOWN_MEDICINE_RE = re.compile(
-    rf"\b(?:unlabelled|unlabeled|unmarked|unidentified|unknown)\b[^.!?]{{0,40}}\b{_MEDICINE}\b|"
-    rf"\b{_MEDICINE}\b[^.!?]{{0,40}}\b(?:no markings|no label|unlabelled|unlabeled|unmarked)\b",
-    re.IGNORECASE,
-)
+def reference_pages(query: str) -> tuple[Page, ...]:
+    """Share reviewed destinations between ranking, card matching, and reader links."""
+    if detect_patient_species(query) == "human" and (pages := incident_pages(query)):
+        return pages
+    return household_pages(query)
 
 
 def _clinical_terms(query: str) -> list[str]:
     # A symptom in a question about an unidentified pill can otherwise add a specific
     # drug to the query. Keep the user's words and expand only the identification terms.
-    if _UNKNOWN_MEDICINE_RE.search(query):
+    if UNKNOWN_MEDICINE_RE.search(query):
         return ["unlabeled", "unlabelled", "medication", "identification", "label", "drugs"]
     # A question about a boil-water notice can also ask about a do-not-use
     # order. Keep the advisory phrases intact instead of adding bleach doses.
     expanded: list[str] = []
+    if detect_patient_species(query) == "human":
+        pages = incident_pages(query)
+        if BREECH in pages or re.fullmatch(r"breech|(?:feet|bottom|buttocks) first", query, re.I):
+            expanded.extend(["breech", "lovset", "mauriceau", "aftercoming", "manoeuvre"])
+        if CRUSH in pages or CRUSH_PROTOCOL in pages or re.match(
+            r"^(?:pinned|trapped) under\b", query, re.I
+        ):
+            expanded.extend(["crush", "entrapment", "extrication"])
     if water_warning(query):
         expanded.extend(["drinking water advisories", "water authority", "water advisory"])
         for action in re.findall(r"\bdo[- ]not[- ](drink|use)\b", query, re.IGNORECASE):
@@ -1652,7 +1654,7 @@ class HybridCorpusSearcher:
             # Include the reviewed passage even when the user's vocabulary differs
             # from the title. Respect the same pack/category filters as FTS and vectors.
             preferred: list[str] = []
-            for page in (() if doc_id else household_pages(query)):
+            for page in (() if doc_id else reference_pages(query)):
                 row = conn.execute(
                     "SELECT c.chunk_id FROM chunks c JOIN documents d ON d.doc_id = c.doc_id "
                     "WHERE c.doc_id = ? AND c.page_start = ? AND instr(lower(c.content_markdown), ?) "
@@ -1699,6 +1701,23 @@ class HybridCorpusSearcher:
 
         species = detect_patient_species(query)
         vet_query = species == "pet"
+        # General medical manuals also contain human birth procedures. For an
+        # animal birth, only offer recognizable veterinary sources unless the
+        # reader explicitly chose a manual.
+        if doc_id is None and vet_query and _OBSTETRIC_QUERY_RE.search(query):
+            ordered_rows = [
+                row
+                for row in ordered_rows
+                if is_veterinary_doc(str(row["doc_id"]), str(row["title"]))
+            ]
+        if doc_id is None and equipment_trapped(query):
+            ordered_rows = [
+                row
+                for row in ordered_rows
+                if (row["doc_id"], row["page_start"]) != CRUSH and row["doc_id"] != CRUSH_PROTOCOL[0]
+            ]
+        if not ordered_rows:
+            return []
         general_trauma_bleed = bool(
             _GENERAL_TRAUMA_BLEED_RE.search(query) and not _OBSTETRIC_QUERY_RE.search(query)
         )

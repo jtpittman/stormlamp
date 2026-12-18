@@ -10,13 +10,14 @@ from stormlamp.binder import (
     render_card_steps_items_html,
     render_card_table_html,
 )
-from stormlamp.household_search import household_pages
+from stormlamp.incident_search import POSTPARTUM_BLEEDING, SHOULDER_EMERGENCY, UNKNOWN_MEDICINE_RE
 from stormlamp.manifest import GoldenMinuteCard
 from stormlamp.search import (
     detect_patient_species,
     expand_query_tokens,
     focus_search_tokens,
     is_veterinary_doc,
+    reference_pages,
 )
 
 MEDICAL_CATEGORIES = ("obstetrics", "pharmacology_peds", "trauma_pcc")
@@ -83,22 +84,27 @@ _GENERIC_TITLE_WORDS = frozenset(
 
 _NON_SPECIFIC_CARD_TOKENS = frozenset(
     {
+        "adult",
         "air",
         "apartment",
         "away",
+        "baby",
         "back",
         "bag",
+        "being",
         "body",
         "box",
         "building",
         "call",
         "car",
         "care",
+        "child",
         "clean",
         "clear",
         "close",
         "closed",
         "cover",
+        "crush",
         "day",
         "days",
         "decon",
@@ -113,6 +119,7 @@ _NON_SPECIFIC_CARD_TOKENS = frozenset(
         "feet",
         "filter",
         "filters",
+        "first",
         "flat",
         "floor",
         "fresh",
@@ -132,6 +139,7 @@ _NON_SPECIFIC_CARD_TOKENS = frozenset(
         "illness",
         "indoor",
         "indoors",
+        "infant",
         "inside",
         "isolation",
         "keep",
@@ -143,10 +151,12 @@ _NON_SPECIFIC_CARD_TOKENS = frozenset(
         "mouth",
         "move",
         "nose",
+        "off",
         "open",
         "outdoor",
         "outdoors",
         "outside",
+        "over",
         "people",
         "person",
         "place",
@@ -169,6 +179,7 @@ _NON_SPECIFIC_CARD_TOKENS = frozenset(
         "seconds",
         "set",
         "severe",
+        "should",
         "shut",
         "side",
         "skin",
@@ -184,6 +195,8 @@ _NON_SPECIFIC_CARD_TOKENS = frozenset(
         "touch",
         "turn",
         "turning",
+        "two",
+        "under",
         "unit",
         "vent",
         "vents",
@@ -200,6 +213,9 @@ _NON_SPECIFIC_CARD_TOKENS = frozenset(
 )
 
 _PAGE_CARDS = {
+    ("jts-pcc-cpg-91", 18): "severe-bleeding",
+    ("dhs-nifog", 112): "blackout-radio-distress",
+    ("epa-emergency-water", 1): "water-ors",
     ("dhs-nifog", 44): "blackout-radio-distress",
     ("cdc-mold-cleanup", 4): "generator-battery-safety",
 }
@@ -212,27 +228,45 @@ _CARD_SUPPLEMENTAL_TERMS: dict[str, str] = {
 }
 
 _ACUTE_CHAT_CARD_TRIGGERS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("birth-emergencies", SHOULDER_EMERGENCY),
+    ("birth-emergencies", POSTPARTUM_BLEEDING),
+    (
+        "birth-emergencies",
+        re.compile(
+            r"\bcord (?:is )?(?:prolapse\w*|coming out|hanging out|visible|ahead of|before)\b",
+            re.I,
+        ),
+    ),
     (
         "severe-bleeding",
         re.compile(
-            r"\b(spurt\w*|arterial\s+bleed\w*|gushing\s+blood|bleeding\s+(?:heavily|out|profusely)|"
+            r"\b(?:blood .{0,16}spurt\w*|spurt\w* .{0,25}(?:blood|bleed\w*|artery|cut|laceration)|"
+            r"arterial\s+bleed\w*|gushing\s+blood|bleeding\s+(?:heavily|out|profusely)|"
             r"(?:heavy|massive|severe|uncontrolled)\s+bleed\w*|severed\s+(?:artery|limb|arm|leg|finger)|"
-            r"amputat\w*|tourniquet|deep\s+(?:laceration|gash|cut)\s+.*bleed\w*)\b",
+            r"amputat\w*|deep\s+(?:laceration|gash|cut)\s+.*bleed\w*)\b",
             re.IGNORECASE,
         ),
     ),
     (
         "cpr-aed",
         re.compile(
-            r"\b(not\s+breathing|stopped\s+breathing|no\s+pulse|cardiac\s+arrest|"
-            r"unresponsive\s+and\s+not\s+breathing|\bcpr\b|chest\s+compressions?)\b",
+            r"\b(not\s+breathing|isn[\x27\u2019]?t breathing|stopped\s+breathing|no\s+pulse|"
+            r"cardiac\s+arrest|cpr|chest\s+compressions?)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "anaphylaxis-epipen",
+        re.compile(
+            r"\b(anaphyla\w*|epipen|(?:tongue|throat) (?:is )?(?:swelling|swollen|closing))\b",
             re.IGNORECASE,
         ),
     ),
     (
         "choking",
         re.compile(
-            r"\b(choking|cannot\s+(?:breathe|speak\s+or\s+cough)|can'?t\s+breathe.*throat|"
+            r"\b(chok(?:ing|ed)|gagging silently|cannot\s+speak\s+or\s+cough|"
+            r"can'?t\s+breathe.*throat|stuck .{0,24}(?:no sound|isn.t making any sound)|"
             r"airway\s+blocked|heimlich)\b",
             re.IGNORECASE,
         ),
@@ -240,7 +274,8 @@ _ACUTE_CHAT_CARD_TRIGGERS: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
         "burns-scalds",
         re.compile(
-            r"\b((?:major|severe|deep|third[- ]degree|2nd[- ]degree|second[- ]degree|chemical|boiling)\s+"
+            r"\b(burn\w* .{0,22}(?:tbsa|percent|% of)|"
+            r"(?:major|severe|deep|third[- ]degree|2nd[- ]degree|second[- ]degree|chemical|boiling)\s+"
             r"(?:burn\w*|scald\w*)|scald\w*\s+burn\w*|boiling\s+water\s+(?:spill\w*|splash\w*|burn\w*)|"
             r"chemical\s+splash\w*\s+(?:in\s+eye|on\s+skin))\b",
             re.IGNORECASE,
@@ -257,22 +292,17 @@ _ACUTE_CHAT_CARD_TRIGGERS: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
         "poisoning",
         re.compile(
-            r"\b(swallowed\s+(?:poison|bleach|cleaner|chemical|pills?|button\s+battery|battery)|"
+            r"\b(swallowed (?:\w+ ){0,3}(?:poison|bleach|cleaner|chemical|pills?|tablets?|capsules?|"
+            r"button battery|battery)|(?:ate|took|ingested) (?:\w+ ){0,2}unknown (?:pills?|tablets?)|"
             r"pill\s+overdose|drank\s+(?:bleach|cleaner|chemical|antifreeze))\b",
-            re.IGNORECASE,
-        ),
-    ),
-    (
-        "anaphylaxis-epipen",
-        re.compile(
-            r"\b(anaphylax\w*|epipen|throat\s+(?:swelling|closing)|tongue\s+swelling)\b",
             re.IGNORECASE,
         ),
     ),
     (
         "fire-gas-co",
         re.compile(
-            r"\b(smell\s+(?:natural\s+)?gas|rotten[- ]egg\s+(?:gas|smell|odor)|"
+            r"\b(smell\s+(?:natural\s+)?gas|(?:natural )?gas (?:smell|odor|leak)|"
+            r"rotten[- ]egg\s+(?:gas|smell|odor)|"
             r"co\s+alarm\s+(?:beeping|going\s+off|sounding)|(?<!prevent\s)carbon\s+monoxide\s+poison\w*|"
             r"lithium\s+battery\s+fire|grease\s+fire)\b",
             re.IGNORECASE,
@@ -282,7 +312,7 @@ _ACUTE_CHAT_CARD_TRIGGERS: tuple[tuple[str, re.Pattern[str]], ...] = (
         "downed-lines-electrical",
         re.compile(
             r"\b(downed\s+(?:power\s+)?(?:line|lines|wire|wires)|wire\s+on\s+(?:car|vehicle)|"
-            r"electrocut\w*)\b",
+            r"(?:snapped|fallen|live) (?:a )?(?:utility |power )?(?:wire|line)|electrocut\w*)\b",
             re.IGNORECASE,
         ),
     ),
@@ -295,12 +325,11 @@ _ACUTE_CHAT_CARD_TRIGGERS: tuple[tuple[str, re.Pattern[str]], ...] = (
         ),
     ),
     (
-        "birth-emergencies",
+        "heatstroke-hypothermia",
         re.compile(
-            r"\b(shoulder\s+dystocia|shoulders?\s+stuck|turtle\s+sign|"
-            r"umbilical\s+cord\s+(?:prolapse|coming\s+out)|"
-            r"postpartum\s+(?:hemorrhage|haemorrhage)|heavy\s+bleeding\s+after\s+(?:birth|delivery))\b",
-            re.IGNORECASE,
+            r"\b(heat ?stroke|(?:heat ?wave|hot skin|overheated).{0,60}(?:collaps\w*|confus\w*)|"
+            r"(?:collaps\w*|confus\w*).{0,45}hot skin|shivering (?:has )?stopped|stopped shivering)\b",
+            re.I,
         ),
     ),
 )
@@ -326,21 +355,32 @@ _NON_SPECIFIC_CARD_STEMS = frozenset(_stem_lite(w) for w in _NON_SPECIFIC_CARD_T
 
 _BREATHING_SUBJECT = re.compile(
     r"\b(?:(?P<adult>adult|woman|man|mother|mom|mum|wife|father|dad|husband)|"
-    r"(?P<infant>baby|infant|new[- ]?born|(?:[1-9]|1[01])[- ]months?[- ]old))\b",
+    r"(?P<infant>baby|infant|new[- ]?born|(?:[1-9]|1[01])[- ](?:months?|mo)(?:[- ]old)?|"
+    r"\d{1,2}[- ]days?[- ]old|(?:[1-9]|[1-4]\d|5[01])[- ]weeks?[- ]old))\b",
     re.I,
 )
 _AT_BIRTH = re.compile(
-    r"\b(?:new[- ]?born|just[- ](?:been )?born|at birth|born (?:limp|blue|silent))\b", re.I
+    r"\b(?:new[- ]?born|just[- ](?:been )?born|at birth|born (?:limp|blue|silent|breech))\b", re.I
 )
 _DELIVERY = re.compile(r"\b(?:just (?:delivered|gave birth)|after (?:birth|delivery))\b", re.I)
 _BREATHING = re.compile(r"\b(?:(?:not|isn[\x27\u2019]?t|stopped) breathing|no breaths?|cpr)\b", re.I)
+
+
+def _subject_at(text: str, trigger: re.Match[str]) -> str | None:
+    """Prefer the last subject before the symptom, then the first one after it."""
+    subjects = list(_BREATHING_SUBJECT.finditer(text))
+    subject = next((m for m in reversed(subjects) if m.end() <= trigger.start()), None)
+    if not subject and subjects:
+        subject = subjects[0]
+    return subject.lastgroup if subject else None
 
 
 def _breathing_card(query: str) -> str | None:
     """Use the age and event in the question, independent of cross-references in card text."""
     # A short follow-up like "Not breathing!" continues the preceding subject.
     query = re.sub(
-        r"[.!?;\n]+\s*(?=(?:not (?:breathing|crying)|stopped breathing|no breaths?)\b)",
+        r"[.!?;\n]+\s*(?=(?:(?:s?he|it) )?(?:not (?:breathing|crying)|isn.t breathing|"
+        r"stopped breathing|no breaths?)\b)",
         " ",
         query,
         flags=re.I,
@@ -351,13 +391,8 @@ def _breathing_card(query: str) -> str | None:
         trigger = breathing or re.search(r"\b(?:limp|blue|gasping|not crying)\b", text, re.I)
         if not trigger:
             continue
-        # A birth can be context for an adult's question. Prefer the last subject before
-        # the trigger, or the first one after it for queries like "CPR for an infant".
-        subjects = list(_BREATHING_SUBJECT.finditer(text))
-        subject = next((m for m in reversed(subjects) if m.end() <= trigger.start()), None)
-        if not subject and subjects:
-            subject = subjects[0]
-        if subject and subject.lastgroup == "adult":
+        subject = _subject_at(text, trigger)
+        if subject == "adult":
             if breathing:
                 return "cpr-aed"
             continue
@@ -380,14 +415,65 @@ def _match_acute_chat_quick_cards(
     species = detect_patient_species(cleaned)
     preferred = _breathing_card(cleaned) if species == "human" else None
     out = [by_id[preferred]] if preferred in by_id else []
+    # Do not infer bleeding from a proposed treatment (e.g. a snakebite tourniquet)
+    # or from an explicit denial. Keep any separate emergency in the same question.
+    cleaned = re.sub(r"\b(?:no|without|not) (?:heavy |severe )?bleeding\b", "", cleaned, flags=re.I)
     for card_id, pattern in _ACUTE_CHAT_CARD_TRIGGERS:
-        if (preferred or species == "pet") and card_id == "cpr-aed":
+        trigger = pattern.search(cleaned)
+        if not trigger:
             continue
-        if card_id in by_id and pattern.search(cleaned):
+        if card_id == "choking":
+            if any(c.id == "anaphylaxis-epipen" for c in out):
+                continue
+            if _subject_at(cleaned, trigger) == "infant":
+                card_id = "infant-choking"
+        if card_id == "severe-bleeding" and any(c.id == "birth-emergencies" for c in out):
+            continue
+        if (
+            card_id == "anaphylaxis-epipen"
+            and re.search(
+                r"\b(?:in the past|history of|previous\w*|concentration|dosing error)\b", cleaned, re.I
+            )
+            and not re.search(
+                r"\b(?:wheez\w*|swelling|swollen|hives|throat (?:is )?closing)\b", cleaned, re.I
+            )
+        ):
+            continue
+        if species == "pet" and card_id in {"birth-emergencies", "choking", "infant-choking", "cpr-aed"}:
+            continue
+        if preferred and card_id == "cpr-aed":
+            continue
+        if card_id in by_id and by_id[card_id] not in out:
             out.append(by_id[card_id])
             if len(out) >= 2:
                 break
     return out
+
+
+def _specific_card(query: str) -> str | None:
+    """Strong subject cues for cards whose titles or instructions overlap other cards."""
+    q = query.lower()
+    if re.search(
+        r"\b(?:crowning|urge to push|deliver the baby|umbilical cord|nuchal cord|cut the cord)\b", q
+    ):
+        return "birth-imminent"
+    if "pushing" in q and re.search(r"\b(?:baby.s head|head .{0,8}visible)\b", q):
+        return "birth-imminent"
+    if re.search(r"\b(?:chest pain|(?:crushing|severe) pain in (?:my|the|his|her) chest)\b", q):
+        return "stroke-chest-seizure-glucose"
+    if re.search(
+        r"\b(?:tylenol|motrin|advil|paracetamol|acetaminophen|ibuprofen|fever)\b", q
+    ) and re.search(r"\b(?:child\w*|toddler|baby|infant|kids?)\b", q):
+        return "child-fever-doses"
+    if re.search(r"\btourniquets?\b", q) and not re.search(r"\b(?:snake\w*|venom|rattlesnake)\b", q):
+        return "severe-bleeding"
+    if re.search(r"\b(?:ors|rehydration|rolling boil)\b|\bbleach\b.*\b(?:drops?|gallons?|liters?)\b", q):
+        return "water-ors"
+    if re.search(r"\b(?:lifepo4|lithium iron phosphate)\b", q):
+        return "generator-battery-safety"
+    if re.search(r"\b(?:simplex|frs|gmrs|ham radio|mayday)\b", q):
+        return "blackout-radio-distress"
+    return None
 
 
 def _match_golden_cards(
@@ -401,8 +487,6 @@ def _match_golden_cards(
     if not core and not extra:
         return []
     specific_core = [t for t in core if _stem_lite(t) not in _NON_SPECIFIC_CARD_STEMS]
-    if not specific_core:
-        specific_core = list(core)
     core_stems = {_stem_lite(t) for t in core}
     extra_only = [
         t
@@ -411,13 +495,30 @@ def _match_golden_cards(
     ]
     extra_stems = {_stem_lite(t) for t in extra_only}
     species = detect_patient_species(query)
-    preferred = _breathing_card(query) if species == "human" else None
     # "Pressure" in a canning chart and "chemical" in drinking water do not
     # identify injuries. Keep explicit emergencies and household additions.
-    pages = household_pages(query)
+    pages = reference_pages(query)
     manual_topic = bool(pages) and not re.search(r"\b(?:n95|respirators?|fallout)\b", query, re.I)
-    acute = _match_acute_chat_quick_cards(cards, query) if manual_topic else []
+    # A preparation or repair query can mention a pill, a battery, or a shock
+    # without describing an exposure. Still show explicit acute emergencies.
+    if (
+        species == "human"
+        and "chest pain" not in query.lower()
+        and re.search(
+            r"\bcrush(?:ing|ed)? (?:[\w\x27\u2019]+ ){0,2}(?:pills?|medications?|tablets?|medicines?)\b|"
+            r"\binverter\b.{0,90}\b(?:fuses?|repair|multimeter|mosfets?)\b",
+            query,
+            re.I,
+        )
+    ):
+        manual_topic = True
+    acute = _match_acute_chat_quick_cards(cards, query) if species == "human" else []
     companion = _PAGE_CARDS.get(pages[0]) if pages else None
+    preferred = _specific_card(query) if not manual_topic and species == "human" else None
+    # Preserve emergency order across search and chat, independent of binder order.
+    priority = [c.id for c in acute]
+    if not priority and (primary := companion or preferred):
+        priority.append(primary)
     first: list[GoldenMinuteCard] = []
     scored: list[tuple[tuple[int, int, int, int, int], GoldenMinuteCard]] = []
     for card in cards:
@@ -432,10 +533,35 @@ def _match_golden_cards(
             and not (species == "pet" and card_is_pet and categories == MEDICAL_CATEGORIES)
         ):
             continue
-        if card.id in (preferred, companion) or card in acute:
+        if card.id in priority:
             first.append(card)
             continue
-        if manual_topic and not card.id.startswith("local-"):
+        if (manual_topic or acute or preferred) and not card.id.startswith("local-"):
+            continue
+        # A pet birth and a fall into water can share subjects with the injury
+        # and drinking-water cards without having any of their indications.
+        if (
+            card.id == "pet-emergency"
+            and re.search(r"\b(?:breech|birth|labou?r|whelp\w*|dystocia)\b", query, re.I)
+            and not re.search(r"\b(?:bleed\w*|injur\w*|poison\w*|overheat\w*|collaps\w*)\b", query, re.I)
+        ):
+            continue
+        if card.id == "water-ors" and re.search(
+            r"\b(?:fell|jumped|landed|dived|dove)\b.{0,45}\b(?:in|into) (?:\w+ ){0,2}water\b", query, re.I
+        ):
+            continue
+        if card.id == "birth-emergencies" and not re.search(
+            r"\b(?:birth|labou?r|baby|pregnan\w*|cord|shoulders?|postpartum|dystocia|delivery)\b",
+            query,
+            re.I,
+        ):
+            continue
+        if card.id == "child-fever-doses" and (
+            UNKNOWN_MEDICINE_RE.search(query)
+            or not re.search(
+                r"\b(?:fever|tylenol|motrin|advil|paracetamol|acetaminophen|ibuprofen)\b", query, re.I
+            )
+        ):
             continue
         supp = _CARD_SUPPLEMENTAL_TERMS.get(card.id, "")
         title_raw, title_stems = _token_forms(card.title)
@@ -480,7 +606,7 @@ def _match_golden_cards(
         matched_card = (
             title_hit
             or specific_core_hits >= 2
-            or (specific_core_hits >= 1 and (use_hit or extra_hits >= 2))
+            or (specific_core_hits >= 1 and (extra_hits >= 2 or (use_hit and len(core) <= 2)))
             or extra_hits >= 3
             or pet_card_match
         )
@@ -503,6 +629,7 @@ def _match_golden_cards(
     if len(specific_core) >= 2 and any(item[0][2] >= 2 for item in scored):
         scored = [item for item in scored if item[0][1] or item[0][2] >= 2]
     scored.sort(key=lambda item: item[0], reverse=True)
+    first.sort(key=lambda c: priority.index(c.id))
     return (first + [c for _, c in scored[:3]])[:3]
 
 

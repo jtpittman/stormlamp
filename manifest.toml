@@ -419,8 +419,8 @@ trust_level = "curated_clinical"
 default_enabled = true
 estimated_size_mb = 6
 publisher = "Stormlamp / FDA / Centers for Medicare & Medicaid Services"
-license = "Stormlamp project license for the two household guides. U.S. government publications for offline reference."
-description = "Find a refill, check medicine storage, arrange dialysis, and plan backup power with a device supplier. Look up flooded roads, earthquakes, tornadoes, and frozen pipes."
+license = "Stormlamp project license for the three household guides. U.S. government publications for offline reference."
+description = "Find a refill, check medicine storage, arrange dialysis, and plan backup power with a device supplier. Look up flooded roads, earthquakes, tornadoes, and frozen pipes. Find first aid for crush injuries, open chest wounds, and snakebites."
 
 [[packs.artifacts]]
 doc_id = "stormlamp-household-health"
@@ -436,6 +436,14 @@ filename = "household-hazards.pdf"
 category = "water_food_safety"
 url = "local://binder/household-hazards.pdf"
 sha256 = "137ee8e102c017925128341f16b8599666185aa4bc18337189d0c99feed66073"
+
+[[packs.artifacts]]
+doc_id = "stormlamp-household-first-aid"
+title = "Stormlamp household first aid for crush injuries, chest wounds, and snakebites (December 2026)"
+filename = "household-first-aid.pdf"
+category = "trauma_pcc"
+url = "local://binder/household-first-aid.pdf"
+sha256 = "6a23b4d3c06814ed50ad4ecad0c8ab51b5a3e3ba30ae97af1180f1412d6e73af"
 
 [[packs.artifacts]]
 doc_id = "cms-disaster-care"

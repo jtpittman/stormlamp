@@ -399,6 +399,119 @@ HAZARDS = [
 ]
 
 
+FIRST_AID_GUIDELINES = "https://cpr.heart.org/en/resuscitation-science/2024-first-aid-guidelines"
+
+FIRST_AID = [
+    (
+        "When someone is pinned or crushed",
+        "Call 911 or your local emergency number. Ask for an ambulance and rescue "
+        "help. Give your location. If phones are down, send someone for help.",
+        [
+            (
+                "Stay safe",
+                "Stay out of damaged buildings. Avoid fallen power lines and unstable debris. "
+                "Never get under a load that could shift or fall. If you can't help safely, "
+                "stay clear and tell rescuers where the person is.",
+            ),
+            (
+                "Remove the weight as soon as it's safe for everyone",
+                "If you can safely lift the weight off, do it now, even after hours of entrapment. "
+                "Don't delay release to put on a tourniquet. Use a tourniquet only for actual "
+                "or expected life-threatening bleeding from an arm or leg.",
+            ),
+            (
+                "Give first aid as soon as you can safely reach the person",
+                "Press firmly on bleeding wounds. If the person is unresponsive and isn't "
+                "breathing normally or is only gasping, start CPR and use an AED if available. "
+                "Keep them warm and check breathing often. A crush injury can damage the heart "
+                "and kidneys. They need hospital care right away, even if they feel fine after release.",
+            ),
+        ],
+        ["Time trapped under weight", "Time weight came off"],
+        [
+            (
+                "ANZCOR · Guideline 9.1.7, First Aid Management of Crush Injury",
+                "https://www.anzcor.org/assets/generated-anzcor-guideline-pdfs/"
+                "guideline-9-1-7-first-aid-management-of-crush-injury-260.pdf?v=1790669234",
+            ),
+            (
+                "CDC · Stay Safe After an Earthquake",
+                "https://www.cdc.gov/earthquakes/safety/stay-safe-after-an-earthquake.html",
+            ),
+            (
+                "American Red Cross · First Aid Steps",
+                "https://www.redcross.org/take-a-class/first-aid/performing-first-aid/first-aid-steps",
+            ),
+        ],
+    ),
+    (
+        "Open chest wound",
+        "Call 911 or your local emergency number immediately. A hole through the chest "
+        "wall can be life-threatening. You may hear air sucking through the wound.",
+        [
+            (
+                "Leave the wound open to the air",
+                "You can leave the wound uncovered. If you cover it, use clean, dry gauze or "
+                "cloth that lets air pass through. A vented chest seal designed for this injury "
+                "is another option.",
+            ),
+            (
+                "Avoid an airtight seal",
+                "An airtight (occlusive) covering can trap air inside the chest. The pressure "
+                "can build up and make it harder to breathe.",
+            ),
+            (
+                "Watch for changes in breathing",
+                "If breathing gets worse after you cover the wound, loosen or remove the "
+                "covering right away. Tell emergency responders what changed.",
+            ),
+        ],
+        ["Time of injury", "Changes in breathing"],
+        [
+            (
+                "American Heart Association and American Red Cross · "
+                "2024 First Aid Guidelines, section 9.2",
+                FIRST_AID_GUIDELINES,
+            ),
+        ],
+    ),
+    (
+        "Snakebite in the U.S. or Canada",
+        "If the snake could be venomous, call 911 now. Don't wait for symptoms. "
+        "Don't drive yourself. These steps apply to snakes native to the U.S. and Canada.",
+        [
+            (
+                "Get away from the snake",
+                "Don't handle the snake or try to catch it. Tell the dispatcher where you are "
+                "and when the bite happened.",
+            ),
+            (
+                "Keep the bitten arm or leg still",
+                "Rest and limit movement without delaying emergency care. Remove rings, watches, "
+                "and tight items before swelling starts.",
+            ),
+            (
+                "Don't tie off the limb or try to remove venom",
+                "Don't use a tourniquet or a tight pressure bandage. Don't cut the wound, "
+                "suck out venom, or use a suction device. Don't apply ice or electric shock.",
+            ),
+        ],
+        ["Time of bite", "Where the bite happened"],
+        [
+            (
+                "American Heart Association and American Red Cross · "
+                "2024 First Aid Guidelines, section 7.4",
+                FIRST_AID_GUIDELINES,
+            ),
+            (
+                "CDC / NIOSH · Venomous Snakes at Work",
+                "https://www.cdc.gov/niosh/outdoor-workers/about/venomous-snakes.html",
+            ),
+        ],
+    ),
+]
+
+
 def build(path: Path, name: str, pages: list) -> None:
     """Produce a deterministic PDF with one reading column and no remote dependencies."""
     pdf = Canvas(str(path), pagesize=(612, 792), invariant=1, pageCompression=1)
@@ -456,6 +569,7 @@ if __name__ == "__main__":
     for filename, name, pages in (
         ("household-health", "Household health", PAGES),
         ("household-hazards", "Home hazards", HAZARDS),
+        ("household-first-aid", "First aid", FIRST_AID),
     ):
         output = Path(f"binder/{filename}.pdf")
         build(output, name, pages)
